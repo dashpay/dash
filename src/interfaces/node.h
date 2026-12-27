@@ -93,7 +93,7 @@ public:
     //! CService, so an evonode never contributes an empty set.
     virtual std::vector<CService> getPlatformHTTPSAddrs() const = 0;
     virtual MnType getType() const = 0;
-    virtual UniValue toJson() const = 0;
+    virtual UniValue getStateJson() const = 0;
     virtual const CKeyID& getKeyIdOwner() const = 0;
     virtual const CKeyID& getKeyIdVoting() const = 0;
     virtual const COutPoint& getCollateralOutpoint() const = 0;

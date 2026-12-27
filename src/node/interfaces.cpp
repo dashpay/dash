@@ -194,7 +194,7 @@ public:
         return ret;
     }
     MnType getType() const override { return m_dmn->nType; }
-    UniValue toJson() const override { return m_dmn->ToJson(); }
+    UniValue getStateJson() const override { return m_dmn->pdmnState->ToJson(m_dmn->nType); }
     const CKeyID& getKeyIdOwner() const override { return m_dmn->pdmnState->keyIDOwner; }
     const CKeyID& getKeyIdVoting() const override { return m_dmn->pdmnState->keyIDVoting; }
     const COutPoint& getCollateralOutpoint() const override { return m_dmn->collateralOutpoint; }

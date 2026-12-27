@@ -147,15 +147,7 @@ MasternodeEntry::MasternodeEntry(const interfaces::MnEntryCPtr& dmn, const QStri
     }
 
     // TODO: get rid of this JSON
-    const auto json{dmn->toJson()};
-    m_json = QString::fromStdString(json.write(2));
-    if (const auto& val = json.find_value("collateralHash"); val.isStr()) {
-        m_collateral_hash = QString::fromStdString(val.get_str());
-    }
-    if (const auto& val = json.find_value("collateralIndex"); val.isNum()) {
-        m_collateral_index = val.getInt<int32_t>();
-    }
-    if (const auto& state = json.find_value("state"); state.isObject()) {
+    if (const auto state{dmn->getStateJson()}; state.isObject()) {
         if (const auto& val = state.find_value("version"); val.isNum()) {
             m_operator_scheme = ProTxVersion::GetBLSScheme(static_cast<uint16_t>(val.getInt<int>()));
         }
@@ -253,12 +245,9 @@ MasternodeDetails MasternodeEntry::details(int current_height, const QSet<int>& 
 
     MasternodeDetailSection collateral{QObject::tr("Collateral"), {}};
     collateral.fields.push_back({QObject::tr("Collateral Address"), m_collateral_address});
-    if (m_collateral_hash) {
-        collateral.fields.push_back({QObject::tr("Collateral Hash"), *m_collateral_hash});
-    }
-    if (m_collateral_index) {
-        collateral.fields.push_back({QObject::tr("Collateral Index"), QString::number(*m_collateral_index)});
-    }
+    collateral.fields.push_back(
+        {QObject::tr("Collateral Hash"), QString::fromStdString(collateralOutpointRaw().hash.ToString())});
+    collateral.fields.push_back({QObject::tr("Collateral Index"), QString::number(collateralOutpointRaw().n)});
     ret.push_back(std::move(collateral));
 
     if (m_shared) {

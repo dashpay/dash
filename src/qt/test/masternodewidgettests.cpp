@@ -280,7 +280,7 @@ public:
     CService getNetInfoPrimary() const override { return {}; }
     std::vector<CService> getPlatformHTTPSAddrs() const override { return {}; }
     MnType getType() const override { return MnType::Regular; }
-    UniValue toJson() const override { return UniValue{UniValue::VOBJ}; }
+    UniValue getStateJson() const override { return UniValue{UniValue::VOBJ}; }
     const CKeyID& getKeyIdOwner() const override { return m_owner; }
     const CKeyID& getKeyIdVoting() const override { return m_voting; }
     const COutPoint& getCollateralOutpoint() const override { return m_collateral; }

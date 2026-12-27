@@ -84,7 +84,6 @@ private:
     QByteArray m_service_key{};
     QString m_collateral_address{};
     QString m_collateral_outpoint{};
-    QString m_json{};
     QString m_operator_reward{};
     QString m_operator_payout_address{};
     QString m_owner_address{};
@@ -94,11 +93,9 @@ private:
     QString m_service{};
     QString m_type_description{};
     QString m_voting_address{};
-    std::optional<int32_t> m_collateral_index{};
     std::optional<int32_t> m_consecutive_payments{};
     std::optional<int32_t> m_pose_ban_height{};
     std::optional<int32_t> m_pose_revived_height{};
-    std::optional<QString> m_collateral_hash{};
     std::optional<QString> m_network_addresses{};
     std::optional<QString> m_platform_https_addresses{};
     std::optional<QString> m_platform_node_id{};
@@ -143,7 +140,6 @@ public:
     const QStringList& payoutAddresses() const { return m_payout_addresses; }
     const QString& proTxHash() const { return m_protx_hash; }
     const QString& service() const { return m_service; }
-    const QString& toJson() const { return m_json; }
     const QString& typeDescription() const { return m_type_description; }
     const QString& votingAddress() const { return m_voting_address; }
     const uint256& proTxHashRaw() const { return m_dmn->getProTxHash(); }

@@ -132,11 +132,8 @@ public:
     CService getNetInfoPrimary() const override { return m_primary_service; }
     std::vector<CService> getPlatformHTTPSAddrs() const override { return {}; }
     MnType getType() const override { return m_type; }
-    UniValue toJson() const override
+    UniValue getStateJson() const override
     {
-        UniValue result(UniValue::VOBJ);
-        result.pushKV("collateralHash", uint256::ONE.ToString());
-        result.pushKV("collateralIndex", 0);
         UniValue state(UniValue::VOBJ);
         state.pushKV("version", m_operator_version);
         state.pushKV("consecutivePayments", 1);
@@ -151,8 +148,7 @@ public:
             addresses.pushKV("platform_https", StringArray(m_platform_https));
             state.pushKV("addresses", addresses);
         }
-        result.pushKV("state", state);
-        return result;
+        return state;
     }
     const CKeyID& getKeyIdOwner() const override { return m_owner; }
     bool isShared() const override { return !m_shares.empty(); }
