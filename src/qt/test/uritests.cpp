@@ -4,6 +4,7 @@
 
 #include <qt/test/uritests.h>
 
+#include <qt/bitcoinaddressvalidator.h>
 #include <qt/guiutil.h>
 #include <qt/walletmodel.h>
 
@@ -13,6 +14,27 @@ void URITests::uriTests()
 {
     SendCoinsRecipient rv;
     QUrl uri;
+
+    const QString pq{"tdash1xqqqzqsrqszsvpcgpy9qkrqdpc83qygjzv2p29shrqv35xcur50p7w4yukl"};
+    const BitcoinAddressEntryValidator entry{nullptr};
+    const BitcoinAddressCheckValidator check{nullptr};
+    int pos{0};
+    for (qsizetype size{1}; size <= pq.size(); ++size) {
+        for (QString typed : {pq.left(size), pq.left(size).toUpper()}) {
+            QCOMPARE(entry.validate(typed, pos), QValidator::Acceptable);
+        }
+    }
+    QString complete{pq};
+    QCOMPARE(check.validate(complete, pos), QValidator::Acceptable);
+    QString typo{pq};
+    typo[30] = QChar{'q'};
+    QCOMPARE(entry.validate(typo, pos), QValidator::Acceptable);
+    QCOMPARE(check.validate(typo, pos), QValidator::Invalid);
+    QVERIFY(GUIUtil::parseBitcoinURI("dash:" + pq.toUpper(), &rv));
+    QCOMPARE(rv.address, pq.toUpper());
+    QVERIFY(GUIUtil::parseBitcoinURI("dash:" + pq, &rv));
+    QCOMPARE(GUIUtil::formatBitcoinURI(rv), "dash:" + pq);
+
     uri.setUrl(QString("dash:XwnLY9Tf7Zsef8gMGL2fhWA9ZmMjt4KPwg?req-dontexist="));
     QVERIFY(!GUIUtil::parseBitcoinURI(uri, &rv));
 

@@ -396,6 +396,8 @@ public:
         return obj;
     }
 
+    UniValue operator()(const PQMerkleRoot&) const { return UniValue(UniValue::VOBJ); }
+
     UniValue operator()(const ScriptHash& scripthash) const
     {
         UniValue obj(UniValue::VOBJ);

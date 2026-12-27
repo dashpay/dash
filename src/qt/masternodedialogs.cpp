@@ -539,7 +539,8 @@ void UpdateServiceDialog::validate()
     bool ok{buildNetInfo(error).has_value()};
     ok &= m_operator_key->isValid();
     if (m_operator_payout_edit) {
-        ok &= m_operator_payout_edit->text().trimmed().isEmpty() || m_operator_payout_edit->isValid();
+        const QString payout{m_operator_payout_edit->text().trimmed()};
+        ok &= payout.isEmpty() || MasternodeWidgetUtil::isP2PKHorP2SHAddress(payout);
     }
     if (m_type == MnType::Evo) {
         ok &= IsValidPlatformNodeId(m_platform_node_id_edit->text().trimmed());

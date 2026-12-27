@@ -55,6 +55,9 @@ bool ExtractDestination(const CScript& scriptPubKey, CTxDestination& addressRet)
         addressRet = ScriptHash(uint160(vSolutions[0]));
         return true;
     }
+    case TxoutType::MERKLE_ROOT:
+        addressRet = PQMerkleRoot{uint256{vSolutions[0]}};
+        return true;
     case TxoutType::MULTISIG:
     case TxoutType::NULL_DATA:
     case TxoutType::NONSTANDARD:
@@ -64,9 +67,18 @@ bool ExtractDestination(const CScript& scriptPubKey, CTxDestination& addressRet)
     assert(false);
 }
 
+bool IsLegacyAddressDestination(const CTxDestination& dest)
+{
+    return std::holds_alternative<PKHash>(dest) || std::holds_alternative<ScriptHash>(dest);
+}
+
 bool ExtractLegacyDestination(const CScript& scriptPubKey, CTxDestination& addressRet)
 {
-    if (ExtractDestination(scriptPubKey, addressRet)) return true;
+    if (ExtractDestination(scriptPubKey, addressRet)) {
+        if (IsLegacyAddressDestination(addressRet)) return true;
+        addressRet = CNoDestination{scriptPubKey};
+        return false;
+    }
     const auto* pubkey_dest{std::get_if<PubKeyDestination>(&addressRet)};
     if (pubkey_dest == nullptr) return false;
     addressRet = PKHash(pubkey_dest->GetPubKey());
@@ -92,6 +104,8 @@ public:
         return CScript() << OP_DUP << OP_HASH160 << ToByteVector(keyID) << OP_EQUALVERIFY << OP_CHECKSIG;
     }
 
+    CScript operator()(const PQMerkleRoot& root) const { return CScript() << OP_2 << ToByteVector(root); }
+
     CScript operator()(const ScriptHash& scriptID) const
     {
         return CScript() << OP_HASH160 << ToByteVector(scriptID) << OP_EQUAL;
@@ -105,6 +119,7 @@ public:
     bool operator()(const PubKeyDestination& dest) const { return false; }
     bool operator()(const PKHash& dest) const { return true; }
     bool operator()(const ScriptHash& dest) const { return true; }
+    bool operator()(const PQMerkleRoot&) const { return true; }
 };
 } // namespace
 

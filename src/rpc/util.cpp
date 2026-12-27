@@ -42,7 +42,7 @@ std::string GetAllOutputTypes()
 {
     std::vector<std::string> ret;
     using U = std::underlying_type<TxoutType>::type;
-    for (U i = (U)TxoutType::NONSTANDARD; i <= (U)TxoutType::NULL_DATA; ++i) {
+    for (U i = (U)TxoutType::NONSTANDARD; i <= (U)TxoutType::MERKLE_ROOT; ++i) {
         ret.emplace_back(GetTxnOutputType(static_cast<TxoutType>(i)));
     }
     return Join(ret, ", ");
@@ -299,6 +299,13 @@ public:
     UniValue operator()(const PKHash &pkhash) const {
         UniValue obj(UniValue::VOBJ);
         obj.pushKV("isscript", false);
+        return obj;
+    }
+
+    UniValue operator()(const PQMerkleRoot&) const
+    {
+        UniValue obj(UniValue::VOBJ);
+        obj.pushKV("isscript", true);
         return obj;
     }
 

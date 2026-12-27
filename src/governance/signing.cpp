@@ -87,7 +87,7 @@ std::optional<const CSuperblock> GovernanceSigner::CreateSuperblockCandidate(int
         UniValue jproposal = proposal->GetJSONObject();
 
         CTxDestination dest = DecodeDestination(jproposal["payment_address"].getValStr());
-        if (!IsValidDestination(dest)) continue;
+        if (!IsLegacyAddressDestination(dest)) continue;
 
         CAmount nAmount{};
         try {

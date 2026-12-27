@@ -145,7 +145,7 @@ bool BuildFundingParts(const std::vector<MnShareSession::Contribution>& contribu
     for (const auto& contribution : contributions) {
         if (!contribution.hasChange) continue;
         const CTxDestination dest{DecodeDestination(contribution.changeAddress.toStdString())};
-        if (!IsValidDestination(dest)) {
+        if (!IsLegacyAddressDestination(dest)) {
             error = QCoreApplication::translate("MnShareSession", "Contribution \"%1\" has an invalid change address.")
                         .arg(contribution.label);
             return false;
@@ -1006,19 +1006,22 @@ bool MnShareSession::payloadMatchesEnvelope(QString& error) const
 
         const CTxDestination owner{DecodeDestination(share.ownerAddress.toStdString())};
         const auto* owner_pkhash{std::get_if<PKHash>(&owner)};
+        const CTxDestination refund{DecodeDestination(share.refundAddress.toStdString())};
         if (!owner_pkhash || ToKeyID(*owner_pkhash) != signed_share.keyIDOwner ||
-            share.amount != signed_share.amount ||
-            GetScriptForDestination(DecodeDestination(share.refundAddress.toStdString())) != signed_share.scriptRefund) {
+            share.amount != signed_share.amount || !IsLegacyAddressDestination(refund) ||
+            GetScriptForDestination(refund) != signed_share.scriptRefund) {
             error = QCoreApplication::translate("MnShareSession",
                                                 "Share %1 in the session file does not match its prepared transaction. "
                                                 "Do not sign; request a fresh copy.")
                         .arg(i + 1);
             return false;
         }
-        const CScript expected_reward{share.rewardAddress.isEmpty()
-                                          ? CScript()
-                                          : GetScriptForDestination(DecodeDestination(share.rewardAddress.toStdString()))};
-        if (expected_reward != signed_share.scriptReward) {
+        const CTxDestination reward{DecodeDestination(share.rewardAddress.toStdString())};
+        const bool reward_matches{share.rewardAddress.isEmpty()
+                                      ? signed_share.scriptReward.empty()
+                                      : IsLegacyAddressDestination(reward) &&
+                                            GetScriptForDestination(reward) == signed_share.scriptReward};
+        if (!reward_matches) {
             error = QCoreApplication::translate("MnShareSession",
                                                 "Share %1's reward address in the session file does not match its "
                                                 "prepared transaction. Do not sign; request a fresh copy.")

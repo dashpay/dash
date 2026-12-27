@@ -50,6 +50,7 @@ DISSOLVE_FEE = 100000
 MAX_DISSOLVE_FEE = 1000000
 TRANSACTION_PROVIDER_DISSOLVE = 10
 TRANSACTION_PROVIDER_UPDATE_SHARE = 11
+PQ_ADDRESS = "tdash1xqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq07ccep"
 TRANSACTION_PROVIDER_UPDATE_SHARED_REGISTRAR = 12
 
 
@@ -765,6 +766,13 @@ class MasternodeSharesTest(DashTestFramework):
         assert_raises_rpc_error(-8, "invalid shared registration terms", node.protx,
                                 "shared_register_prepare", preflight_funding, shares,
                                 *preflight_args, 400 * COIN)
+        # refund and reward addresses are P2PKH or P2SH, as consensus requires of share scripts
+        assert_raises_rpc_error(-5, "invalid refund address", node.protx,
+                                "shared_register_prepare", preflight_funding,
+                                [dict(shares[0], refundAddress=PQ_ADDRESS), shares[1]], *preflight_args, EARLY_PENALTY)
+        assert_raises_rpc_error(-5, "invalid reward address", node.protx,
+                                "shared_register_prepare", preflight_funding,
+                                [dict(shares[0], rewardAddress=PQ_ADDRESS), shares[1]], *preflight_args, EARLY_PENALTY)
         # a penalty without an early period would only serve as a drain ceiling for a stolen key
         assert_raises_rpc_error(-8, "invalid shared registration terms", node.protx,
                                 "shared_register_prepare", preflight_funding, shares,
@@ -923,7 +931,9 @@ class MasternodeSharesTest(DashTestFramework):
         self.generate(node, 1, sync_fun=self.no_op)
         # an empty reward address is not a reset; the refund address must be passed explicitly
         assert_raises_rpc_error(-5, "invalid reward address", node.protx, "shared_update_share", protx_hash, 0, "", fee_addr)
+        assert_raises_rpc_error(-5, "invalid reward address", node.protx, "shared_update_share", protx_hash, 0, PQ_ADDRESS, fee_addr)
         reward1 = node.getnewaddress()
+        assert_raises_rpc_error(-5, "Invalid Dash address", node.protx, "shared_update_share", protx_hash, 0, reward1, PQ_ADDRESS)
         # A high-S malleation of the share owner's payload signature is rejected: the signature is
         # the last 65 bytes of the payload behind a one-byte length prefix
         update_hex = node.protx("shared_update_share", protx_hash, 0, reward1, fee_addr, False)

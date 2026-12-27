@@ -7,6 +7,7 @@
 import json
 import os
 
+from test_framework.descriptors import descsum_create
 from test_framework.messages import (
     tx_from_hex,
 )
@@ -87,6 +88,21 @@ class DecodeScriptTest(BitcoinTestFramework):
         rpc_result = self.nodes[0].decodescript('a9' + push_public_key_hash + '87')
         assert_equal('scripthash', rpc_result['type'])
         assert_equal('OP_HASH160 ' + public_key_hash + ' OP_EQUAL', rpc_result['asm'])
+
+        self.log.info("- post-quantum output")
+        # OP_2 <32-byte root of a script tree>
+        root = bytes(range(32)).hex()
+        address = 'tdash1xqqqzqsrqszsvpcgpy9qkrqdpc83qygjzv2p29shrqv35xcur50p7w4yukl'
+        rpc_result = self.nodes[0].decodescript('5220' + root)
+        assert_equal('merkle_root', rpc_result['type'])
+        assert_equal('2 ' + root, rpc_result['asm'])
+        assert_equal(address, rpc_result['address'])
+        assert_equal(descsum_create(f'addr({address})'), rpc_result['desc'])
+        assert 'p2sh' not in rpc_result
+        # OP_2 and a push of another size is no such output
+        rpc_result = self.nodes[0].decodescript('521f' + root[2:])
+        assert_equal('nonstandard', rpc_result['type'])
+        assert 'address' not in rpc_result
 
         self.log.info("- null data")
         # use a signature look-alike here to make sure that we do not decode random data as a signature.

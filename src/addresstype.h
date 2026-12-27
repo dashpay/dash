@@ -64,15 +64,24 @@ struct ScriptHash : public BaseHash<uint160>
 };
 CScriptID ToScriptID(const ScriptHash& script_hash);
 
+struct PQMerkleRoot : public BaseHash<uint256>
+{
+    explicit PQMerkleRoot(const uint256& root) : BaseHash(root) {}
+};
+
 /**
  * A txout script categorized into standard templates.
  *  * CNoDestination: Optionally a script, no corresponding address.
  *  * PubKeyDestination: TxoutType::PUBKEY (P2PK), no corresponding address
  *  * PKHash: TxoutType::PUBKEYHASH destination (P2PKH address)
  *  * ScriptHash: TxoutType::SCRIPTHASH destination (P2SH address)
+ *  * PQMerkleRoot: TxoutType::MERKLE_ROOT (post-quantum address)
  *  A CTxDestination is the internal data type encoded in a bitcoin address
  */
-using CTxDestination = std::variant<CNoDestination, PubKeyDestination, PKHash, ScriptHash>;
+using CTxDestination = std::variant<CNoDestination, PubKeyDestination, PKHash, ScriptHash, PQMerkleRoot>;
+
+/** A P2PKH or P2SH destination: the only ones that masternode and governance fields accept. */
+bool IsLegacyAddressDestination(const CTxDestination& dest);
 
 /** Check whether a CTxDestination corresponds to one with an address. */
 bool IsValidDestination(const CTxDestination& dest);
@@ -84,14 +93,13 @@ bool IsValidDestination(const CTxDestination& dest);
  * is assigned to addressRet.
  * For all other scripts. addressRet is assigned as a CNoDestination containing the scriptPubKey.
  *
- * Returns true for standard destinations with addresses - P2PKH and P2SH scripts.
+ * Returns true for standard destinations with addresses - P2PKH, P2SH and Merkle root scripts.
  * Returns false for non-standard destinations and those without addresses - P2PK, bare multisig, null data, and nonstandard scripts.
  */
 bool ExtractDestination(const CScript& scriptPubKey, CTxDestination& addressRet);
 
 /**
- * ExtractDestination() as it behaved before bitcoin#28246: a P2PK script also returns true and
- * yields the PKHash of its key. For callers that identify the key behind an output, not its address.
+ * Only P2PKH, P2SH and P2PK. A P2PK script yields the PKHash of its key.
  */
 bool ExtractLegacyDestination(const CScript& scriptPubKey, CTxDestination& addressRet);
 

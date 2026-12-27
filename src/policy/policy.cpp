@@ -108,6 +108,9 @@ bool IsStandard(const CScript& scriptPubKey, const std::optional<unsigned>& max_
 
     if (whichType == TxoutType::NONSTANDARD) {
         return false;
+    } else if (whichType == TxoutType::MERKLE_ROOT) {
+        // Until post-quantum outputs are active anyone can spend such an output
+        return false;
     } else if (whichType == TxoutType::MULTISIG) {
         unsigned char m = vSolutions.front()[0];
         unsigned char n = vSolutions.back()[0];
@@ -241,6 +244,8 @@ bool AreInputsStandard(const CTransaction& tx, const CCoinsViewCache& mapInputs)
                 IsSharedCollateralScript(prev.scriptPubKey)) {
                 continue;
             }
+            return false;
+        } else if (whichType == TxoutType::MERKLE_ROOT) {
             return false;
         } else if (whichType == TxoutType::SCRIPTHASH) {
             std::vector<std::vector<unsigned char> > stack;
