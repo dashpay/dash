@@ -403,7 +403,9 @@ bool IsBlockMutated(const CBlock& block);
  *  them empty): entries that do not fit count as entries that do not decode. */
 bool AttachWitnesses(CBlock& block, const std::vector<TxWitnessEntry>& entries);
 
-/** The check of a set of witnesses attached to a block (dashpay/dips#203). The root over the wtxids
+/** The check of a set of witnesses attached to a block (dashpay/dips#203), for a block whose
+ *  transactions were checked against its Merkle root, which fixes their number and order: the
+ *  witness root alone does not tell a repeated run of transactions apart. The root over the wtxids
  *  has to be merkleRootWitnesses of the coinbase payload: a set that fails it, or a block whose
  *  payload has none, is BLOCK_MUTATED (bad-witness-merkle-match), not the witnesses of the block,
  *  which it says nothing about; whom that is held against depends on where the entries came from,
@@ -586,6 +588,11 @@ protected:
     //! like the block candidates; this many only earns a warning.
     static constexpr size_t MANY_EVO_STALLS{32};
     bool m_many_evo_stalls_warned GUARDED_BY(::cs_main){false};
+
+    //! The blocks that this chainstate was to connect and could not, for want of witnesses that pqai
+    //! needs for them: they count as blocks that have not arrived, and candidate selection passes
+    //! over the branches that reach one until its witnesses come. Cleared on restart.
+    std::set<const CBlockIndex*> m_blocks_awaiting_witnesses GUARDED_BY(::cs_main);
 
 public:
     //! Evo state derived from this chainstate's chain.
@@ -875,6 +882,9 @@ private:
     void RecordEvoStall(const CBlockIndex* pindex, const BlockValidationState& state) EXCLUSIVE_LOCKS_REQUIRED(cs_main);
     //! Forget the stalls FindEvoStall no longer finds.
     void ForgetObsoleteEvoStalls() EXCLUSIVE_LOCKS_REQUIRED(cs_main);
+    //! `block`, the stored copy of `index`, with the witnesses it is connected with (BlockWithWitnesses()).
+    //! Where neither set passes the check, the block awaits its witnesses, and a stored set is dropped as damage.
+    std::shared_ptr<const CBlock> WithWitnesses(CBlockIndex& index, const CBlock& block) EXCLUSIVE_LOCKS_REQUIRED(cs_main);
 
     void InvalidBlockFound(CBlockIndex* pindex, const BlockValidationState& state) EXCLUSIVE_LOCKS_REQUIRED(cs_main);
     struct MostWorkChain {
@@ -1402,6 +1412,20 @@ public:
     bool ProcessNewBlock(const std::shared_ptr<const CBlock>& block, bool force_processing, bool* new_block, const uint256* known_hash = nullptr) LOCKS_EXCLUDED(cs_main);
 
     /**
+     * Hand the witnesses of a stored block to validation: check them as the block's set, store them,
+     * and connect what they let be connected. Only a set that passes the root check and then breaks
+     * a rule makes the block invalid. A set for a block that has its witnesses, is connected, or for
+     * which pqai is not known to be active is not taken, and is not a failure.
+     *
+     * @param[out] state BLOCK_MUTATED where the entries are not the block's set
+     * @returns false where the set was refused or an error occurred
+     */
+    bool ProcessBlockWitnesses(const uint256& hash, const std::vector<TxWitnessEntry>& entries, BlockValidationState& state) LOCKS_EXCLUDED(cs_main);
+
+    //! Whether the scripts of `block` are checked, which -assumevalid can skip
+    bool ChecksScriptsOf(const CBlockIndex& block) const EXCLUSIVE_LOCKS_REQUIRED(cs_main);
+
+    /**
      * Process incoming block headers.
      *
      * May not be called in a
@@ -1536,6 +1560,9 @@ bool DeploymentEnabled(const ChainstateManager& chainman, DEP dep)
     return DeploymentEnabled(chainman.GetConsensus(), dep);
 }
 
+/** The script flags that the inputs of the block pindex are checked with */
+unsigned int GetBlockScriptFlags(const CBlockIndex* pindex, const ChainstateManager& chainman);
+
 /** The special transaction rules in force for the block after pindexPrev */
 SpecialTxRules GetSpecialTxRules(const CBlockIndex* pindexPrev, const ChainstateManager& chainman);
 
@@ -1550,7 +1577,7 @@ bool CommitsToBlockSize(const CBlockIndex* pindex, const ChainstateManager& chai
  *  rules are not in force for it. pindexPrev has to be a block on the chainstate's chain: the
  *  commitment of one under the rules missing from its EvoDB is an EvoDbMissingStateError. */
 std::optional<Consensus::BlockSizeState> GetBlockSizeState(const CBlockIndex* pindexPrev, const Chainstate& chainstate);
-/** The largest serialized size the block after pindexPrev may have */
+/** The largest virtual size the block after pindexPrev may have (GetBlockVirtualSize()) */
 uint64_t GetBlockSizeLimit(const CBlockIndex* pindexPrev, const Chainstate& chainstate);
 
 /** Get highest permissible ProTx version based on deployment status

@@ -174,10 +174,13 @@ public:
      *  commitment that no block of this chain can have is an EvoDbInconsistencyError. */
     Consensus::BlockSizeState GetBlockSizeState(const CBlockIndex* pindexPrev, bool parent_commits) const;
     /** Check a block the adaptive rules are in force for against them: the state and the counted
-     *  size its coinbase commits to, and its size. Returns the block's size limit, or nullopt
-     *  with `state` invalid, or in error if this chainstate lacks the parent's commitment. */
+     *  size its coinbase commits to, and its size. The counted size is checked only `with_witnesses`:
+     *  a block connected without them cannot tell the virtual sizes of its transactions. Returns the
+     *  block's size limit, or nullopt with `state` invalid, or in error if this chainstate lacks the
+     *  parent's commitment. */
     std::optional<uint64_t> CheckBlockSize(const CBlock& block, gsl::not_null<const CBlockIndex*> pindex,
-                                           bool parent_commits, BlockValidationState& state) const;
+                                           bool parent_commits, bool with_witnesses,
+                                           BlockValidationState& state) const;
 
     const Consensus::Params& ConsensusParams() const { return m_consensus_params; }
     CDeterministicMNManager& DeterministicMNManager() { return m_dmnman; }
