@@ -683,6 +683,7 @@ public:
             return stats;
         }
         for (const auto& type : llmq::GetEnabledQuorumTypes(*context().chainman, pindex)) {
+            if (ShutdownRequested(context())) return stats;
             const auto llmq_params{Params().GetLLMQ(type)};
             if (!llmq_params.has_value()) {
                 continue;
