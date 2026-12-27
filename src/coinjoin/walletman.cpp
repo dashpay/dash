@@ -198,10 +198,12 @@ std::vector<CDeterministicMNCPtr> CJWalletManagerImpl::getMixingMasternodes()
 
 void CJWalletManagerImpl::addWallet(const std::shared_ptr<wallet::CWallet>& wallet)
 {
+    const CBlockIndex* tip{WITH_LOCK(::cs_main, return m_chainman.ActiveTip())};
     LOCK(cs_wallet_manager_map);
-    m_wallet_manager_map.try_emplace(wallet->GetName(),
-                                     std::make_unique<CCoinJoinClientManager>(wallet, m_chainman, m_mn_metaman, m_mn_sync,
-                                                                              m_isman, m_queueman.get()));
+    const auto [it, _] = m_wallet_manager_map.try_emplace(
+        wallet->GetName(),
+        std::make_unique<CCoinJoinClientManager>(wallet, m_chainman, m_mn_metaman, m_mn_sync, m_isman, m_queueman.get()));
+    if (tip) it->second->UpdatedBlockTip(tip);
 }
 
 void CJWalletManagerImpl::flushWallet(const std::string& name)
