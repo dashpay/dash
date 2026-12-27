@@ -14,6 +14,7 @@
 #include <vector>
 
 class CTransaction;
+class CTxOut;
 
 static constexpr CAmount GOVERNANCE_PROPOSAL_FEE_TX = (1 * COIN);
 
@@ -30,6 +31,9 @@ struct CollateralInfo {
 
     bool BurnsAtLeast(const uint256& hash, CAmount amount) const;
 };
+
+/** Whether the output is an `OP_RETURN <32-byte hash>`, exactly as `CScript() << OP_RETURN << ToByteVector(hash)` */
+bool IsBurn(const CTxOut& output);
 
 CollateralInfo GetCollateralInfo(const CTransaction& tx, const uint256& block_hash);
 
