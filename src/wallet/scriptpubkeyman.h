@@ -379,7 +379,11 @@ public:
     bool Encrypt(const CKeyingMaterial& master_key, WalletBatch* batch) override;
 
     util::Result<CTxDestination> GetReservedDestination(bool internal, int64_t& index, CKeyPool& keypool) override;
+    //! Without top_up, the keypool is only filled up if it is empty
+    util::Result<CTxDestination> GetReservedDestination(bool internal, int64_t& index, CKeyPool& keypool, bool top_up);
     void KeepDestination(int64_t index) override;
+    //! KeepDestination for several keys with a single sync to disk
+    void KeepDestinations(const std::vector<int64_t>& indexes);
     void ReturnDestination(int64_t index, bool internal, const CTxDestination&) override;
 
     bool TopUp(unsigned int size = 0) override;

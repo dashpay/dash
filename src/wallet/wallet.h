@@ -274,6 +274,8 @@ public:
     util::Result<CTxDestination> GetReservedDestination(bool internal);
     //! Reserve an external address, in order, for each of the given objects of one wallet that has none yet
     static util::Result<void> ReserveAll(std::vector<ReserveDestination*> dests);
+    //! KeepDestination for each of the given objects
+    static void KeepAll(const std::vector<ReserveDestination*>& dests);
     //! The reserved address, or CNoDestination
     const CTxDestination& GetAddress() const { return address; }
     //! Return reserved address

@@ -194,10 +194,15 @@ void CTransactionBuilder::Clear()
         vecOutputs.clear();
     }
 
-    for (auto& key : vecOutputsTmp) {
-        if (fKeepKeys) {
-            key->KeepKey();
-        } else {
+    if (fKeepKeys) {
+        std::vector<ReserveDestination*> dests;
+        dests.reserve(vecOutputsTmp.size());
+        for (const auto& out : vecOutputsTmp) {
+            dests.push_back(&out->dest);
+        }
+        ReserveDestination::KeepAll(dests);
+    } else {
+        for (auto& key : vecOutputsTmp) {
             key->ReturnKey();
         }
     }

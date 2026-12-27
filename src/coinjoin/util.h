@@ -73,8 +73,6 @@ public:
     [[nodiscard]] CAmount GetAmount() const { return nAmount; }
     /// Try update the amount of this output. Returns true if it was successful and false if not (e.g. insufficient amount left).
     bool UpdateAmount(CAmount nAmount);
-    /// Tell the wallet to remove the key used by this output from the keypool
-    void KeepKey() { dest.KeepDestination(); }
     /// Tell the wallet to return the key used by this output to the keypool
     void ReturnKey() { dest.ReturnDestination(); }
 };
