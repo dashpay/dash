@@ -696,6 +696,7 @@ struct EvoStallTestSetup : SnapshotTestSetup {
         auto tx{evodb.BeginTransaction()};
         evodb.Write(std::make_pair(std::string{"dmn_D4"}, block.GetBlockHash()), diff);
         tx->Commit();
+        BOOST_REQUIRE(evodb.CommitRootTransaction());
     }
 
     //! A CbTx block on `parent` at `height`, built from `block_template`.
