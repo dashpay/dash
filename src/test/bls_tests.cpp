@@ -799,6 +799,7 @@ class DummyBLS
 public:
     // Define a fixed serialization size (for testing purposes).
     static const size_t SerSize = 4;
+    using SchemeArg = BLSScheme;
     std::array<uint8_t, SerSize> data{};
 
     DummyBLS() { data.fill(0); }

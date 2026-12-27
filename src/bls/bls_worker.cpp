@@ -5,6 +5,7 @@
 #include <bls/bls_worker.h>
 
 #include <bls/bls.h>
+#include <bls/bls24.h>
 #include <ctpl_stl.h>
 #include <logging.h>
 #include <span.h>
@@ -16,7 +17,7 @@
 #include <atomic>
 #include <map>
 #include <memory>
-#include <string>
+#include <optional>
 #include <utility>
 
 template <typename T>
@@ -57,7 +58,10 @@ std::pair<std::function<void(T)>, std::future<T> > BuildFutureDoneCallback2()
 
 /////
 
-CBLSWorker::CBLSWorker() = default;
+CBLSWorker::CBLSWorker() :
+    BLSCurveWorker(m_pool)
+{
+}
 
 CBLSWorker::~CBLSWorker()
 {
@@ -67,21 +71,22 @@ CBLSWorker::~CBLSWorker()
 void CBLSWorker::Start(int16_t worker_count)
 {
     assert(worker_count > 0);
-    workerPool.resize(worker_count);
-    RenameThreadPool(workerPool, "bls-work");
+    m_pool.resize(worker_count);
+    RenameThreadPool(m_pool, "bls-work");
 }
 
 void CBLSWorker::Stop()
 {
-    workerPool.clear_queue();
-    workerPool.stop(true);
+    m_pool.clear_queue();
+    m_pool.stop(true);
 }
 
 #ifndef BUILD_BITCOIN_INTERNAL
-bool CBLSWorker::GenerateContributions(int quorumThreshold, Span<CBLSId> ids, BLSVerificationVectorPtr& vvecRet, std::vector<CBLSSecretKey>& skSharesRet)
+template <typename Curve>
+bool BLSCurveWorker<Curve>::GenerateContributions(int quorumThreshold, Span<CBLSId> ids, VerificationVectorPtr& vvecRet, std::vector<SecretKey>& skSharesRet)
 {
-    auto svec = std::vector<CBLSSecretKey>(static_cast<size_t>(quorumThreshold));
-    vvecRet = std::make_shared<std::vector<CBLSPublicKey>>(static_cast<size_t>(quorumThreshold));
+    auto svec = std::vector<SecretKey>(static_cast<size_t>(quorumThreshold));
+    vvecRet = std::make_shared<std::vector<PublicKey>>(static_cast<size_t>(quorumThreshold));
     skSharesRet.resize(ids.size());
 
     for (int i = 0; i < quorumThreshold; i++) {
@@ -115,6 +120,10 @@ bool CBLSWorker::GenerateContributions(int quorumThreshold, Span<CBLSId> ids, BL
             return true;
         };
         futures.emplace_back(workerPool.push(f));
+    }
+    // The jobs use what this function holds: none may be left running when it returns
+    for (const auto& f : futures) {
+        f.wait();
     }
     return std::ranges::all_of(futures, [](auto& f) { return f.get(); });
 }
@@ -395,7 +404,12 @@ struct VectorAggregator : public std::enable_shared_from_this<VectorAggregator<T
 #ifndef BUILD_BITCOIN_INTERNAL
 // See comment of AsyncVerifyContributionShares for a description on what this does
 // Same rules as in Aggregator apply for the inputs
-struct ContributionVerifier : public std::enable_shared_from_this<ContributionVerifier> {
+template <typename Curve>
+struct ContributionVerifier : public std::enable_shared_from_this<ContributionVerifier<Curve>> {
+    using SecretKey = typename Curve::SecretKey;
+    using PublicKey = typename Curve::PublicKey;
+    using VerificationVectorPtr = typename Curve::VerificationVectorPtr;
+
     struct BatchState {
         size_t start{0};
         size_t count{0};
@@ -408,8 +422,8 @@ struct ContributionVerifier : public std::enable_shared_from_this<ContributionVe
     };
 
     CBLSId forId;
-    Span<BLSVerificationVectorPtr> vvecs;
-    Span<CBLSSecretKey> skShares;
+    Span<VerificationVectorPtr> vvecs;
+    Span<SecretKey> skShares;
     size_t batchSize;
     bool parallel;
     bool aggregated;
@@ -423,8 +437,8 @@ struct ContributionVerifier : public std::enable_shared_from_this<ContributionVe
     std::atomic<size_t> verifyDoneCount{0};
     std::function<void(const std::vector<bool>&)> doneCallback;
 
-    ContributionVerifier(CBLSId _forId, Span<BLSVerificationVectorPtr> _vvecs,
-                         Span<CBLSSecretKey> _skShares, size_t _batchSize,
+    ContributionVerifier(CBLSId _forId, Span<VerificationVectorPtr> _vvecs,
+                         Span<SecretKey> _skShares, size_t _batchSize,
                          bool _parallel, bool _aggregated, ctpl::thread_pool& _workerPool,
                          std::function<void(const std::vector<bool>&)> _doneCallback) :
         forId(std::move(_forId)),
@@ -500,8 +514,8 @@ struct ContributionVerifier : public std::enable_shared_from_this<ContributionVe
 
     bool VerifyBatch(const BatchState& batchState) const
     {
-        return CBLSPublicKey::VerifyKeyShares(vvecs.subspan(batchState.start, batchState.count),
-                                              skShares.subspan(batchState.start, batchState.count), forId);
+        return PublicKey::VerifyKeyShares(vvecs.subspan(batchState.start, batchState.count),
+                                          skShares.subspan(batchState.start, batchState.count), forId);
     }
 
     void HandleVerifyDone(size_t count)
@@ -527,14 +541,14 @@ struct ContributionVerifier : public std::enable_shared_from_this<ContributionVe
         }
     }
 
-    bool Verify(const BLSVerificationVectorPtr& vvec, const CBLSSecretKey& skShare) const
+    bool Verify(const VerificationVectorPtr& vvec, const SecretKey& skShare) const
     {
-        CBLSPublicKey pk1;
+        PublicKey pk1;
         if (!pk1.PublicKeyShare(*vvec, forId)) {
             return false;
         }
 
-        CBLSPublicKey pk2 = skShare.GetPublicKey();
+        PublicKey pk2 = skShare.GetPublicKey();
         return pk1 == pk2;
     }
 
@@ -550,8 +564,9 @@ struct ContributionVerifier : public std::enable_shared_from_this<ContributionVe
 };
 #endif // BUILD_BITCOIN_INTERNAL
 
-void CBLSWorker::AsyncBuildQuorumVerificationVector(Span<BLSVerificationVectorPtr> vvecs, bool parallel,
-                                                    std::function<void(const BLSVerificationVectorPtr&)> doneCallback)
+template <typename Curve>
+void BLSCurveWorker<Curve>::AsyncBuildQuorumVerificationVector(Span<VerificationVectorPtr> vvecs, bool parallel,
+                                                               std::function<void(const VerificationVectorPtr&)> doneCallback)
 {
     if (vvecs.empty()) {
         doneCallback(nullptr);
@@ -562,18 +577,20 @@ void CBLSWorker::AsyncBuildQuorumVerificationVector(Span<BLSVerificationVectorPt
         return;
     }
 
-    auto agg = std::make_shared<VectorAggregator<CBLSPublicKey>>(vvecs, parallel, workerPool, std::move(doneCallback));
+    auto agg = std::make_shared<VectorAggregator<PublicKey>>(vvecs, parallel, workerPool, std::move(doneCallback));
     agg->Start();
 }
 
-std::future<BLSVerificationVectorPtr> CBLSWorker::AsyncBuildQuorumVerificationVector(Span<BLSVerificationVectorPtr> vvecs, bool parallel)
+template <typename Curve>
+std::future<typename Curve::VerificationVectorPtr> BLSCurveWorker<Curve>::AsyncBuildQuorumVerificationVector(Span<VerificationVectorPtr> vvecs, bool parallel)
 {
-    auto p = BuildFutureDoneCallback<BLSVerificationVectorPtr>();
+    auto p = BuildFutureDoneCallback<VerificationVectorPtr>();
     AsyncBuildQuorumVerificationVector(vvecs, parallel, std::move(p.first));
     return std::move(p.second);
 }
 
-BLSVerificationVectorPtr CBLSWorker::BuildQuorumVerificationVector(Span<BLSVerificationVectorPtr> vvecs, bool parallel)
+template <typename Curve>
+typename Curve::VerificationVectorPtr BLSCurveWorker<Curve>::BuildQuorumVerificationVector(Span<VerificationVectorPtr> vvecs, bool parallel)
 {
     return AsyncBuildQuorumVerificationVector(vvecs, parallel).get();
 }
@@ -597,8 +614,9 @@ void AsyncAggregateHelper(ctpl::thread_pool& workerPool, Span<T> vec, bool paral
     agg->Start();
 }
 
-void CBLSWorker::AsyncAggregateSecretKeys(Span<CBLSSecretKey> secKeys, bool parallel,
-                                          std::function<void(const CBLSSecretKey&)> doneCallback)
+template <typename Curve>
+void BLSCurveWorker<Curve>::AsyncAggregateSecretKeys(Span<SecretKey> secKeys, bool parallel,
+                                                     std::function<void(const SecretKey&)> doneCallback)
 {
     // These are the DKG shares dealt to one member. Two colluding dealers can deal it equal shares while their
     // contributions stay valid and their vvecs share no coefficient, so rejecting duplicates here would let them keep
@@ -606,54 +624,62 @@ void CBLSWorker::AsyncAggregateSecretKeys(Span<CBLSSecretKey> secKeys, bool para
     AsyncAggregateHelper(workerPool, secKeys, parallel, std::move(doneCallback), /*rejectDuplicates=*/false);
 }
 
-std::future<CBLSSecretKey> CBLSWorker::AsyncAggregateSecretKeys(Span<CBLSSecretKey> secKeys, bool parallel)
+template <typename Curve>
+std::future<typename Curve::SecretKey> BLSCurveWorker<Curve>::AsyncAggregateSecretKeys(Span<SecretKey> secKeys, bool parallel)
 {
-    auto p = BuildFutureDoneCallback<CBLSSecretKey>();
+    auto p = BuildFutureDoneCallback<SecretKey>();
     AsyncAggregateSecretKeys(secKeys, parallel, std::move(p.first));
     return std::move(p.second);
 }
 
-CBLSSecretKey CBLSWorker::AggregateSecretKeys(Span<CBLSSecretKey> secKeys, bool parallel)
+template <typename Curve>
+typename Curve::SecretKey BLSCurveWorker<Curve>::AggregateSecretKeys(Span<SecretKey> secKeys, bool parallel)
 {
     return AsyncAggregateSecretKeys(secKeys, parallel).get();
 }
 
-void CBLSWorker::AsyncAggregatePublicKeys(Span<CBLSPublicKey> pubKeys, bool parallel,
-                                          std::function<void(const CBLSPublicKey&)> doneCallback)
+template <typename Curve>
+void BLSCurveWorker<Curve>::AsyncAggregatePublicKeys(Span<PublicKey> pubKeys, bool parallel,
+                                                     std::function<void(const PublicKey&)> doneCallback)
 {
     AsyncAggregateHelper(workerPool, pubKeys, parallel, std::move(doneCallback));
 }
 
-std::future<CBLSPublicKey> CBLSWorker::AsyncAggregatePublicKeys(Span<CBLSPublicKey> pubKeys, bool parallel)
+template <typename Curve>
+std::future<typename Curve::PublicKey> BLSCurveWorker<Curve>::AsyncAggregatePublicKeys(Span<PublicKey> pubKeys, bool parallel)
 {
-    auto p = BuildFutureDoneCallback<CBLSPublicKey>();
+    auto p = BuildFutureDoneCallback<PublicKey>();
     AsyncAggregatePublicKeys(pubKeys, parallel, std::move(p.first));
     return std::move(p.second);
 }
 
-void CBLSWorker::AsyncAggregateSigs(Span<CBLSSignature> sigs, bool parallel,
-                                    std::function<void(const CBLSSignature&)> doneCallback)
+template <typename Curve>
+void BLSCurveWorker<Curve>::AsyncAggregateSigs(Span<Signature> sigs, bool parallel,
+                                               std::function<void(const Signature&)> doneCallback)
 {
     AsyncAggregateHelper(workerPool, sigs, parallel, std::move(doneCallback));
 }
 
-std::future<CBLSSignature> CBLSWorker::AsyncAggregateSigs(Span<CBLSSignature> sigs, bool parallel)
+template <typename Curve>
+std::future<typename Curve::Signature> BLSCurveWorker<Curve>::AsyncAggregateSigs(Span<Signature> sigs, bool parallel)
 {
-    auto p = BuildFutureDoneCallback<CBLSSignature>();
+    auto p = BuildFutureDoneCallback<Signature>();
     AsyncAggregateSigs(sigs, parallel, std::move(p.first));
     return std::move(p.second);
 }
 
-CBLSPublicKey CBLSWorker::BuildPubKeyShare(const BLSVerificationVectorPtr& vvec, const CBLSId& id)
+template <typename Curve>
+typename Curve::PublicKey BLSCurveWorker<Curve>::BuildPubKeyShare(const VerificationVectorPtr& vvec, const CBLSId& id)
 {
-    CBLSPublicKey pkShare;
+    PublicKey pkShare;
     pkShare.PublicKeyShare(*vvec, id);
     return pkShare;
 }
 
 #ifndef BUILD_BITCOIN_INTERNAL
-void CBLSWorker::AsyncVerifyContributionShares(const CBLSId& forId, Span<BLSVerificationVectorPtr> vvecs, Span<CBLSSecretKey> skShares,
-                                               bool parallel, bool aggregated, std::function<void(const std::vector<bool>&)> doneCallback)
+template <typename Curve>
+void BLSCurveWorker<Curve>::AsyncVerifyContributionShares(const CBLSId& forId, Span<VerificationVectorPtr> vvecs, Span<SecretKey> skShares,
+                                                          bool parallel, bool aggregated, std::function<void(const std::vector<bool>&)> doneCallback)
 {
     if (!forId.IsValid()) {
         std::vector<bool> result;
@@ -698,28 +724,31 @@ void CBLSWorker::AsyncVerifyContributionShares(const CBLSId& forId, Span<BLSVeri
         return;
     }
 
-    auto verifier = std::make_shared<ContributionVerifier>(forId, vvecs, skShares, CONTRIBUTION_VERIFY_BATCH_SIZE, parallel, aggregated, workerPool, std::move(doneCallback));
+    auto verifier = std::make_shared<ContributionVerifier<Curve>>(forId, vvecs, skShares, CONTRIBUTION_VERIFY_BATCH_SIZE, parallel, aggregated, workerPool, std::move(doneCallback));
     verifier->Start();
 }
 
-std::future<std::vector<bool> > CBLSWorker::AsyncVerifyContributionShares(const CBLSId& forId, Span<BLSVerificationVectorPtr> vvecs, Span<CBLSSecretKey> skShares,
-                                                                          bool parallel, bool aggregated)
+template <typename Curve>
+std::future<std::vector<bool> > BLSCurveWorker<Curve>::AsyncVerifyContributionShares(const CBLSId& forId, Span<VerificationVectorPtr> vvecs, Span<SecretKey> skShares,
+                                                                                     bool parallel, bool aggregated)
 {
     auto p = BuildFutureDoneCallback<std::vector<bool> >();
     AsyncVerifyContributionShares(forId, vvecs, skShares, parallel, aggregated, std::move(p.first));
     return std::move(p.second);
 }
 
-std::vector<bool> CBLSWorker::VerifyContributionShares(const CBLSId& forId, Span<BLSVerificationVectorPtr> vvecs, Span<CBLSSecretKey> skShares,
-                                                       bool parallel, bool aggregated)
+template <typename Curve>
+std::vector<bool> BLSCurveWorker<Curve>::VerifyContributionShares(const CBLSId& forId, Span<VerificationVectorPtr> vvecs, Span<SecretKey> skShares,
+                                                                  bool parallel, bool aggregated)
 {
     return AsyncVerifyContributionShares(forId, vvecs, skShares, parallel, aggregated).get();
 }
 #endif // BUILD_BITCOIN_INTERNAL
 
-std::future<bool> CBLSWorker::AsyncVerifyContributionShare(const CBLSId& forId,
-                                                           const BLSVerificationVectorPtr& vvec,
-                                                           const CBLSSecretKey& skContribution)
+template <typename Curve>
+std::future<bool> BLSCurveWorker<Curve>::AsyncVerifyContributionShare(const CBLSId& forId,
+                                                                      const VerificationVectorPtr& vvec,
+                                                                      const SecretKey& skContribution)
 {
     // vvec may be null when the verification vector for that member was never
     // received (e.g. a non-member observer that did not get the member's QCONTRIB).
@@ -732,23 +761,25 @@ std::future<bool> CBLSWorker::AsyncVerifyContributionShare(const CBLSId& forId,
     }
 
     auto f = [&forId, &vvec, &skContribution](int threadId) {
-        CBLSPublicKey pk1;
+        PublicKey pk1;
         if (!pk1.PublicKeyShare(*vvec, forId)) {
             return false;
         }
 
-        CBLSPublicKey pk2 = skContribution.GetPublicKey();
+        PublicKey pk2 = skContribution.GetPublicKey();
         return pk1 == pk2;
     };
     return workerPool.push(f);
 }
 
-bool CBLSWorker::VerifyVerificationVector(Span<CBLSPublicKey> vvec)
+template <typename Curve>
+bool BLSCurveWorker<Curve>::VerifyVerificationVector(Span<PublicKey> vvec)
 {
     return VerifyVectorHelper(vvec);
 }
 
-bool CBLSWorker::VerifyVerificationVectors(Span<BLSVerificationVectorPtr> vvecs)
+template <typename Curve>
+bool BLSCurveWorker<Curve>::VerifyVerificationVectors(Span<VerificationVectorPtr> vvecs)
 {
     std::set<uint256> set;
     for (const auto& vvec : vvecs) {
@@ -772,7 +803,8 @@ bool CBLSWorker::VerifyVerificationVectors(Span<BLSVerificationVectorPtr> vvecs)
     return true;
 }
 
-std::set<size_t> CBLSWorker::FindVerificationVectorsWithSharedCoefficients(Span<BLSVerificationVectorPtr> vvecs)
+template <typename Curve>
+std::set<size_t> BLSCurveWorker<Curve>::FindVerificationVectorsWithSharedCoefficients(Span<VerificationVectorPtr> vvecs)
 {
     std::map<uint256, size_t> owners;
     std::set<size_t> ret;
@@ -791,9 +823,12 @@ std::set<size_t> CBLSWorker::FindVerificationVectorsWithSharedCoefficients(Span<
     return ret;
 }
 
+template class BLSCurveWorker<BLS12_381>;
+template class BLSCurveWorker<BLS24_509>;
+
 void CBLSWorker::AsyncSign(const CBLSSecretKey& secKey, const uint256& msgHash, const CBLSWorker::SignDoneCallback& doneCallback)
 {
-    workerPool.push([secKey, msgHash, doneCallback](int threadId) { doneCallback(secKey.Sign(msgHash)); });
+    m_pool.push([secKey, msgHash, doneCallback](int threadId) { doneCallback(secKey.Sign(msgHash)); });
 }
 
 void CBLSWorker::AsyncVerifySig(const CBLSSignature& sig, const CBLSPublicKey& pubKey, const uint256& msgHash,
@@ -903,5 +938,5 @@ void CBLSWorker::PushSigVerifyBatch()
     sigVerifyQueue.reserve(SIG_VERIFY_BATCH_SIZE);
 
     sigVerifyBatchesInProgress++;
-    workerPool.push(f, batch);
+    m_pool.push(f, batch);
 }

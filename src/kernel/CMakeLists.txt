@@ -11,6 +11,7 @@ add_library(bitcoinkernel STATIC EXCLUDE_FROM_ALL
   ../batchedlogger.cpp
   ../bech32.cpp
   ../bls/bls.cpp
+  ../bls/bls24.cpp
   ../bls/bls_worker.cpp
   ../bls/legacy.cpp
   ../chain.cpp
@@ -142,6 +143,7 @@ target_link_libraries(bitcoinkernel
     $<TARGET_NAME_IF_EXISTS:PkgConfig::libzstd>
     Boost::headers
     blst
+    bls24
     leveldb
     mldsa65
     secp256k1

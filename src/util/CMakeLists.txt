@@ -35,6 +35,7 @@ add_library(bitcoin_util STATIC EXCLUDE_FROM_ALL
   tokenpipe.cpp
   wpipe.cpp
   zstd.cpp
+  ../bls/bls24.cpp
   ../bls/bls_ies.cpp
   ../bls/bls_worker.cpp
   ../coinjoin/common.cpp
@@ -61,6 +62,7 @@ target_link_libraries(bitcoin_util
     bitcoin_clientversion
     bitcoin_crypto
     $<TARGET_NAME_IF_EXISTS:Boost::headers>
+    bls24
     blst
     univalue
     $<$<PLATFORM_ID:Windows>:ws2_32>

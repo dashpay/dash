@@ -11,6 +11,7 @@
 #include <serialize.h>
 #include <span.h>
 #include <support/allocators/secure.h>
+#include <support/cleanse.h>
 #include <uint256.h>
 #include <util/strencodings.h>
 
@@ -46,7 +47,13 @@ template <>
 struct BLSHasScheme<uint256> : std::false_type {};
 
 //! Stands in for the scheme argument of types that have no scheme, so that none can be passed.
-struct BLSNoScheme {};
+struct BLSNoScheme {
+    bool operator==(const BLSNoScheme&) const = default;
+};
+
+//! Whether the bytes a key is encoded as are wiped from the stack after they were written, read or compared
+template <typename Impl>
+inline constexpr bool BLS_WIPES_BYTES{false};
 
 //! What the CBLS* objects hold, from and to bytes of the size of the object. Decoding returns false
 //! if the bytes are no encoding. Of a point, the basic encoding is only that of a point of the
@@ -72,6 +79,7 @@ constexpr int BLS_CURVE_SIG_SIZE{96};
 
 class CBLSSignature;
 class CBLSPublicKey;
+struct BLS12_381;
 
 template <typename ImplType, size_t _SerSize, typename C>
 class CBLSWrapper
@@ -195,8 +203,9 @@ public:
     template <typename Stream>
     inline void Serialize(Stream& s, SchemeArg scheme = DEFAULT_SCHEME) const
     {
-        const auto bytes{ToBytes(scheme)};
+        auto bytes{ToBytes(scheme)};
         s.write(AsBytes(Span{bytes.data(), SerSize}));
+        WipeBytes(bytes);
     }
 
     template <typename Stream>
@@ -205,7 +214,9 @@ public:
         std::array<uint8_t, SerSize> vecBytes{};
         s.read(AsWritableBytes(Span{vecBytes.data(), SerSize}));
         SetBytes(vecBytes, scheme);
-        if (CheckMalleable(vecBytes, scheme)) return;
+        const bool canonical{CheckMalleable(vecBytes, scheme)};
+        WipeBytes(vecBytes);
+        if (canonical) return;
         if constexpr (BLSHasScheme<ImplType>::value) {
             // The bytes may be a valid encoding under the other scheme. Such an object is not kept:
             // it reads as invalid instead of failing the whole deserialization.
@@ -221,15 +232,20 @@ public:
 
     inline bool CheckMalleable(Span<uint8_t> vecBytes, const SchemeArg scheme) const
     {
-        const auto bytes{ToBytes(scheme)};
-        if (memcmp(vecBytes.data(), bytes.data(), SerSize)) {
-            // The BLS library might mask bits while parsing, so that two binary representations give the same object
-            return false;
-        }
-        return true;
+        // The BLS library might mask bits while parsing, so that two binary representations give the same object
+        auto bytes{ToBytes(scheme)};
+        const bool same{memcmp(vecBytes.data(), bytes.data(), SerSize) == 0};
+        WipeBytes(bytes);
+        return same;
     }
 
     inline std::string ToString(SchemeArg scheme = DEFAULT_SCHEME) const { return HexStr(ToBytes(scheme)); }
+
+private:
+    static void WipeBytes(std::array<uint8_t, SerSize>& bytes)
+    {
+        if constexpr (BLS_WIPES_BYTES<ImplType>) memory_cleanse(bytes.data(), bytes.size());
+    }
 };
 
 class CBLSId : public CBLSWrapper<uint256, BLS_CURVE_ID_SIZE, CBLSId>
@@ -259,6 +275,8 @@ static_assert(!BLSToBytesTakesScheme<CBLSId>);
 class CBLSSecretKey : public CBLSWrapper<CBLSSecretScalar, BLS_CURVE_SECKEY_SIZE, CBLSSecretKey>
 {
 public:
+    using Curve = BLS12_381;
+
     using CBLSWrapper::operator=;
     using CBLSWrapper::operator==;
     using CBLSWrapper::operator!=;
@@ -409,6 +427,18 @@ public:
 };
 
 /**
+ * The types of one curve, as the parameter of the code that is the same for every curve (bls_worker.h,
+ * bls_ies.h, bls_batchverifier.h). Objects of different curves have different types, so that mixing them
+ * does not compile. CBLSId belongs to no curve. The other curve is BLS24_509 (bls/bls24.h).
+ */
+struct BLS12_381 {
+    using SecretKey = CBLSSecretKey;
+    using PublicKey = CBLSPublicKey;
+    using Signature = CBLSSignature;
+    using VerificationVectorPtr = BLSVerificationVectorPtr;
+};
+
+/**
  * Holds a BLS object as its serialized bytes and decodes it on first use.
  *
  * The object has no scheme of its own. The bytes it was read from are kept together with the scheme
@@ -418,13 +448,16 @@ public:
 template <typename BLSObject>
 class CBLSLazyWrapper
 {
+protected:
+    using SchemeArg = typename BLSObject::SchemeArg;
+
 private:
     mutable std::mutex mutex;
 
     // The encoding of the object under bufScheme, meaningful when bufValid is set
     mutable std::array<uint8_t, BLSObject::SerSize> vecBytes{};
     mutable bool bufValid{false};
-    mutable BLSScheme bufScheme{BLSScheme::Basic};
+    mutable SchemeArg bufScheme{};
 
     mutable BLSObject obj;
     mutable bool objInitialized{false};
@@ -449,7 +482,7 @@ private:
         return obj;
     }
 
-    std::array<uint8_t, BLSObject::SerSize> EncodeLocked(const BLSScheme scheme) const
+    std::array<uint8_t, BLSObject::SerSize> EncodeLocked(const SchemeArg scheme) const
     {
         if (bufValid && bufScheme == scheme) {
             return vecBytes;
@@ -466,14 +499,14 @@ private:
 
 protected:
     template <typename Stream>
-    void SerializeAs(Stream& s, const BLSScheme scheme) const
+    void SerializeAs(Stream& s, const SchemeArg scheme) const
     {
         std::unique_lock<std::mutex> l(mutex);
         s.write(MakeByteSpan(EncodeLocked(scheme)));
     }
 
     template <typename Stream>
-    void UnserializeAs(Stream& s, const BLSScheme scheme)
+    void UnserializeAs(Stream& s, const SchemeArg scheme)
     {
         std::unique_lock<std::mutex> l(mutex);
         s.read(AsWritableBytes(Span{vecBytes.data(), BLSObject::SerSize}));
@@ -483,7 +516,7 @@ protected:
         hash.SetNull();
     }
 
-    uint256 GetHashAs(const BLSScheme scheme) const
+    uint256 GetHashAs(const SchemeArg scheme) const
     {
         std::unique_lock<std::mutex> l(mutex);
         const auto bytes{EncodeLocked(scheme)};
@@ -578,27 +611,34 @@ public:
     }
 };
 
-//! Signatures only travel in messages and payloads that are always basic.
-class CBLSLazySignature : public CBLSLazyWrapper<CBLSSignature>
+//! Signatures only travel in messages and payloads that are always basic, where their curve has schemes at all.
+template <typename Signature>
+class BLSLazySignature : public CBLSLazyWrapper<Signature>
 {
+    using Base = CBLSLazyWrapper<Signature>;
+
 public:
-    using CBLSLazyWrapper::Serialize;
+    using Base::Serialize;
 
     template <typename Stream>
     void Serialize(Stream& s) const
     {
-        CBLSLazyWrapper::SerializeAs(s, BLSScheme::Basic);
+        Base::SerializeAs(s, Signature::DEFAULT_SCHEME);
     }
 
     template <typename Stream>
     void Unserialize(Stream& s)
     {
-        CBLSLazyWrapper::UnserializeAs(s, BLSScheme::Basic);
+        Base::UnserializeAs(s, Signature::DEFAULT_SCHEME);
     }
 
-    uint256 GetHash() const { return CBLSLazyWrapper::GetHashAs(BLSScheme::Basic); }
+    uint256 GetHash() const { return Base::GetHashAs(Signature::DEFAULT_SCHEME); }
 
-    std::string ToString() const { return CBLSLazyWrapper::Get().ToString(); }
+    std::string ToString() const { return Base::Get().ToString(); }
+};
+
+class CBLSLazySignature : public BLSLazySignature<CBLSSignature>
+{
 };
 
 //! A public key is encoded under the scheme its owner's version selects, so every encoding names one.

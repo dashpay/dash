@@ -19,13 +19,14 @@
 #ifndef BUILD_BITCOIN_INTERNAL
 //! Whether every signature is the one of its public key for its message hash, checked as a single weighted
 //! batch. The signatures and the keys must be valid. Only for keys known to be owned: a rogue key is not detected.
-inline bool VerifyWeightedBatchInsecure(Span<const CBLSSignature> sigs, Span<const CBLSPublicKey> pubKeys,
-                                        Span<const uint256> msgHashes, FastRandomContext& rng)
+template <typename Curve = BLS12_381>
+bool VerifyWeightedBatchInsecure(Span<const typename Curve::Signature> sigs, Span<const typename Curve::PublicKey> pubKeys,
+                                 Span<const uint256> msgHashes, FastRandomContext& rng)
 {
     assert(!sigs.empty() && sigs.size() == pubKeys.size() && sigs.size() == msgHashes.size());
     const size_t n{sigs.size()};
-    std::vector<const CBLSSignature*> sig_ptrs;
-    std::vector<const CBLSPublicKey*> pk_ptrs;
+    std::vector<const typename Curve::Signature*> sig_ptrs;
+    std::vector<const typename Curve::PublicKey*> pk_ptrs;
     std::vector<const uint256*> hash_ptrs;
     sig_ptrs.reserve(n);
     pk_ptrs.reserve(n);
@@ -35,18 +36,21 @@ inline bool VerifyWeightedBatchInsecure(Span<const CBLSSignature> sigs, Span<con
         pk_ptrs.push_back(&pubKeys[i]);
         hash_ptrs.push_back(&msgHashes[i]);
     }
-    return CBLSSignature::VerifyInsecureBatch(sig_ptrs, pk_ptrs, hash_ptrs, rng);
+    return Curve::Signature::VerifyInsecureBatch(sig_ptrs, pk_ptrs, hash_ptrs, rng);
 }
 
-template<typename SourceId, typename MessageId>
+template <typename SourceId, typename MessageId, typename Curve = BLS12_381>
 class CBLSBatchVerifier
 {
 private:
+    using Signature = typename Curve::Signature;
+    using PublicKey = typename Curve::PublicKey;
+
     struct Message {
         MessageId msgId{};
         uint256 msgHash;
-        CBLSSignature sig;
-        CBLSPublicKey pubKey;
+        Signature sig;
+        PublicKey pubKey;
     };
 
     using MessageMap = std::map<MessageId, Message>;
@@ -72,7 +76,7 @@ public:
     {
     }
 
-    void PushMessage(const SourceId& sourceId, const MessageId& msgId, const uint256& msgHash, const CBLSSignature& sig, const CBLSPublicKey& pubKey)
+    void PushMessage(const SourceId& sourceId, const MessageId& msgId, const uint256& msgHash, const Signature& sig, const PublicKey& pubKey)
     {
         assert(sig.IsValid() && pubKey.IsValid());
 
@@ -157,8 +161,8 @@ private:
 
     bool VerifyBatchInsecure(const std::map<uint256, std::vector<MessageMapIterator>>& byMessageHash)
     {
-        std::vector<const CBLSSignature*> sigs;
-        std::vector<const CBLSPublicKey*> pubKeys;
+        std::vector<const Signature*> sigs;
+        std::vector<const PublicKey*> pubKeys;
         std::vector<const uint256*> msgHashes;
         std::set<MessageId> dups;
 
@@ -180,7 +184,7 @@ private:
             }
         }
 
-        return CBLSSignature::VerifyInsecureBatch(sigs, pubKeys, msgHashes, rng);
+        return Signature::VerifyInsecureBatch(sigs, pubKeys, msgHashes, rng);
     }
 
     bool VerifyBatchSecure(std::map<uint256, std::vector<MessageMapIterator>>& byMessageHash)
@@ -199,8 +203,8 @@ private:
 
     bool VerifyBatchSecureStep(std::map<uint256, std::vector<MessageMapIterator>>& byMessageHash)
     {
-        std::vector<const CBLSSignature*> sigs;
-        std::vector<const CBLSPublicKey*> pubKeys;
+        std::vector<const Signature*> sigs;
+        std::vector<const PublicKey*> pubKeys;
         std::vector<const uint256*> msgHashes;
         std::set<MessageId> dups;
 
@@ -227,7 +231,7 @@ private:
         }
 
         assert(!sigs.empty());
-        return CBLSSignature::VerifyInsecureBatch(sigs, pubKeys, msgHashes, rng);
+        return Signature::VerifyInsecureBatch(sigs, pubKeys, msgHashes, rng);
     }
 };
 #endif
