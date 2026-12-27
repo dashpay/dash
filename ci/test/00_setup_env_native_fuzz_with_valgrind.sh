@@ -23,4 +23,3 @@ export BITCOIN_CONFIG="\
  -DCMAKE_C_FLAGS='-gdwarf-4' \
  -DCMAKE_CXX_FLAGS='-gdwarf-4' \
 "
-export CCACHE_MAXSIZE=200M

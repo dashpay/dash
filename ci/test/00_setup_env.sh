@@ -61,13 +61,13 @@ export BOOST_TEST_RANDOM=${BOOST_TEST_RANDOM:-1}
 export DEBIAN_FRONTEND=noninteractive
 export HOST_CACHE_DIR=${HOST_CACHE_DIR:-$BASE_ROOT_DIR/ci-cache-$BUILD_TARGET}
 export CACHE_DIR=${CACHE_DIR:-$HOST_CACHE_DIR}
-export CCACHE_MAXSIZE=${CCACHE_MAXSIZE:-100M}
+export CCACHE_MAXSIZE=${CCACHE_MAXSIZE:-500M}
 export CCACHE_TEMPDIR=${CCACHE_TEMPDIR:-/tmp/.ccache-temp}
 export CCACHE_COMPRESS=${CCACHE_COMPRESS:-1}
 export CCACHE_COMPRESSLEVEL=${CCACHE_COMPRESSLEVEL:-9}
 # The cache dir.
 # This folder exists only on the ci guest, and on the ci host as a volume.
-export CCACHE_DIR=${CCACHE_DIR:-$CACHE_DIR/ccache}
+export CCACHE_DIR="${CCACHE_DIR:-$CACHE_DIR/ccache}"
 # ctcache (clang-tidy cache) configuration
 export CTCACHE_DIR=${CTCACHE_DIR:-$CACHE_DIR/ctcache}
 export CTCACHE_MAXSIZE_MB=${CTCACHE_MAXSIZE_MB:-50}

@@ -13,6 +13,10 @@ source ./ci/dash/matrix.sh
 
 unset CC CXX DISPLAY;
 
+echo "=== BEGIN env ==="
+env
+echo "=== END env ==="
+
 ccache --zero-stats
 
 BUILD_DIR="build-ci/dashcore-${BUILD_TARGET}"
