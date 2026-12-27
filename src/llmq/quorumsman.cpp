@@ -104,7 +104,7 @@ CQuorumPtr CQuorumManager::BuildQuorumFromCommitment(const Consensus::LLMQType l
     auto quorum = std::make_shared<CQuorum>(llmq_params_opt.value(), blsWorker,
         std::make_unique<CFinalCommitment>(std::move(qc)), pQuorumBaseBlockIndex, minedBlockHash, members);
 
-    if (populate_cache && llmq_params_opt->size == 1) {
+    if (populate_cache && llmq_params_opt->is_single_member()) {
         WITH_LOCK(m_cs_maps, mapQuorumsCache.insert(llmqType, quorumHash, quorum));
 
         return quorum;

@@ -56,6 +56,13 @@ static void ReadRegTestAdaptiveBlockSizeArgs(const ArgsManager& args,
 
 static void ReadRegTestActivationArgs(const ArgsManager& args, CChainParams::RegTestOptions& options)
 {
+    if (const auto value = args.GetArg("-dip0024quorumsheight")) {
+        int32_t height;
+        if (!ParseInt32(*value, &height) || height < 0 || height >= std::numeric_limits<int>::max()) {
+            throw std::runtime_error(strprintf("Invalid height value (%s) for -dip0024quorumsheight.", *value));
+        }
+        options.dip0024_quorums_height = height;
+    }
     for (const std::string& arg : args.GetArgs("-testactivationheight")) {
         const auto found{arg.find('@')};
         if (found == std::string::npos) {
@@ -189,9 +196,15 @@ static void ReadRegTestBudgetArgs(const ArgsManager& args, CChainParams::RegTest
 
 static void ReadRegTestLLMQTestArgs(const ArgsManager& args, CChainParams::RegTestOptions& options, const Consensus::LLMQType llmqType)
 {
-    assert(llmqType == Consensus::LLMQType::LLMQ_TEST || llmqType == Consensus::LLMQType::LLMQ_TEST_INSTANTSEND || llmqType == Consensus::LLMQType::LLMQ_TEST_PLATFORM || llmqType == Consensus::LLMQType::LLMQ_TEST_DIP0024);
+    assert(llmqType == Consensus::LLMQType::LLMQ_TEST || llmqType == Consensus::LLMQType::LLMQ_TEST_V17 ||
+           llmqType == Consensus::LLMQType::LLMQ_TEST_INSTANTSEND || llmqType == Consensus::LLMQType::LLMQ_TEST_PLATFORM ||
+           llmqType == Consensus::LLMQType::LLMQ_TEST_DIP0024);
 
     std::string cmd_param{"-llmqtestparams"}, llmq_name{"LLMQ_TEST"};
+    if (llmqType == Consensus::LLMQType::LLMQ_TEST_V17) {
+        cmd_param = "-llmqtestv17params";
+        llmq_name = "LLMQ_TEST_V17";
+    }
     if (llmqType == Consensus::LLMQType::LLMQ_TEST_INSTANTSEND) {
         cmd_param = "-llmqtestinstantsendparams";
         llmq_name = "LLMQ_TEST_INSTANTSEND";
@@ -226,8 +239,12 @@ static void ReadRegTestLLMQTestArgs(const ArgsManager& args, CChainParams::RegTe
     if (llmqType == Consensus::LLMQType::LLMQ_TEST_DIP0024 && (size <= 0 || size % 4 != 0)) {
         throw std::runtime_error(strprintf("Invalid %s size (%d), must be a positive multiple of 4", llmq_name, size));
     }
-    if (llmqType == Consensus::LLMQType::LLMQ_TEST_DIP0024 && (threshold < 2 || threshold > size)) {
-        throw std::runtime_error(strprintf("Invalid %s threshold (%d), must be at least 2 and not exceed the size (%d)",
+    if (llmqType == Consensus::LLMQType::LLMQ_TEST_V17 && size <= 0) {
+        throw std::runtime_error(strprintf("Invalid %s size (%d), must be positive", llmq_name, size));
+    }
+    if ((llmqType == Consensus::LLMQType::LLMQ_TEST_DIP0024 || llmqType == Consensus::LLMQType::LLMQ_TEST_V17) &&
+        (threshold < 1 || threshold > size)) {
+        throw std::runtime_error(strprintf("Invalid %s threshold (%d), must be at least 1 and not exceed the size (%d)",
                                            llmq_name, threshold, size));
     }
     LogPrintf("Setting %s parameters to size=%ld, threshold=%ld\n", llmq_name, size, threshold);
@@ -275,6 +292,7 @@ void ReadRegTestArgs(const ArgsManager& args, CChainParams::RegTestOptions& opti
     ReadRegTestDIP3Args(args, options);
     ReadRegTestBudgetArgs(args, options);
     ReadRegTestLLMQTestArgs(args, options, Consensus::LLMQType::LLMQ_TEST);
+    ReadRegTestLLMQTestArgs(args, options, Consensus::LLMQType::LLMQ_TEST_V17);
     ReadRegTestLLMQTestArgs(args, options, Consensus::LLMQType::LLMQ_TEST_INSTANTSEND);
     ReadRegTestLLMQTestArgs(args, options, Consensus::LLMQType::LLMQ_TEST_PLATFORM);
     ReadRegTestLLMQTestArgs(args, options, Consensus::LLMQType::LLMQ_TEST_DIP0024);
@@ -443,8 +461,10 @@ void SetupChainParamsOptions(ArgsManager& argsman)
     argsman.AddArg("-llmqmnhf=<quorum name>", "Override the default LLMQ type used for EHF. (default: llmq_devnet, devnet-only)", ArgsManager::ALLOW_ANY, OptionsCategory::CHAINPARAMS);
     argsman.AddArg("-llmqtestinstantsenddip0024=<quorum name>", "Override the default LLMQ type used for InstantSendDIP0024. Used mainly to test Platform. (default: llmq_test_dip0024, regtest-only)", ArgsManager::ALLOW_ANY | ArgsManager::DEBUG_ONLY, OptionsCategory::CHAINPARAMS);
     argsman.AddArg("-llmqtestinstantsendparams=<size>:<threshold>", "Override the default LLMQ size for the LLMQ_TEST_INSTANTSEND quorums (default: 3:2, regtest-only)", ArgsManager::ALLOW_ANY | ArgsManager::DEBUG_ONLY, OptionsCategory::CHAINPARAMS);
+    argsman.AddArg("-dip0024quorumsheight=<height>", "Set the height at which pre-DIP0024 InstantSend quorums retire (default: DIP0024 activation height, regtest-only)", ArgsManager::ALLOW_ANY | ArgsManager::DEBUG_ONLY, OptionsCategory::CHAINPARAMS);
+    argsman.AddArg("-llmqtestv17params=<size>:<threshold>", "Override the size and threshold for the LLMQ_TEST_V17 quorum (default: 3:2, regtest-only)", ArgsManager::ALLOW_ANY | ArgsManager::DEBUG_ONLY, OptionsCategory::CHAINPARAMS);
     argsman.AddArg("-llmqtestparams=<size>:<threshold>", "Override the default LLMQ size for the LLMQ_TEST quorum (default: 3:2, regtest-only)", ArgsManager::ALLOW_ANY | ArgsManager::DEBUG_ONLY, OptionsCategory::CHAINPARAMS);
-    argsman.AddArg("-llmqtestdip0024params=<size>:<threshold>", "Override the default LLMQ size for the LLMQ_TEST_DIP0024 quorum and set its minSize to <threshold> (default: size 4, threshold 3, minSize 4, regtest-only; size must be a positive multiple of 4 and threshold between 2 and size)", ArgsManager::ALLOW_ANY | ArgsManager::DEBUG_ONLY, OptionsCategory::CHAINPARAMS);
+    argsman.AddArg("-llmqtestdip0024params=<size>:<threshold>", "Override the default LLMQ size for the LLMQ_TEST_DIP0024 quorum and set its minSize to <threshold> (default: size 4, threshold 3, minSize 4, regtest-only; size must be a positive multiple of 4 and threshold between 1 and size)", ArgsManager::ALLOW_ANY | ArgsManager::DEBUG_ONLY, OptionsCategory::CHAINPARAMS);
     argsman.AddArg("-llmqtestplatformparams=<size>:<threshold>", "Override the default LLMQ size for the LLMQ_TEST_PLATFORM quorum (default: 3:2, regtest-only)", ArgsManager::ALLOW_ANY | ArgsManager::DEBUG_ONLY, OptionsCategory::CHAINPARAMS);
     argsman.AddArg("-minimumdifficultyblocks=<n>", "The number of blocks that can be mined with the minimum difficulty at the start of a chain (default: 0, devnet-only)", ArgsManager::ALLOW_ANY, OptionsCategory::CHAINPARAMS);
     argsman.AddArg("-powtargetspacing=<n>", "Override the default PowTargetSpacing value in seconds (default: 2.5 minutes, devnet-only)", ArgsManager::ALLOW_ANY | ArgsManager::DISALLOW_NEGATION, OptionsCategory::CHAINPARAMS);

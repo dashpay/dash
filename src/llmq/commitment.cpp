@@ -69,7 +69,7 @@ bool CFinalCommitment::VerifySignatureAsync(const llmq::UtilParameters& util_par
     }
 
     auto members = utils::GetAllQuorumMembers(llmqType, util_params);
-    if (llmq_params.is_single_member() && members.empty()) {
+    if (llmq_params.uses_plain_members_sig() && members.empty()) {
         LogPrint(BCLog::LLMQ, "CFinalCommitment -- q[%s] no quorum members\n", quorumHash.ToString());
         return false;
     }
@@ -84,7 +84,7 @@ bool CFinalCommitment::VerifySignatureAsync(const llmq::UtilParameters& util_par
         LogPrint(BCLog::LLMQ, "CFinalCommitment::%s members[%s] quorumPublicKey[%s] commitmentHash[%s]\n", __func__,
                  ss3.str(), quorumPublicKey.ToString(), commitmentHash.ToString());
     }
-    if (llmq_params.is_single_member()) {
+    if (llmq_params.uses_plain_members_sig()) {
         LogPrintf("pubkey operator: %s\n", members[0]->pdmnState->OperatorKey().ToString());
         if (!membersSig.VerifyInsecure(members[0]->pdmnState->pubKeyOperator.Get(), commitmentHash, scheme)) {
             LogPrint(BCLog::LLMQ, "CFinalCommitment -- q[%s] invalid member signature\n", quorumHash.ToString());
@@ -102,7 +102,8 @@ bool CFinalCommitment::VerifySignatureAsync(const llmq::UtilParameters& util_par
             strprintf("CFinalCommitment -- q[%s] invalid aggregated members signature", quorumHash.ToString())};
         if (queue_control) {
             std::vector<utils::BlsCheck> vChecks;
-            vChecks.emplace_back(membersSig, memberPubKeys, commitmentHash, members_id_string, scheme);
+            vChecks.emplace_back(membersSig, memberPubKeys, commitmentHash, members_id_string, scheme,
+                                 /*secure_aggregate=*/llmq_params.single_signer);
             queue_control->Add(std::move(vChecks));
         } else {
             if (!membersSig.VerifySecureAggregated(memberPubKeys, commitmentHash, scheme)) {

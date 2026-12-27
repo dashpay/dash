@@ -36,10 +36,10 @@ enum class LLMQType : uint8_t {
     LLMQ_DEVNET_PLATFORM = 107, // 12 members, 8 (67%) threshold, one per hour.
 
     // for testing activation of new quorums only
-    LLMQ_TEST_V17 = 102, // 3 members, 2 (66%) threshold, one per hour. Params might differ when -llmqtestparams is used
+    LLMQ_TEST_V17 = 102, // 3 members, 2 (66%) threshold, one per hour. Params might differ when -llmqtestv17params is used
 
     // for testing only
-    LLMQ_TEST_DIP0024 = 103,     // 4 members, 3 (75%) threshold, one per hour.
+    LLMQ_TEST_DIP0024 = 103,     // 4 members, 3 (75%) threshold, two per hour. Params might differ when -llmqtestdip0024params is used
     LLMQ_TEST_INSTANTSEND = 104, // 3 members, 2 (66%) threshold, one per hour. Params might differ when -llmqtestinstantsendparams is used
     LLMQ_TEST_PLATFORM = 106,    // 3 members, 2 (66%) threshold, one per hour.
 
@@ -122,6 +122,9 @@ struct LLMQParams {
 
     // How many members should we try to send all sigShares to before we give up.
     int recoveryMembers{0};
+
+    // Regtest only: keep the configured bitset width but select just one signer and skip DKG.
+    bool single_signer{false};
 public:
     [[nodiscard]] constexpr int max_cycles(int quorums_count) const
     {
@@ -130,7 +133,9 @@ public:
 
     // For how many blocks recent DKG info should be kept
     [[nodiscard]] constexpr int max_store_depth() const { return max_cycles(keepOldKeys) * dkgInterval; }
-    [[nodiscard]] constexpr bool is_single_member() const { return size == 1; }
+    [[nodiscard]] constexpr bool is_single_member() const { return size == 1 || single_signer; }
+    // Existing size-one regtest and devnet chains encode an unaggregated member signature.
+    [[nodiscard]] constexpr bool uses_plain_members_sig() const { return size == 1; }
 };
 
 //static_assert(std::is_trivial_v<Consensus::LLMQParams>, "LLMQParams is not a trivial type");
@@ -513,6 +518,10 @@ static constexpr std::array<LLMQParams, 14> available_llmqs = {
     },
 
 }; // available_llmqs
+
+static_assert(std::ranges::none_of(available_llmqs, [](const auto& params) {
+    return params.threshold == 1 || params.is_single_member();
+}));
 
 } // namespace Consensus
 

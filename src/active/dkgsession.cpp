@@ -880,39 +880,32 @@ CFinalCommitment ActiveDKGSession::FinalizeSingleCommitment()
 
     CFinalCommitment fqc(params, m_quorum_base_block_index->GetBlockHash());
 
+    fqc.signers[0] = true;
+    fqc.validMembers[0] = true;
 
-    fqc.signers = {true};
-    fqc.validMembers = {true};
-
-    CBLSSecretKey sk1;
-    sk1.MakeNewKey();
-
-    fqc.quorumPublicKey = sk1.GetPublicKey();
-    fqc.quorumVvecHash = {};
-
-    // use just MN's operator public key as quorum pubkey.
-    // TODO: use sk1 here instead and use recovery mechanism from shares, but that's not trivial to do
-    const bool workaround_qpublic_key = true;
-    if (workaround_qpublic_key) {
-        fqc.quorumPublicKey = m_mn_activeman.GetPubKey();
-    }
-    const bool isQuorumRotationEnabled{false};
+    // Without DKG the operator key doubles as the quorum key.
+    fqc.quorumPublicKey = m_mn_activeman.GetPubKey();
+    const bool isQuorumRotationEnabled{
+        IsQuorumRotationEnabled(m_chainman.GetConsensus(), params, m_quorum_base_block_index)};
     fqc.nVersion = CFinalCommitment::GetVersion(isQuorumRotationEnabled,
                                                 BLSSchemeAfter(m_quorum_base_block_index, m_chainman.GetConsensus()));
-    fqc.quorumIndex = 0;
+    fqc.quorumIndex = isQuorumRotationEnabled ? quorumIndex : 0;
 
     uint256 commitmentHash = BuildCommitmentHash(fqc.llmqType, fqc.quorumHash, fqc.validMembers, fqc.quorumPublicKey,
                                                  fqc.quorumVvecHash, BLSScheme::Basic);
-    fqc.quorumSig = sk1.Sign(commitmentHash);
-
-    fqc.membersSig = m_mn_activeman.Sign(commitmentHash);
-
-    if (workaround_qpublic_key) {
-        fqc.quorumSig = fqc.membersSig;
+    fqc.quorumSig = m_mn_activeman.Sign(commitmentHash);
+    if (params.uses_plain_members_sig()) {
+        fqc.membersSig = fqc.quorumSig;
+    } else {
+        std::array sigs{fqc.quorumSig};
+        std::array keys{fqc.quorumPublicKey};
+        fqc.membersSig = CBLSSignature::AggregateSecure(sigs, keys, commitmentHash);
     }
 
     if (!fqc.Verify({m_dmnman, m_qsnapman, m_chainman, m_quorum_base_block_index}, BLSScheme::Basic)) {
         logger.Batch("failed to verify final commitment");
+        // The operator key may have changed since the work block.
+        if (params.single_signer) return {};
         assert(false);
     }
 

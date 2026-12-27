@@ -19,6 +19,7 @@
 #include <stdexcept>
 #include <stdint.h>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -252,6 +253,7 @@ BOOST_AUTO_TEST_CASE(llmq_params_size_override_bounds_test)
 
     const std::pair<std::string, LLMQType> regtest_overrides[]{
         {"-llmqtestparams", LLMQType::LLMQ_TEST},
+        {"-llmqtestv17params", LLMQType::LLMQ_TEST_V17},
         {"-llmqtestinstantsendparams", LLMQType::LLMQ_TEST_INSTANTSEND},
         {"-llmqtestplatformparams", LLMQType::LLMQ_TEST_PLATFORM},
     };
@@ -289,13 +291,22 @@ BOOST_AUTO_TEST_CASE(llmq_params_size_override_bounds_test)
             BOOST_CHECK_THROW(ChainParamsWithLLMQOverride(ChainType::REGTEST, "-llmqtestdip0024params", bad_size, 2),
                               std::runtime_error);
         }
-        // the minimum size is the threshold, which a DKG of size members could never reach, and a DKG needs a
-        // threshold of at least 2
-        for (const int bad_threshold : {9, 1, 0, -1}) {
+        const auto single = ChainParamsWithLLMQOverride(ChainType::REGTEST, "-llmqtestdip0024params", 4, 1);
+        const auto rotated = single->GetLLMQ(LLMQType::LLMQ_TEST_DIP0024);
+        BOOST_REQUIRE(rotated);
+        BOOST_CHECK_EQUAL(rotated->size, 4);
+        BOOST_CHECK_EQUAL(rotated->minSize, 1);
+        BOOST_CHECK(rotated->is_single_member());
+        for (const int bad_threshold : {9, 0, -1}) {
             BOOST_CHECK_THROW(ChainParamsWithLLMQOverride(ChainType::REGTEST, "-llmqtestdip0024params", 8, bad_threshold),
                               std::runtime_error);
         }
         BOOST_CHECK_NO_THROW(ChainParamsWithLLMQOverride(ChainType::REGTEST, "-llmqtestdip0024params", 8, 8));
+    }
+
+    for (const auto& [size, threshold] : {std::pair{0, 1}, {3, 0}, {3, 4}, {-1, 1}}) {
+        BOOST_CHECK_THROW(ChainParamsWithLLMQOverride(ChainType::REGTEST, "-llmqtestv17params", size, threshold),
+                          std::runtime_error);
     }
 
     // Same bounds for the devnet override
@@ -307,6 +318,35 @@ BOOST_AUTO_TEST_CASE(llmq_params_size_override_bounds_test)
 
     BOOST_CHECK_THROW(ChainParamsWithLLMQOverride(ChainType::DEVNET, "-llmqdevnetparams", kMax + 1, kMax / 2),
                       std::runtime_error);
+}
+
+BOOST_AUTO_TEST_CASE(single_signer_is_regtest_only)
+{
+    for (const auto& [chain, arg, type] : {
+             std::tuple{ChainType::REGTEST, "-llmqtestparams", LLMQType::LLMQ_TEST},
+             std::tuple{ChainType::DEVNET, "-llmqdevnetparams", LLMQType::LLMQ_DEVNET}}) {
+        for (int size : {1, 3}) {
+            const auto params = ChainParamsWithLLMQOverride(chain, arg, size, 1);
+            const auto quorum = params->GetLLMQ(type);
+            BOOST_REQUIRE(quorum);
+            BOOST_CHECK_EQUAL(quorum->is_single_member(), size == 1 || chain == ChainType::REGTEST);
+            BOOST_CHECK_EQUAL(quorum->uses_plain_members_sig(), size == 1);
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(dip0024_quorums_height_override)
+{
+    ArgsManager args;
+    args.ForceSetArg("-testactivationheight", "dip0024@20");
+    args.ForceSetArg("-dip0024quorumsheight", "2147483646");
+    const auto params = CreateChainParams(args, ChainType::REGTEST);
+    BOOST_CHECK_EQUAL(params->GetConsensus().DIP0024Height, 20);
+    BOOST_CHECK_EQUAL(params->GetConsensus().DIP0024QuorumsHeight, 2147483646);
+    for (const auto* value : {"-1", "2147483647", "abc"}) {
+        args.ForceSetArg("-dip0024quorumsheight", value);
+        BOOST_CHECK_THROW(CreateChainParams(args, ChainType::REGTEST), std::runtime_error);
+    }
 }
 
 BOOST_AUTO_TEST_SUITE_END()

@@ -595,7 +595,16 @@ BOOST_AUTO_TEST_CASE(bls_check_runs_under_the_scheme_it_was_given)
             control.Add(std::move(checks));
             return control.Wait();
         };
+        BOOST_CHECK(members_sig.VerifySecureAggregated(pks, msg_hash, signed_scheme));
         BOOST_CHECK(run(build(signed_scheme)));
+        std::array single_sig{sigs.front()};
+        std::array single_key{pks.front()};
+        const auto aggregate = AggregateSecureBLS(single_sig, single_key, msg_hash, signed_scheme);
+        utils::BlsCheck secure{aggregate, {pks.front()}, msg_hash, "one signer", signed_scheme, true};
+        utils::BlsCheck plain{sigs.front(), {pks.front()}, msg_hash, "plain", signed_scheme};
+        secure.swap(plain);
+        BOOST_CHECK(run({secure, plain}));
+        BOOST_CHECK(!run({{aggregate, {}, msg_hash, "empty", signed_scheme, true}}));
         // One at a time, so neither check's rejection masks the other's
         for (const auto& check : build(other_scheme)) {
             BOOST_CHECK(!run({check}));
@@ -1454,6 +1463,40 @@ BOOST_FIXTURE_TEST_CASE(rotation_zero_candidates_store_snapshot, RotationChainSe
         for (const auto& quarter : q) {
             BOOST_CHECK(quarter.empty());
         }
+    }
+}
+
+struct SingleSignerSetup : public RotationChainSetup {
+    SingleSignerSetup() :
+        RotationChainSetup({"-testactivationheight=v19@109", "-testactivationheight=v20@109",
+                            "-testactivationheight=mn_rr@109", "-llmqtestparams=3:1", "-llmqtestdip0024params=4:1"})
+    {
+    }
+};
+
+BOOST_FIXTURE_TEST_CASE(single_signer_prediction_matches_mined_members, SingleSignerSetup)
+{
+    CBLSSecretKey op1, op2;
+    Mine({RegisterTx(1, op1), RegisterTx(2, op2)});
+    const int cycle{192};
+    MineTo(cycle - llmq::WORK_DIFF_DEPTH);
+    const auto* work = Tip();
+    for (const auto type : {Consensus::LLMQType::LLMQ_TEST, Consensus::LLMQType::LLMQ_TEST_DIP0024}) {
+        for (int index = 0; index < (type == Consensus::LLMQType::LLMQ_TEST ? 1 : 2); ++index) {
+            const auto predicted = utils::ComputeQuorumMembersFromWorkBlock(type, {dmnman, qsnapman, chainman, work},
+                                                                           work, cycle + index);
+            BOOST_REQUIRE(predicted);
+            BOOST_REQUIRE_EQUAL(predicted->size(), 1U);
+            MineTo(cycle + index);
+            const auto members = utils::GetAllQuorumMembers(type, {dmnman, qsnapman, chainman, Tip()});
+            BOOST_REQUIRE_EQUAL(members.size(), 1U);
+            BOOST_CHECK_EQUAL(members.front()->proTxHash, predicted->front()->proTxHash);
+        }
+    }
+    for (const auto& quarters : Quarters(cycle)) {
+        size_t count{0};
+        for (const auto& quarter : quarters) count += quarter.size();
+        BOOST_CHECK_EQUAL(count, 2U);
     }
 }
 

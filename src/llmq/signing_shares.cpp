@@ -1738,8 +1738,7 @@ std::optional<CSigShare> CSigSharesManager::CreateSigShareForSingleMember(const 
     CSigShare sigShare(quorum.params.type, quorum.qc->quorumHash, id, msgHash, static_cast<uint16_t>(memberIdx), {});
     uint256 signHash = sigShare.buildSignHash().Get();
 
-    // TODO: This one should be SIGN by QUORUM key, not by OPERATOR key
-    // see TODO in CDKGSession::FinalizeSingleCommitment for details
+    // Single-member quorums use the operator key as their quorum key.
     sigShare.sigShare.Set(m_mn_activeman.Sign(signHash));
 
     if (!sigShare.sigShare.Get().IsValid()) {

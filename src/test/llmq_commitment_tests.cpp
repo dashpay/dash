@@ -13,6 +13,7 @@
 #include <chain.h>
 #include <chainparams.h>
 #include <checkqueue.h>
+#include <consensus/merkle.h>
 #include <consensus/params.h>
 #include <consensus/validation.h>
 #include <core_io.h>
@@ -27,6 +28,7 @@
 #include <llmq/params.h>
 #include <llmq/utils.h>
 #include <logging.h>
+#include <pow.h>
 #include <primitives/block.h>
 #include <primitives/transaction.h>
 #include <script/script.h>
@@ -481,14 +483,18 @@ BOOST_AUTO_TEST_CASE(commitment_mainnet_pre_v19_verifies_legacy_only)
 
 namespace {
 
-//! v19 activates at 150, between the LLMQ_TEST quorum bases at 120 and 168, and LLMQ_TEST is cut
-//! down to one member so a single masternode can sign a commitment. The base chain is the
-//! checkpointed 101 blocks; registration is mined afterwards.
+//! By default v19 activates between the LLMQ_TEST quorum bases at 120 and 168. Each configuration
+//! uses a checkpoint matching its null commitment sizes and registers a masternode afterwards.
 struct CommitmentSchemeSetup : public TestChainSetup {
     CBLSSecretKey operator_key;
 
     CommitmentSchemeSetup() :
-        TestChainSetup{101, ChainType::REGTEST, {"-dip3params=2:500", "-testactivationheight=v19@150", "-llmqtestparams=1:1"}}
+        CommitmentSchemeSetup{101, {"-dip3params=2:500", "-testactivationheight=v19@150", "-llmqtestparams=1:1"}}
+    {
+    }
+
+    CommitmentSchemeSetup(int height, const std::vector<const char*>& args) :
+        TestChainSetup{height, ChainType::REGTEST, args}
     {
         // Two coinbases have to be mature before a 1000 DASH collateral can be funded.
         mineBlocks(8);
@@ -519,6 +525,63 @@ struct CommitmentSchemeSetup : public TestChainSetup {
         qc.membersSig = SignBLS(operator_key, member_hash, member_scheme);
         qc.quorumSig = SignBLS(operator_key, quorum_hash, quorum_scheme);
         return qc;
+    }
+
+    // An invalid commitment is spliced into the assembler's block. It is never cached, so a
+    // rejected fully-signed commitment cannot block the good one.
+    std::string RejectReason(const CFinalCommitment& qc, bool wrong_index = false)
+    {
+        auto& chainman = *Assert(m_node.chainman);
+        const auto coinbase_pk = GetScriptForRawPubKey(coinbaseKey.GetPubKey());
+        const auto tip_height = [&] { return WITH_LOCK(::cs_main, return chainman.ActiveHeight()); };
+        const int height = tip_height() + 1;
+        bool replaced = false;
+        const auto replace = [&](CBlock& assembled) {
+            for (auto& tx : assembled.vtx) {
+                if (!tx->IsSpecialTxVersion() || tx->nType != TRANSACTION_QUORUM_COMMITMENT) continue;
+                const auto payload = GetTxPayload<CFinalCommitmentTxPayload>(*tx);
+                if (!payload || payload->commitment.llmqType != qc.llmqType) continue;
+                CFinalCommitmentTxPayload next;
+                next.nVersion = CFinalCommitmentTxPayload::CURRENT_VERSION;
+                next.nHeight = height;
+                next.commitment = qc;
+                CMutableTransaction mtx{*tx};
+                SetTxPayload(mtx, next);
+                tx = MakeTransactionRef(std::move(mtx));
+                replaced = true;
+                break;
+            }
+        };
+        CBlock block;
+        if (wrong_index) {
+            // The fixture rebuilds the masternode list and requires a consistent index, so change it afterwards.
+            block = CreateBlock({}, coinbase_pk, chainman.ActiveChainstate());
+            replace(block);
+            block.hashMerkleRoot = BlockMerkleRoot(block);
+            while (!CheckProofOfWork(block.GetHash(), block.nBits, chainman.GetConsensus())) ++block.nNonce;
+        } else {
+            block = CreateBlock({}, coinbase_pk, chainman.ActiveChainstate(), replace);
+        }
+        BOOST_REQUIRE(replaced);
+
+        const auto shared = std::make_shared<const CBlock>(block);
+        BlockValidationStateCatcher catcher{shared->GetHash()};
+        const int tip = tip_height();
+        m_node.validation_signals->RegisterValidationInterface(&catcher);
+        chainman.ProcessNewBlock(shared, /*force_processing=*/true, /*new_block=*/nullptr);
+        m_node.validation_signals->UnregisterValidationInterface(&catcher);
+        m_node.validation_signals->SyncWithValidationInterfaceQueue();
+        BOOST_CHECK_EQUAL(tip_height(), tip);
+        BOOST_REQUIRE(catcher.m_state);
+        return catcher.m_state->GetRejectReason();
+    }
+};
+
+struct SingleSignerCommitmentSetup : public CommitmentSchemeSetup {
+    SingleSignerCommitmentSetup() :
+        CommitmentSchemeSetup{103, {"-dip3params=100:500", "-testactivationheight=v19@109", "-testactivationheight=v20@109",
+                                    "-testactivationheight=mn_rr@109", "-llmqtestparams=3:1", "-llmqtestdip0024params=4:1"}}
+    {
     }
 };
 
@@ -594,41 +657,6 @@ BOOST_FIXTURE_TEST_CASE(mined_commitment_scheme_follows_the_block, CommitmentSch
     // A size-1 quorum checks the member signature inline and returns before queueing the quorum
     // signature. ProcessBlock only fails the block from the queue, so the member signature is made
     // under the block scheme and the quorum signature is the one under test.
-    // A wrong-scheme commitment is spliced into the assembler's block. It is never cached, so a
-    // rejected fully-signed commitment cannot block the good one.
-    auto reject_reason = [&](const CFinalCommitment& qc) {
-        const int height = tip_height() + 1;
-        bool replaced = false;
-        CBlock block = CreateBlock({}, coinbase_pk, chainman.ActiveChainstate(), [&](CBlock& assembled) {
-            for (auto& tx : assembled.vtx) {
-                if (!tx->IsSpecialTxVersion() || tx->nType != TRANSACTION_QUORUM_COMMITMENT) continue;
-                const auto payload = GetTxPayload<CFinalCommitmentTxPayload>(*tx);
-                if (!payload || payload->commitment.llmqType != Consensus::LLMQType::LLMQ_TEST) continue;
-                CFinalCommitmentTxPayload next;
-                next.nVersion = CFinalCommitmentTxPayload::CURRENT_VERSION;
-                next.nHeight = height;
-                next.commitment = qc;
-                CMutableTransaction mtx{*tx};
-                SetTxPayload(mtx, next);
-                tx = MakeTransactionRef(std::move(mtx));
-                replaced = true;
-                break;
-            }
-        });
-        BOOST_REQUIRE(replaced);
-
-        const auto shared = std::make_shared<const CBlock>(block);
-        BlockValidationStateCatcher catcher{shared->GetHash()};
-        const int tip = tip_height();
-        m_node.validation_signals->RegisterValidationInterface(&catcher);
-        chainman.ProcessNewBlock(shared, /*force_processing=*/true, /*new_block=*/nullptr);
-        m_node.validation_signals->UnregisterValidationInterface(&catcher);
-        m_node.validation_signals->SyncWithValidationInterfaceQueue();
-        BOOST_CHECK_EQUAL(tip_height(), tip);
-        BOOST_REQUIRE(catcher.m_state);
-        return catcher.m_state->GetRejectReason();
-    };
-
     const auto accept = [&](const CFinalCommitment& qc, const CBlockIndex* base) {
         BOOST_REQUIRE(qblockman.AddMineableCommitment(qc));
         const int tip = tip_height();
@@ -641,7 +669,7 @@ BOOST_FIXTURE_TEST_CASE(mined_commitment_scheme_follows_the_block, CommitmentSch
     const CBlockIndex* base_120{WITH_LOCK(::cs_main, return chainman.ActiveChain()[120])};
     BOOST_REQUIRE(!DeploymentActiveAfter(base_120, consensus, Consensus::DEPLOYMENT_V19));
     BOOST_REQUIRE(BLSSchemeAfter(WITH_LOCK(::cs_main, return chainman.ActiveChain().Tip()), consensus) == BLSScheme::Legacy);
-    BOOST_CHECK_EQUAL(reject_reason(MakeCommitment(base_120, BLSScheme::Legacy, BLSScheme::Basic)), "bad-qc-invalid");
+    BOOST_CHECK_EQUAL(RejectReason(MakeCommitment(base_120, BLSScheme::Legacy, BLSScheme::Basic)), "bad-qc-invalid");
     BOOST_CHECK(!WITH_LOCK(::cs_main, return qblockman.HasMinedCommitment(Consensus::LLMQType::LLMQ_TEST,
                                                                           base_120->GetBlockHash())));
     accept(MakeCommitment(base_120, BLSScheme::Legacy, BLSScheme::Legacy), base_120);
@@ -655,8 +683,102 @@ BOOST_FIXTURE_TEST_CASE(mined_commitment_scheme_follows_the_block, CommitmentSch
     const auto basic_signed = MakeCommitment(base_144, BLSScheme::Basic, BLSScheme::Basic);
     BOOST_CHECK_EQUAL(basic_signed.nVersion,
                       CFinalCommitment::GetVersion(/*is_rotation_enabled=*/false, BLSScheme::Legacy));
-    BOOST_CHECK_EQUAL(reject_reason(MakeCommitment(base_144, BLSScheme::Basic, BLSScheme::Legacy)), "bad-qc-invalid");
+    BOOST_CHECK_EQUAL(RejectReason(MakeCommitment(base_144, BLSScheme::Basic, BLSScheme::Legacy)), "bad-qc-invalid");
     accept(basic_signed, base_144);
+}
+
+BOOST_FIXTURE_TEST_CASE(single_signer_commitment_signatures, SingleSignerCommitmentSetup)
+{
+    auto& chainman = *Assert(m_node.chainman);
+    auto& evo = chainman.ActiveEvo();
+    mineBlocks(179 - WITH_LOCK(::cs_main, return chainman.ActiveHeight()));
+    evo.dmnman->UpdatedBlockTip(WITH_LOCK(::cs_main, return chainman.ActiveChain().Tip()));
+
+    for (const auto type : {Consensus::LLMQType::LLMQ_TEST, Consensus::LLMQType::LLMQ_TEST_DIP0024}) {
+        const auto params = *Assert(Params().GetLLMQ(type));
+        const int index = params.useRotation ? 1 : 0;
+        const auto* base = WITH_LOCK(::cs_main, return chainman.ActiveChain()[168 + index]);
+        const UtilParameters util_params{*evo.dmnman, *evo.qsnapman, chainman, base};
+        CFinalCommitment qc(params, base->GetBlockHash());
+        qc.nVersion = CFinalCommitment::GetVersion(params.useRotation, BLSScheme::Basic);
+        qc.quorumIndex = index;
+        qc.signers[0] = qc.validMembers[0] = true;
+        qc.quorumPublicKey = operator_key.GetPublicKey();
+        const uint256 hash = BuildCommitmentHash(type, qc.quorumHash, qc.validMembers, qc.quorumPublicKey,
+                                                 qc.quorumVvecHash, BLSScheme::Basic);
+        qc.quorumSig = operator_key.Sign(hash);
+        std::array sigs{qc.quorumSig};
+        std::array keys{qc.quorumPublicKey};
+        qc.membersSig = CBLSSignature::AggregateSecure(sigs, keys, hash);
+
+        const auto check = [&](const CFinalCommitment& commitment, bool expected) {
+            BOOST_CHECK_EQUAL(commitment.Verify(util_params, BLSScheme::Basic), expected);
+            CCheckQueue<utils::BlsCheck> queue{4, 1};
+            CCheckQueueControl<utils::BlsCheck> control{&queue};
+            BOOST_REQUIRE(commitment.VerifySignatureAsync(util_params, &control, BLSScheme::Basic));
+            BOOST_CHECK_EQUAL(control.Wait(), expected);
+            if (!expected && params.useRotation) BOOST_CHECK_EQUAL(RejectReason(commitment), "bad-qc-invalid");
+        };
+        check(qc, true);
+        auto bad = qc;
+        bad.membersSig = qc.quorumSig;
+        check(bad, false);
+        bad = qc;
+        bad.quorumSig = qc.membersSig;
+        check(bad, false);
+        if (params.useRotation) {
+            // The index is checked against the base height, outside the signature queue.
+            qc.quorumIndex = 0;
+            BOOST_CHECK(!qc.Verify(util_params, BLSScheme::Basic));
+            BOOST_CHECK_EQUAL(RejectReason(qc, /*wrong_index=*/true), "bad-qc-invalid");
+        }
+    }
+}
+
+struct DevnetSingleMemberSetup : public TestingSetup {
+    DevnetSingleMemberSetup() :
+        // Devnet loads two genesis blocks before activating the chain. CheckBlockIndex assumes at most one.
+        TestingSetup{ChainType::DEVNET, {"-devnet=single", "-port=21001", "-checkblockindex=0", "-llmqdevnetparams=1:1",
+                                         "-minimumdifficultyblocks=200", "-highsubsidyblocks=10", "-highsubsidyfactor=1000"}}
+    {
+    }
+};
+
+BOOST_FIXTURE_TEST_CASE(devnet_single_member_keeps_plain_signature, DevnetSingleMemberSetup)
+{
+    auto& chainman = *Assert(m_node.chainman);
+    auto& evo = chainman.ActiveEvo();
+    CKey miner, owner;
+    miner.MakeNewKey(true);
+    const auto script = GetScriptForRawPubKey(miner.GetPubKey());
+    const auto height = [&] { return WITH_LOCK(::cs_main, return chainman.ActiveHeight()); };
+    auto first = PrepareBlock(m_node, script);
+    BOOST_REQUIRE(!MineBlock(m_node, first).IsNull());
+    auto utxos = BuildSimpleUtxoMap({first->vtx[0]});
+    while (height() < 105) MineBlock(m_node, script);
+    CBLSSecretKey key;
+    const auto spent = utxos;
+    auto registration = CreateProRegTx(chainman, utxos, 21001, GenerateRandomAddress(), miner, owner, key);
+    registration.vout.at(1).nValue -= 10000;
+    SignTransaction(registration, spent, miner);
+    const auto result = WITH_LOCK(::cs_main, return chainman.ProcessTransaction(MakeTransactionRef(registration)));
+    BOOST_REQUIRE_MESSAGE(result.m_result_type == MempoolAcceptResult::ResultType::VALID, result.m_state.ToString());
+    while (height() < 120) MineBlock(m_node, script);
+    const auto* base = WITH_LOCK(::cs_main, return chainman.ActiveChain().Tip());
+    evo.dmnman->UpdatedBlockTip(base);
+    const UtilParameters util_params{*evo.dmnman, *evo.qsnapman, chainman, base};
+    const auto params = *Assert(Params().GetLLMQ(Consensus::LLMQType::LLMQ_DEVNET));
+    CFinalCommitment qc(params, base->GetBlockHash());
+    qc.nVersion = CFinalCommitment::GetVersion(false, BLSScheme::Basic);
+    qc.signers[0] = qc.validMembers[0] = true;
+    qc.quorumPublicKey = key.GetPublicKey();
+    qc.membersSig = qc.quorumSig = key.Sign(BuildCommitmentHash(params.type, qc.quorumHash, qc.validMembers,
+                                                               qc.quorumPublicKey, qc.quorumVvecHash, BLSScheme::Basic));
+    BOOST_CHECK(qc.Verify(util_params, BLSScheme::Basic));
+    CCheckQueue<utils::BlsCheck> queue{4, 1};
+    CCheckQueueControl<utils::BlsCheck> control{&queue};
+    BOOST_REQUIRE(qc.VerifySignatureAsync(util_params, &control, BLSScheme::Basic));
+    BOOST_CHECK(control.Wait());
 }
 
 BOOST_AUTO_TEST_SUITE_END()
