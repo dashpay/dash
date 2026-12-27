@@ -72,6 +72,7 @@
 #include <set>
 #include <stddef.h>
 #include <string>
+#include <utility>
 #include <vector>
 
 class QPoint;
@@ -232,6 +233,12 @@ void MasternodeList::changeEvent(QEvent* event)
     }
 }
 
+void MasternodeList::showEvent(QShowEvent* event)
+{
+    QWidget::showEvent(event);
+    if (std::exchange(m_list_outdated, false)) updateMasternodeList();
+}
+
 void MasternodeList::setClientModel(ClientModel* model)
 {
     this->clientModel = model;
@@ -241,8 +248,8 @@ void MasternodeList::setClientModel(ClientModel* model)
     }
     m_feed = clientModel->feedMasternode();
     if (m_feed) {
-        connect(m_feed, &MasternodeFeed::dataReady, this, &MasternodeList::updateMasternodeList);
-        updateMasternodeList();
+        connect(m_feed, &MasternodeFeed::dataReady, this, &MasternodeList::dataReady);
+        dataReady();
     }
 }
 
@@ -579,6 +586,15 @@ void MasternodeList::onRotateSharedKeys()
     }
     RotateSharedKeysDialog dlg(clientModel->node(), walletModel, *entry, this);
     dlg.exec();
+}
+
+void MasternodeList::dataReady()
+{
+    if (isVisible()) {
+        updateMasternodeList();
+    } else {
+        m_list_outdated = true;
+    }
 }
 
 void MasternodeList::updateMasternodeList()

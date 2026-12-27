@@ -45,11 +45,14 @@ public Q_SLOTS:
 
 protected:
     void changeEvent(QEvent* e) override;
+    void showEvent(QShowEvent* e) override;
 
 private:
     ClientModel* m_client_model{nullptr};
     MasternodeFeed* m_feed_masternode{nullptr};
     ProposalFeed* m_feed_proposal{nullptr};
+    //! An update was requested while this page was hidden
+    bool m_outdated{false};
 #ifdef ENABLE_WALLET
     WalletModel* m_wallet_model{nullptr};
 #endif // ENABLE_WALLET

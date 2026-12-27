@@ -868,8 +868,14 @@ void SharedMnWalkthroughTests::walkthrough()
     list.setClientModel(&models.client);
     auto* const feed{models.client.feedMasternode()};
     QVERIFY(feed != nullptr);
+    auto* const table{list.findChild<QTableView*>("tableViewMasternodes")};
+    QVERIFY(table != nullptr && table->model() != nullptr);
     feed->fetch();
-    QMetaObject::invokeMethod(&list, "updateMasternodeList", Qt::DirectConnection);
+    Q_EMIT feed->dataReady();
+    // The list takes data that arrived while it was hidden once it is shown
+    QCOMPARE(table->model()->rowCount(), 0);
+    list.show();
+    QVERIFY(table->model()->rowCount() >= 1);
     ShotRecorder::settle();
 
     const auto feed_data{feed->data()};
@@ -890,10 +896,7 @@ void SharedMnWalkthroughTests::walkthrough()
     Shots().captureAt(&list, "masternodes", "29-tab-shared",
                       "Masternodes tab filtered to Shared, showing the masternode just registered", QSize(1100, 640));
 
-    auto* const table{list.findChild<QTableView*>("tableViewMasternodes")};
-    QVERIFY(table != nullptr);
-    QVERIFY2(table->model() != nullptr && table->model()->rowCount() >= 1,
-             "the Shared filter must show the registered shared masternode");
+    QVERIFY2(table->model()->rowCount() >= 1, "the Shared filter must show the registered shared masternode");
 
     // Details: the dialog the list's Details action opens
     {
@@ -943,7 +946,7 @@ void SharedMnWalkthroughTests::walkthrough()
     }
     QVERIFY2(MineTo(m_node, PKHash(sink_key.GetPubKey()), 1).isEmpty(), "one confirmation must be mined");
     feed->fetch();
-    QMetaObject::invokeMethod(&list, "updateMasternodeList", Qt::DirectConnection);
+    Q_EMIT feed->dataReady();
     ShotRecorder::settle();
     {
         const auto refreshed{feed->data()};

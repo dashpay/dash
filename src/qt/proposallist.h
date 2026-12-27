@@ -68,6 +68,8 @@ private:
     QMenu* proposalContextMenu{nullptr};
     QSortFilterProxyModel* proposalModelProxy{nullptr};
     std::atomic<bool> m_col_refresh{false};
+    //! New data arrived while this page was hidden
+    bool m_list_outdated{false};
     Uint256HashMap<CKeyID> votableMasternodes;
     WalletModel* walletModel{nullptr};
 
@@ -92,6 +94,7 @@ protected:
 
 private Q_SLOTS:
     void copyProposalJson();
+    void dataReady();
     void openProposalUrl();
     void setProposalSource(int index);
     void showAdditionalInfo(const QModelIndex& index);

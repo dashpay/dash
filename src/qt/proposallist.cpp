@@ -52,6 +52,7 @@
 #include <QModelIndex>
 #include <QPalette>
 #include <QPushButton>
+#include <QScrollBar>
 #include <QSize>
 #include <QSortFilterProxyModel>
 #include <QStackedWidget>
@@ -100,6 +101,9 @@ ProposalList::ProposalList(QWidget* parent) :
     connect(ui->govTableView, &QTableView::customContextMenuRequested, this, &ProposalList::showProposalContextMenu);
     connect(ui->govTableView, &QTableView::doubleClicked, this, &ProposalList::showAdditionalInfo);
     connect(ui->govTableView->horizontalHeader(), &QHeaderView::sectionResized, this, &ProposalList::refreshColumnWidths);
+    // Queued, because the scroll area shows or hides its scroll bar in a queued call too
+    connect(ui->govTableView->verticalScrollBar(), &QScrollBar::rangeChanged, this, &ProposalList::refreshColumnWidths,
+            Qt::QueuedConnection);
 
     ui->emptyPage->setAutoFillBackground(true);
     updateEmptyPagePalette();
@@ -173,9 +177,9 @@ void ProposalList::setClientModel(ClientModel* model)
     m_feed_masternode = clientModel->feedMasternode();
     m_feed_proposal = clientModel->feedProposal();
     if (m_feed_masternode && m_feed_proposal) {
-        connect(m_feed_masternode, &MasternodeFeed::dataReady, this, &ProposalList::updateProposalList);
-        connect(m_feed_proposal, &ProposalFeed::dataReady, this, &ProposalList::updateProposalList);
-        updateProposalList();
+        connect(m_feed_masternode, &MasternodeFeed::dataReady, this, &ProposalList::dataReady);
+        connect(m_feed_proposal, &ProposalFeed::dataReady, this, &ProposalList::dataReady);
+        dataReady();
     }
     connect(clientModel, &ClientModel::numBlocksChanged, this, &ProposalList::updateVotingDeadline);
     connect(clientModel, &ClientModel::additionalDataSyncProgressChanged, this, &ProposalList::updateVotingDeadline);
@@ -226,7 +230,7 @@ void ProposalList::setWalletModel(WalletModel* model)
 {
     if (walletModel) disconnect(walletModel, nullptr, this, nullptr);
     this->walletModel = model;
-    updateProposalList();
+    dataReady();
     if (!walletModel || !clientModel) {
         return;
     }
@@ -254,6 +258,15 @@ int ProposalList::queryCollateralDepth(const uint256& collateralHash) const
         return tx_status.depth_in_main_chain;
     }
     return 0;
+}
+
+void ProposalList::dataReady()
+{
+    if (isVisible()) {
+        updateProposalList();
+    } else {
+        m_list_outdated = true;
+    }
 }
 
 void ProposalList::updateProposalList()
@@ -763,6 +776,7 @@ void ProposalList::voteForProposal(vote_outcome_enum_t outcome)
 void ProposalList::showEvent(QShowEvent* event)
 {
     QWidget::showEvent(event);
+    if (std::exchange(m_list_outdated, false)) updateProposalList();
     refreshColumnWidths();
 }
 

@@ -91,6 +91,12 @@ void ProposalInfo::changeEvent(QEvent* e)
     QWidget::changeEvent(e);
 }
 
+void ProposalInfo::showEvent(QShowEvent* e)
+{
+    QWidget::showEvent(e);
+    if (std::exchange(m_outdated, false)) updateProposalInfo();
+}
+
 void ProposalInfo::setClientModel(ClientModel* model)
 {
     this->m_client_model = model;
@@ -122,6 +128,11 @@ void ProposalInfo::setWalletModel(WalletModel* model)
 
 void ProposalInfo::updateProposalInfo()
 {
+    if (!isVisible()) {
+        m_outdated = true;
+        return;
+    }
+
     if (!m_client_model || !m_feed_masternode || !m_feed_proposal) {
         return;
     }

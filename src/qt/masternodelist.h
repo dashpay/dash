@@ -111,6 +111,7 @@ public:
 
 protected:
     void changeEvent(QEvent* event) override;
+    void showEvent(QShowEvent* event) override;
 
 private:
     ClientModel* clientModel{nullptr};
@@ -127,6 +128,8 @@ private:
     QAction* m_action_standby{nullptr};
     QAction* m_action_filter_owner{nullptr};
     QPointer<WalletModel> walletModel;
+    //! New masternode data arrived while this page was hidden
+    bool m_list_outdated{false};
 
     void setMasternodeList(MasternodeData&& data, QSet<QString>&& owned_mns, QHash<QString, int>&& my_share_counts);
     void updateRegistrationAvailability();
@@ -154,6 +157,7 @@ Q_SIGNALS:
 private Q_SLOTS:
     void copyCollateralOutpoint_clicked();
     void copyProTxHash_clicked();
+    void dataReady();
     void showRegisterWizard();
     void showSharedMnCreateDialog();
     void extraInfoDIP3_clicked();
