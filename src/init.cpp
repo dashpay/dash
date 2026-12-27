@@ -2747,6 +2747,11 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
                 };
                 auto result = repair_evo.dmnman->RecalculateAndRepairDiffs(chainman.m_blockman, start_index, stop_index, build_list_func, true);
 
+                if (result.interrupted) {
+                    LogPrintf("Verification of masternode list diffs interrupted, it will start over next time\n");
+                    return;
+                }
+
                 if (!result.verification_errors.empty()) {
                     LogPrintf("WARNING: Verification errors:\n%s\n", Join(result.verification_errors, "\n"));
                 }

@@ -961,6 +961,7 @@ public:
         int stop_height{0};
         int diffs_recalculated{0};
         int snapshots_verified{0};
+        bool interrupted{false};
         std::vector<std::string> verification_errors;
         std::vector<std::string> repair_errors;
     };
