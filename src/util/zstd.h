@@ -43,7 +43,8 @@ std::optional<std::vector<std::byte>> ZstdDecompress(Span<const std::byte> in, s
 /**
  * Reads a record of size bytes from the current position of a file. A compressed record is one
  * zstd frame, decompressed chunk by chunk while the caller reads, so neither the frame nor its
- * contents are ever held in memory as a whole; a plain record is passed through. Throws
+ * contents are ever held in memory as a whole; a plain record is read in chunks as well, so the
+ * file may be positioned past the bytes returned to the caller. Throws
  * std::ios_base::failure on a truncated or corrupt frame, when reading past its end, when a
  * compressed record decompresses to more than max_out bytes, and for a compressed record in builds
  * without zstd support.
@@ -59,7 +60,7 @@ class ZstdFileReader
     std::vector<std::byte> m_in;
     std::vector<std::byte> m_out;
     Span<const std::byte> m_pending; //!< compressed bytes read from the file, not consumed by zstd yet
-    Span<const std::byte> m_unread;  //!< decompressed bytes not returned to the caller yet
+    Span<const std::byte> m_unread;  //!< bytes ready to be returned to the caller
     [[maybe_unused]] bool m_frame_done{false};
 
     void ReadPlain(Span<std::byte> dst);

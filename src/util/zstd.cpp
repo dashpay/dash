@@ -6,7 +6,6 @@
 #include <config/bitcoin-config.h>
 #endif
 
-#include <util/fs_helpers.h>
 #include <util/zstd.h>
 
 #include <span.h>
@@ -22,6 +21,8 @@
 #endif
 
 namespace util {
+
+static constexpr size_t PLAIN_BUFFER_SIZE{1 << 16};
 
 bool ZstdAvailable()
 {
@@ -43,16 +44,32 @@ int DefaultZstdLevel()
 
 void ZstdFileReader::ReadPlain(Span<std::byte> dst)
 {
-    if (dst.size() > m_remaining) throw std::ios_base::failure("ZstdFileReader::read: end of data");
-    m_file.read(dst);
-    m_remaining -= dst.size();
+    while (!dst.empty()) {
+        if (m_unread.empty()) {
+            if (m_remaining == 0) throw std::ios_base::failure("ZstdFileReader::read: end of data");
+            const Span<std::byte> chunk{Span{m_in}.first(std::min(m_remaining, m_in.size()))};
+            const size_t n{m_file.detail_fread(chunk)};
+            if (n < chunk.size() && !m_file.feof()) throw std::ios_base::failure("ZstdFileReader::read: fread failed");
+            if (n == 0) throw std::ios_base::failure("ZstdFileReader::read: end of file");
+            m_remaining -= n;
+            m_unread = Span{m_in}.first(n);
+        }
+        const size_t n{std::min(dst.size(), m_unread.size())};
+        std::copy_n(m_unread.begin(), n, dst.begin());
+        m_unread = m_unread.subspan(n);
+        dst = dst.subspan(n);
+    }
 }
 
 void ZstdFileReader::ignore(size_t n)
 {
     if (!m_compressed) {
+        const size_t buffered{std::min(n, m_unread.size())};
+        m_unread = m_unread.subspan(buffered);
+        n -= buffered;
+        if (n == 0) return;
         if (n > m_remaining) throw std::ios_base::failure("ZstdFileReader::ignore: end of data");
-        if (FileSeek64(m_file.Get(), n, SEEK_CUR) != 0) throw std::ios_base::failure("ZstdFileReader::ignore: fseek failed");
+        m_file.seek(n, SEEK_CUR);
         m_remaining -= n;
         return;
     }
@@ -105,7 +122,10 @@ ZstdFileReader::ZstdFileReader(AutoFile& file, size_t size, bool compressed, siz
       m_max_out{max_out},
       m_stream{compressed ? ZSTD_createDStream() : nullptr, [](ZSTD_DCtx_s* stream) { ZSTD_freeDStream(stream); }}
 {
-    if (!m_compressed) return;
+    if (!m_compressed) {
+        m_in.resize(std::min(size, PLAIN_BUFFER_SIZE));
+        return;
+    }
     if (!m_stream) throw std::ios_base::failure("ZstdFileReader: ZSTD_createDStream failed");
     m_in.resize(ZSTD_DStreamInSize());
     m_out.resize(ZSTD_DStreamOutSize());
@@ -151,7 +171,7 @@ std::vector<std::byte> ZstdCompress(Span<const std::byte>, int) { return {}; }
 std::optional<std::vector<std::byte>> ZstdDecompress(Span<const std::byte>, size_t) { return std::nullopt; }
 
 ZstdFileReader::ZstdFileReader(AutoFile& file, size_t size, bool compressed, size_t max_out)
-    : m_file{file}, m_compressed{compressed}, m_remaining{size}, m_max_out{max_out}, m_stream{nullptr, [](ZSTD_DCtx_s*) {}} {}
+    : m_file{file}, m_compressed{compressed}, m_remaining{size}, m_max_out{max_out}, m_stream{nullptr, [](ZSTD_DCtx_s*) {}}, m_in(std::min(size, PLAIN_BUFFER_SIZE)) {}
 
 void ZstdFileReader::read(Span<std::byte> dst)
 {

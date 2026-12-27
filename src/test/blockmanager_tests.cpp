@@ -23,6 +23,7 @@
 #include <util/chaintype.h>
 #include <util/fs.h>
 #include <util/fs_helpers.h>
+#include <util/obfuscation.h>
 #include <util/zstd.h>
 #include <validation.h>
 
@@ -42,10 +43,10 @@
 
 using node::BLOCK_RECORD_COMPRESSED;
 using node::BLOCK_RECORD_SIZE_MASK;
-using node::BLOCK_SERIALIZATION_HEADER_SIZE;
 using node::BlockManager;
 using node::KernelNotifications;
 using node::MAX_BLOCKFILE_SIZE;
+using node::STORAGE_HEADER_BYTES;
 using node::SerializeWitnessRecord;
 
 /** Size field of the record whose payload starts at pos */
@@ -61,7 +62,7 @@ static uint32_t ReadSizeField(const BlockManager& blockman, const FlatFilePos& p
 static uint32_t ReadUndoSizeField(const fs::path& blocks_dir, const FlatFilePos& pos)
 {
     AutoFile file{fsbridge::fopen(blocks_dir / fs::PathFromString(strprintf("rev%05u.dat", pos.nFile)), "rb")};
-    BOOST_REQUIRE_EQUAL(FileSeek64(file.Get(), pos.nPos - sizeof(uint32_t), SEEK_SET), 0);
+    file.seek(pos.nPos - sizeof(uint32_t), SEEK_SET);
     uint32_t size_field;
     file >> size_field;
     return size_field;
@@ -81,12 +82,12 @@ BOOST_AUTO_TEST_CASE(blockmanager_find_block_pos)
     };
     BlockManager blockman{*Assert(m_node.shutdown), blockman_opts};
     // simulate adding a genesis block normally
-    BOOST_CHECK_EQUAL(blockman.SaveBlockToDisk(params->GenesisBlock(), 0).nPos, BLOCK_SERIALIZATION_HEADER_SIZE);
+    BOOST_CHECK_EQUAL(blockman.SaveBlockToDisk(params->GenesisBlock(), 0).nPos, STORAGE_HEADER_BYTES);
     // simulate what happens during reindex
     // simulate a well-formed genesis block being found at offset 8 in the blk00000.dat file
     // the block is found at offset 8 because there is an 8 byte serialization header
     // consisting of 4 magic bytes + 4 length bytes before each block in a well-formed blk file.
-    const FlatFilePos pos{0, BLOCK_SERIALIZATION_HEADER_SIZE};
+    const FlatFilePos pos{0, STORAGE_HEADER_BYTES};
     blockman.UpdateBlockInfo(params->GenesisBlock(), 0, pos);
     // now simulate what happens after reindex for the first new block processed
     // the actual block contents don't matter, just that it's a block.
@@ -97,12 +98,12 @@ BOOST_AUTO_TEST_CASE(blockmanager_find_block_pos)
     const uint32_t stored_genesis_size{ReadSizeField(blockman, pos) & BLOCK_RECORD_SIZE_MASK};
     BOOST_CHECK(stored_genesis_size <= ::GetSerializeSize(TX_NO_WITNESS(params->GenesisBlock())));
     FlatFilePos actual{blockman.SaveBlockToDisk(params->GenesisBlock(), 1)};
-    BOOST_CHECK_EQUAL(actual.nPos, BLOCK_SERIALIZATION_HEADER_SIZE + stored_genesis_size + BLOCK_SERIALIZATION_HEADER_SIZE);
+    BOOST_CHECK_EQUAL(actual.nPos, STORAGE_HEADER_BYTES + stored_genesis_size + STORAGE_HEADER_BYTES);
 
     // reindex can replay a block of an earlier file after one of a later file
     // (e.g. a snapshot chainstate's blocks), which must not move the write
     // position back to the earlier file
-    blockman.UpdateBlockInfo(params->GenesisBlock(), 2, FlatFilePos{1, BLOCK_SERIALIZATION_HEADER_SIZE});
+    blockman.UpdateBlockInfo(params->GenesisBlock(), 2, FlatFilePos{1, STORAGE_HEADER_BYTES});
     blockman.UpdateBlockInfo(params->GenesisBlock(), 3, pos);
     BOOST_CHECK_EQUAL(blockman.SaveBlockToDisk(params->GenesisBlock(), 4).nFile, 1);
 }
@@ -183,9 +184,9 @@ BOOST_AUTO_TEST_CASE(blockmanager_compressed_record)
     // a record written by software without compression support is still readable
     FlatFilePos legacy_pos{0, plain_blockman.GetBlockFileInfo(0)->nSize};
     {
-        AutoFile file{plain_blockman.OpenBlockFile(legacy_pos)};
+        AutoFile file{plain_blockman.OpenBlockFile(legacy_pos, /*fReadOnly=*/false)};
         file << params->MessageStart() << serialized_size;
-        legacy_pos.nPos = FileTell64(file.Get());
+        legacy_pos.nPos = file.tell();
         file << block;
     }
     BOOST_CHECK(plain_blockman.ReadBlockFromDisk(read_block, legacy_pos) == block.GetHash());
@@ -265,12 +266,12 @@ BOOST_AUTO_TEST_CASE(blockmanager_compressed_undo_record)
     CBlockIndex trailing_index{params->GenesisBlock()};
     {
         AutoFile file{fsbridge::fopen(blocks_dir / "rev00000.dat", "rb+")};
-        BOOST_REQUIRE_EQUAL(FileSeek64(file.Get(), blockman.GetBlockFileInfo(0)->nUndoSize, SEEK_SET), 0);
+        file.seek(blockman.GetBlockFileInfo(0)->nUndoSize, SEEK_SET);
         file << params->MessageStart() << (static_cast<uint32_t>(payload.size()) | BLOCK_RECORD_COMPRESSED);
         LOCK(::cs_main);
         trailing_index.pprev = &prev;
         trailing_index.nFile = 0;
-        trailing_index.nUndoPos = FileTell64(file.Get());
+        trailing_index.nUndoPos = file.tell();
         trailing_index.nStatus |= BLOCK_HAVE_UNDO;
         file.write(payload);
         file << hasher.GetHash();
@@ -378,9 +379,9 @@ BOOST_FIXTURE_TEST_CASE(blockmanager_witness_records, TestChain100Setup)
     const std::vector<TxWitnessEntry> parent_entries{entries_of(parent, std::vector<unsigned char>(300, 2))};
     BOOST_CHECK(!read(tip));
     const fs::path file{m_args.GetBlocksDirPath() / fs::PathFromString(strprintf("wit%05u.dat", tip.nFile))};
-    std::array<std::byte, 8> key{};
+    std::array<std::byte, Obfuscation::KEY_SIZE> key{};
     AutoFile{fsbridge::fopen(m_args.GetBlocksDirPath() / "xor.dat", "rb")} >> key;
-    const std::vector<std::byte> xor_key{key.begin(), key.end()};
+    const Obfuscation obfuscation{key};
 
     // A record of two parts at the start of the file: the first three entries come to more than 4,000,000 bytes
     CBlockIndex& grandparent{*Assert(parent.pprev)};
@@ -399,8 +400,8 @@ BOOST_FIXTURE_TEST_CASE(blockmanager_witness_records, TestChain100Setup)
     // one that a crash cut short
     BOOST_REQUIRE(blockman.WriteWitnesses(tip, tip_entries, state));
     {
-        AutoFile f{fsbridge::fopen(file, "rb+"), xor_key};
-        BOOST_REQUIRE_EQUAL(FileSeek64(f.Get(), 0, SEEK_END), 0);
+        AutoFile f{fsbridge::fopen(file, "rb+"), obfuscation};
+        f.seek(0, SEEK_END);
         f << chainman.GetParams().MessageStart() << uint32_t{100} << parent.GetBlockHash() << uint16_t{0};
     }
     BOOST_REQUIRE(blockman.WriteWitnesses(parent, parent_entries, state));
@@ -471,31 +472,31 @@ BOOST_FIXTURE_TEST_CASE(blockmanager_witness_records, TestChain100Setup)
         return size;
     }};
     const uint64_t tip_record_size{SerializeWitnessRecord(chainman.GetParams().MessageStart(), tip.GetBlockHash(), tip_entries).size()};
-    BOOST_CHECK_EQUAL(cut_at(), tip_pos - BLOCK_SERIALIZATION_HEADER_SIZE + tip_record_size);
+    BOOST_CHECK_EQUAL(cut_at(), tip_pos - STORAGE_HEADER_BYTES + tip_record_size);
     BOOST_CHECK((tip.nStatus & BLOCK_HAVE_WITNESSES) && tip.nWitnessPos == tip_pos);
     BOOST_CHECK(!(parent.nStatus & BLOCK_HAVE_WITNESSES));
     // A size field that takes the end of the tip's record to the record in its witness: neither is taken
     const auto set_size{[&](uint32_t size) {
-        AutoFile f{fsbridge::fopen(file, "rb+"), xor_key};
-        BOOST_REQUIRE_EQUAL(FileSeek64(f.Get(), tip_pos - sizeof(size), SEEK_SET), 0);
+        AutoFile f{fsbridge::fopen(file, "rb+"), obfuscation};
+        f.seek(tip_pos - sizeof(size), SEEK_SET);
         f << size;
     }};
     std::vector<std::byte> plain(fs::file_size(file));
-    AutoFile{fsbridge::fopen(file, "rb"), xor_key} >> Span{plain};
+    AutoFile{fsbridge::fopen(file, "rb"), obfuscation} >> Span{plain};
     const std::string whole{reinterpret_cast<const char*>(plain.data()), plain.size()};
     const size_t forged_pos{whole.find(forged_record)};
     BOOST_REQUIRE(forged_pos != std::string::npos);
     {
         std::ifstream raw{file, std::ios::binary};
         const std::string on_disk{std::istreambuf_iterator<char>{raw}, {}};
-        BOOST_REQUIRE(std::ranges::any_of(xor_key, [](std::byte b) { return b != std::byte{0}; }));
+        BOOST_REQUIRE(obfuscation);
         BOOST_CHECK(on_disk.find(forged_record) == std::string::npos);
     }
     set_size(forged_pos - tip_pos);
-    BOOST_CHECK_EQUAL(cut_at(), tip_pos - BLOCK_SERIALIZATION_HEADER_SIZE);
+    BOOST_CHECK_EQUAL(cut_at(), tip_pos - STORAGE_HEADER_BYTES);
     BOOST_CHECK(!(tip.nStatus & BLOCK_HAVE_WITNESSES));
     BOOST_CHECK(!(parent.nStatus & BLOCK_HAVE_WITNESSES));
-    set_size(tip_record_size - BLOCK_SERIALIZATION_HEADER_SIZE);
+    set_size(tip_record_size - STORAGE_HEADER_BYTES);
     tip.nStatus |= BLOCK_HAVE_WITNESSES;
     tip.nWitnessPos = tip_pos;
     parent.nStatus |= BLOCK_HAVE_WITNESSES;
@@ -504,8 +505,8 @@ BOOST_FIXTURE_TEST_CASE(blockmanager_witness_records, TestChain100Setup)
 
     // A damaged record, or the record of another block, cannot be read, and the caller drops it
     {
-        AutoFile f{fsbridge::fopen(file, "rb+"), xor_key};
-        BOOST_REQUIRE_EQUAL(FileSeek64(f.Get(), tip_pos + 40, SEEK_SET), 0);
+        AutoFile f{fsbridge::fopen(file, "rb+"), obfuscation};
+        f.seek(tip_pos + 40, SEEK_SET);
         f << uint8_t{0xff};
     }
     {
@@ -533,11 +534,11 @@ BOOST_FIXTURE_TEST_CASE(blockmanager_witness_records, TestChain100Setup)
     BOOST_CHECK_EQUAL(bytes(*Assert(read_up_to(1, 4, ::GetSerializeSize(parts[1]) + ::GetSerializeSize(parts[2])))), bytes({parts[1], parts[2]}));
     BOOST_CHECK(Assert(read_up_to(4, 1, two))->empty());
     const auto flip{[&](uint64_t pos) {
-        AutoFile f{fsbridge::fopen(file, "rb+"), xor_key};
-        BOOST_REQUIRE_EQUAL(FileSeek64(f.Get(), pos, SEEK_SET), 0);
+        AutoFile f{fsbridge::fopen(file, "rb+"), obfuscation};
+        f.seek(pos, SEEK_SET);
         uint8_t byte;
         f >> byte;
-        BOOST_REQUIRE_EQUAL(FileSeek64(f.Get(), pos, SEEK_SET), 0);
+        f.seek(pos, SEEK_SET);
         f << uint8_t(byte ^ 0xff);
     }};
     const uint64_t grandparent_pos{grandparent.nWitnessPos};
@@ -550,7 +551,7 @@ BOOST_FIXTURE_TEST_CASE(blockmanager_witness_records, TestChain100Setup)
     // nor does damage to a part after the run, also where the run ends at the bytes it may have
     const uint64_t grandparent_end{grandparent_pos +
                                    SerializeWitnessRecord(chainman.GetParams().MessageStart(), grandparent.GetBlockHash(), parts).size() -
-                                   BLOCK_SERIALIZATION_HEADER_SIZE};
+                                   STORAGE_HEADER_BYTES};
     flip(grandparent_end - 10);
     BOOST_CHECK_EQUAL(bytes(*Assert(read(grandparent, 0, 2))), bytes({parts[0], parts[1]}));
     BOOST_CHECK_EQUAL(bytes(*Assert(read_up_to(0, 4, two))), bytes({parts[0], parts[1]}));
@@ -577,8 +578,8 @@ BOOST_FIXTURE_TEST_CASE(blockmanager_witness_records, TestChain100Setup)
 
     // Bytes that the block manager did not write are counted once the sizes are read from the files, as on startup
     {
-        AutoFile f{fsbridge::fopen(file, "rb+"), xor_key};
-        BOOST_REQUIRE_EQUAL(FileSeek64(f.Get(), 0, SEEK_END), 0);
+        AutoFile f{fsbridge::fopen(file, "rb+"), obfuscation};
+        f.seek(0, SEEK_END);
         f << uint8_t{0};
     }
     BOOST_CHECK_EQUAL(blockman.CalculateCurrentUsage(), usage_without_witnesses + fs::file_size(file) - 1);
@@ -637,19 +638,19 @@ BOOST_AUTO_TEST_CASE(blockmanager_flush_block_file)
     FlatFilePos pos2{blockman.SaveBlockToDisk(block2, /*nHeight=*/2)};
 
     // Two blocks in the file
-    BOOST_CHECK_EQUAL(blockman.CalculateCurrentUsage(), (TEST_BLOCK_SIZE + BLOCK_SERIALIZATION_HEADER_SIZE) * 2);
+    BOOST_CHECK_EQUAL(blockman.CalculateCurrentUsage(), (TEST_BLOCK_SIZE + STORAGE_HEADER_BYTES) * 2);
 
     // First two blocks are written as expected
     // Errors are expected because block data is junk, thrown AFTER successful read
     CBlock read_block;
     BOOST_CHECK_EQUAL(read_block.nVersion, 0);
     {
-        ASSERT_DEBUG_LOG("ReadBlockFromDisk: Errors in block header");
+        ASSERT_DEBUG_LOG("Errors in block header");
         BOOST_CHECK(!blockman.ReadBlockFromDisk(read_block, pos1));
         BOOST_CHECK_EQUAL(read_block.nVersion, 1);
     }
     {
-        ASSERT_DEBUG_LOG("ReadBlockFromDisk: Errors in block header");
+        ASSERT_DEBUG_LOG("Errors in block header");
         BOOST_CHECK(!blockman.ReadBlockFromDisk(read_block, pos2));
         BOOST_CHECK_EQUAL(read_block.nVersion, 2);
     }
@@ -664,7 +665,7 @@ BOOST_AUTO_TEST_CASE(blockmanager_flush_block_file)
     // Metadata is updated...
     BOOST_CHECK_EQUAL(block_data->nBlocks, 3);
     // ...but there are still only two blocks in the file
-    BOOST_CHECK_EQUAL(blockman.CalculateCurrentUsage(), (TEST_BLOCK_SIZE + BLOCK_SERIALIZATION_HEADER_SIZE) * 2);
+    BOOST_CHECK_EQUAL(blockman.CalculateCurrentUsage(), (TEST_BLOCK_SIZE + STORAGE_HEADER_BYTES) * 2);
 
     // Block 2 was not overwritten:
     blockman.ReadBlockFromDisk(read_block, pos2);

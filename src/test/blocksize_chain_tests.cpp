@@ -1177,10 +1177,10 @@ BOOST_FIXTURE_TEST_CASE(a_block_waits_for_its_witnesses, WitnessBlocksSetup)
         LOCK(::cs_main);
         const CBlockIndex& index{*Assert(Chainman().m_blockman.LookupBlockIndex(arriving.GetHash()))};
         AutoFile file{fsbridge::fopen(m_args.GetBlocksDirPath() / fs::PathFromString(strprintf("wit%05u.dat", index.nFile)), "rb+")};
-        BOOST_REQUIRE_EQUAL(FileSeek64(file.Get(), index.nWitnessPos + 40, SEEK_SET), 0);
+        file.seek(index.nWitnessPos + 40, SEEK_SET);
         uint8_t byte;
         file >> byte;
-        BOOST_REQUIRE_EQUAL(FileSeek64(file.Get(), index.nWitnessPos + 40, SEEK_SET), 0);
+        file.seek(index.nWitnessPos + 40, SEEK_SET);
         file << static_cast<uint8_t>(byte ^ 0xff);
     }
     BOOST_CHECK(!Process(child));
