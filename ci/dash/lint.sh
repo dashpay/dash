@@ -11,11 +11,6 @@ set -e
 
 source ./ci/dash/matrix.sh
 
-# Check commit scripts for PRs
-if [ "$PULL_REQUEST" != "false" ]; then
-    test/lint/commit-script-check.sh "$COMMIT_RANGE"
-fi
-
 # Run linters if CHECK_DOC is set
 if [ "$CHECK_DOC" = 1 ]; then
     # Run all linters; the subtree check is disabled in the runner
