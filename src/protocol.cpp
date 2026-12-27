@@ -86,6 +86,7 @@ static_assert(std::ranges::all_of(std::array{
     NetMsgType::GETHEADERS2,
     NetMsgType::SENDHEADERS2,
     NetMsgType::HEADERS2,
+    NetMsgType::SENDHDRS32K,
     NetMsgType::GETQUORUMROTATIONINFO,
     NetMsgType::QUORUMROTATIONINFO,
     NetMsgType::PLATFORMBAN,

@@ -35,6 +35,7 @@ from test_framework.messages import (
     CBlockHeader,
     CompressibleBlockHeader,
     MAX_HEADERS_COMPRESSED_RESULT,
+    MAX_HEADERS_COMPRESSED_RESULT_LARGE,
     MAX_HEADERS_UNCOMPRESSED_RESULT,
     NODE_HEADERS_COMPRESSED,
     msg_addr,
@@ -78,6 +79,7 @@ from test_framework.messages import (
     msg_sendcmpct,
     msg_sendheaders,
     msg_sendheaders2,
+    msg_sendhdrs32k,
     msg_sendtxrcncl,
     msg_tx,
     msg_verack,
@@ -196,6 +198,7 @@ MESSAGEMAP = {
     b"qwatch": None,
     b"senddsq": None,
     b"sendheaders2": msg_sendheaders2,
+    b"sendhdrs32k": msg_sendhdrs32k,
     b"spork": None,
     b"ssc": None,
 }
@@ -615,6 +618,7 @@ class P2PInterface(P2PConnection):
     def on_sendcmpct(self, message): pass
     def on_sendheaders(self, message): pass
     def on_sendheaders2(self, message): pass
+    def on_sendhdrs32k(self, message): pass
     def on_sendtxrcncl(self, message): pass
     def on_tx(self, message): pass
 
@@ -883,6 +887,8 @@ class P2PDataStore(P2PInterface):
         # store of txs. key is txid, value is a CTransaction object
         self.tx_store = {}
         self.getdata_requests = []
+        # whether the node asked for headers2 messages of up to MAX_HEADERS_COMPRESSED_RESULT_LARGE headers
+        self.wants_large_headers2 = False
 
     def on_getdata(self, message):
         """Check for the tx/block in our stores and if found, reply with an inv message."""
@@ -920,10 +926,14 @@ class P2PDataStore(P2PInterface):
 
         return headers_list
 
+    def on_sendhdrs32k(self, message):
+        self.wants_large_headers2 = True
+
     def on_getheaders2(self, message):
         """Search back through our block store for the locator, and reply with a compressed headers message if found."""
 
-        headers_list = self._compute_requested_block_headers(message.locator, message.hashstop, MAX_HEADERS_COMPRESSED_RESULT)
+        max_results = MAX_HEADERS_COMPRESSED_RESULT_LARGE if self.wants_large_headers2 else MAX_HEADERS_COMPRESSED_RESULT
+        headers_list = self._compute_requested_block_headers(message.locator, message.hashstop, max_results)
         compressible_headers_list = [CompressibleBlockHeader(h) for h in headers_list] if headers_list else None
         response = msg_headers2(compressible_headers_list)
 

@@ -332,6 +332,8 @@ inline constexpr const char* GETHEADERS2{"getheaders2"};
 inline constexpr const char* SENDHEADERS2{"sendheaders2"};
 /** Contains compressed block headers (DIP25). */
 inline constexpr const char* HEADERS2{"headers2"};
+/** Asks the peer to answer getheaders2 with up to 32000 compressed headers instead of 8000. */
+inline constexpr const char* SENDHDRS32K{"sendhdrs32k"};
 /** Requests the data needed to verify rotated quorums (DIP24). */
 inline constexpr const char* GETQUORUMROTATIONINFO{"getqrinfo"};
 /** Contains quorum rotation data, sent in reply to getqrinfo (DIP24). */
@@ -415,6 +417,7 @@ inline const std::array ALL_NET_MESSAGE_TYPES{std::to_array<std::string>({
     NetMsgType::GETHEADERS2,
     NetMsgType::SENDHEADERS2,
     NetMsgType::HEADERS2,
+    NetMsgType::SENDHDRS32K,
     NetMsgType::GETQUORUMROTATIONINFO,
     NetMsgType::QUORUMROTATIONINFO,
     NetMsgType::PLATFORMBAN,

@@ -49,6 +49,7 @@ MAX_PROTOCOL_MESSAGE_LENGTH = 9 * 1024 * 1024  # Maximum length of incoming prot
 MAX_PROTOCOL_MESSAGE_LENGTH_LEGACY = 3 * 1024 * 1024  # The same from peers older than protocol version 70243
 MAX_HEADERS_UNCOMPRESSED_RESULT = 2000  # Number of headers sent in one getheaders result
 MAX_HEADERS_COMPRESSED_RESULT = 8000  # Number of headers2 sent in one getheaders2 result
+MAX_HEADERS_COMPRESSED_RESULT_LARGE = 32000  # Number of headers2 sent in one getheaders2 result after sendhdrs32k
 MAX_INV_SIZE = 50000  # Maximum number of entries in an 'inv' protocol message
 
 NODE_NONE = 0
@@ -2211,6 +2212,23 @@ class msg_sendheaders2:
 
     def __repr__(self):
         return "msg_sendheaders2()"
+
+
+class msg_sendhdrs32k:
+    __slots__ = ()
+    msgtype = b"sendhdrs32k"
+
+    def __init__(self):
+        pass
+
+    def deserialize(self, f):
+        pass
+
+    def serialize(self):
+        return b""
+
+    def __repr__(self):
+        return "msg_sendhdrs32k()"
 
 
 # getheaders message has
