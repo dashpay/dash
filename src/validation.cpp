@@ -3273,7 +3273,7 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
         block.vtx.size(),
         nInputs,
         nSigOps,
-        time_8 - time_start // in microseconds (µs)
+        Ticks<std::chrono::nanoseconds>(time_8 - time_start)
     );
 
     return true;
