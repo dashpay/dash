@@ -187,7 +187,6 @@ public:
         consensus.nSuperblockCycle = 16616; // ~(60*24*30)/2.6, actual number of blocks per month is 200700 / 12 = 16725
         consensus.nSuperblockMaturityWindow = 1662; // ~(60*24*3)/2.6, ~3 days before actual Superblock is emitted
         consensus.nGovernanceMinQuorum = 10;
-        consensus.nGovernanceFilterElements = 20000;
         consensus.nMasternodeMinimumConfirmations = 15;
         consensus.BIP34Height = 951;
         consensus.BIP34Hash = uint256{"000001f35e70f7c5705f64c6c5cc3dea9449e74d5b5c7cf74dad1bcca14a8012"};
@@ -438,7 +437,6 @@ public:
         consensus.nSuperblockCycle = 24; // Superblocks can be issued hourly on testnet
         consensus.nSuperblockMaturityWindow = 8;
         consensus.nGovernanceMinQuorum = 1;
-        consensus.nGovernanceFilterElements = 500;
         consensus.nMasternodeMinimumConfirmations = 1;
         consensus.BIP34Height = 76;
         consensus.BIP34Hash = uint256{"000008ebb1db2598e897d17275285767717c6acfeac4c73def49fbea1ddcbcb6"};
@@ -678,7 +676,6 @@ public:
         consensus.nSuperblockCycle = 24; // Superblocks can be issued hourly on devnet
         consensus.nSuperblockMaturityWindow = 8;
         consensus.nGovernanceMinQuorum = 1;
-        consensus.nGovernanceFilterElements = 500;
         consensus.nMasternodeMinimumConfirmations = 1;
         consensus.BIP34Height = 1;   // BIP34 activated immediately on devnet
         consensus.BIP65Height = 1;   // BIP65 activated immediately on devnet
@@ -999,7 +996,6 @@ public:
         consensus.nSuperblockCycle = 20;
         consensus.nSuperblockMaturityWindow = 10;
         consensus.nGovernanceMinQuorum = 1;
-        consensus.nGovernanceFilterElements = 100;
         consensus.nMasternodeMinimumConfirmations = 1;
         consensus.BIP34Height = 1;   // Always active unless overridden
         consensus.BIP34Hash = uint256();
