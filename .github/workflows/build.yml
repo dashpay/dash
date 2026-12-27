@@ -663,7 +663,7 @@ jobs:
       container-path: ${{ needs.container-slim.outputs.path }}
       runs-on: ${{ needs.check-skip.outputs['runner-build'] }}
       cancel-stale: ${{ needs.src-linux64_asan.outputs.freshness == 'current' && needs.lint.outputs.freshness == 'current' }}
-      integration-tests-args: ${{ needs.check-skip.outputs.run-nightly == 'true' && '--extended --exclude feature_pruning,feature_dbcrash' || '' }}
+      integration-tests-args: ${{ needs.check-skip.outputs.run-nightly == 'true' && '--extended --exclude feature_pruning.py,feature_dbcrash.py' || '' }}
 
   test-linux64_multiprocess:
     name: linux64_multiprocess-test
@@ -676,7 +676,7 @@ jobs:
       container-path: ${{ needs.container-slim.outputs.path }}
       runs-on: ${{ needs.check-skip.outputs['runner-fast'] }}
       cancel-stale: ${{ needs.src-linux64_multiprocess.outputs.freshness == 'current' && needs.lint.outputs.freshness == 'current' }}
-      integration-tests-args: "--extended --exclude feature_pruning,feature_dbcrash"
+      integration-tests-args: "--extended --exclude feature_pruning.py,feature_dbcrash.py"
 
   test-linux64_nowallet:
     name: linux64_nowallet-test
