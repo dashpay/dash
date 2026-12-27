@@ -36,6 +36,21 @@ QT_TRANSLATE_NOOP("dash-core", ""
 "%s uses exact denominated amounts to send funds, you might simply need to "
 "mix some more coins."),
 QT_TRANSLATE_NOOP("dash-core", ""
+"-blockcompression=%d: levels above %d cost much more CPU per block for no "
+"measurable gain."),
+QT_TRANSLATE_NOOP("dash-core", ""
+"An assumeutxo snapshot chainstate is in use, which a masternode cannot run "
+"on. Restart without -masternodeblsprivkey until the snapshot has been "
+"validated and a restart has promoted it."),
+QT_TRANSLATE_NOOP("dash-core", ""
+"An assumeutxo snapshot chainstate is in use, which a node watching quorums "
+"cannot run on. Restart without -watchquorums until the snapshot has been "
+"validated and a restart has promoted it."),
+QT_TRANSLATE_NOOP("dash-core", ""
+"An assumeutxo snapshot chainstate is in use, which pruning would break. "
+"Restart without -prune until the snapshot has been validated and a restart "
+"has promoted it."),
+QT_TRANSLATE_NOOP("dash-core", ""
 "Cannot downgrade wallet from version %i to version %i. Wallet version "
 "unchanged."),
 QT_TRANSLATE_NOOP("dash-core", ""
@@ -61,10 +76,12 @@ QT_TRANSLATE_NOOP("dash-core", ""
 "successfully after node sync reaches height %s"),
 QT_TRANSLATE_NOOP("dash-core", ""
 "Error reading %s! All keys read correctly, but transaction data or address "
-"book entries might be missing or incorrect."),
+"metadata may be missing or incorrect."),
 QT_TRANSLATE_NOOP("dash-core", ""
 "Error reading %s! Transaction data may be missing or incorrect. Rescanning "
 "wallet."),
+QT_TRANSLATE_NOOP("dash-core", ""
+"Error starting/committing db txn for wallet transactions removal process"),
 QT_TRANSLATE_NOOP("dash-core", ""
 "Error: Address book data in wallet cannot be identified to belong to "
 "migrated wallets"),
@@ -88,9 +105,18 @@ QT_TRANSLATE_NOOP("dash-core", ""
 "Error: Unable to produce descriptors for this legacy wallet. Make sure to "
 "provide the wallet's passphrase if it is encrypted."),
 QT_TRANSLATE_NOOP("dash-core", ""
+"Failed to calculate bump fees, because unconfirmed UTXOs depend on enormous "
+"cluster of unconfirmed transactions."),
+QT_TRANSLATE_NOOP("dash-core", ""
 "Failed to create backup, file already exists! This could happen if you "
 "restarted wallet in less than 60 seconds. You can continue if you are ok "
 "with this."),
+QT_TRANSLATE_NOOP("dash-core", ""
+"Failed to remove snapshot chainstate dir (%s). Manually remove it before "
+"restarting.\n"),
+QT_TRANSLATE_NOOP("dash-core", ""
+"Failed to remove the snapshot Evo state directory. Remove it manually before "
+"restarting."),
 QT_TRANSLATE_NOOP("dash-core", ""
 "Failed to remove the snapshot chainstate directory. Remove it manually "
 "before restarting."),
@@ -104,8 +130,18 @@ QT_TRANSLATE_NOOP("dash-core", ""
 "File %s already exists. If you are sure this is what you want, move it out "
 "of the way first."),
 QT_TRANSLATE_NOOP("dash-core", ""
+"Flushing block file to disk failed. This is likely the result of an I/O "
+"error."),
+QT_TRANSLATE_NOOP("dash-core", ""
+"Flushing undo file to disk failed. This is likely the result of an I/O error."),
+QT_TRANSLATE_NOOP("dash-core", ""
 "Found unconfirmed denominated outputs, will wait till they confirm to "
 "continue."),
+QT_TRANSLATE_NOOP("dash-core", ""
+"Governance is disabled because this node has already pruned the old blocks "
+"it needs to build the governance collateral index. Restart once with "
+"-reindex to enable governance; the blockchain will be downloaded again but "
+"the node stays pruned."),
 QT_TRANSLATE_NOOP("dash-core", ""
 "Incompatible options: -dnsseed=1 was explicitly specified, but -onlynet "
 "forbids connections to IPv4/IPv6"),
@@ -152,9 +188,6 @@ QT_TRANSLATE_NOOP("dash-core", ""
 "Platform recipients cannot be combined with another special transaction "
 "payload"),
 QT_TRANSLATE_NOOP("dash-core", ""
-"Please check that your computer's date and time are correct! If your clock "
-"is wrong, %s will not work properly."),
-QT_TRANSLATE_NOOP("dash-core", ""
 "Please contribute if you find %s useful. Visit %s for further information "
 "about the software."),
 QT_TRANSLATE_NOOP("dash-core", ""
@@ -166,6 +199,9 @@ QT_TRANSLATE_NOOP("dash-core", ""
 "Prune: last wallet synchronisation goes beyond pruned data. You need to "
 "-reindex (download the whole blockchain again in case of pruned node)"),
 QT_TRANSLATE_NOOP("dash-core", ""
+"Rename of '%s' -> '%s' failed. Cannot clean up the background chainstate "
+"leveldb directory."),
+QT_TRANSLATE_NOOP("dash-core", ""
 "Rename of '%s' -> '%s' failed. You should resolve this by manually moving or "
 "deleting the invalid snapshot directory %s, otherwise you will encounter the "
 "same error again on the next startup."),
@@ -173,12 +209,13 @@ QT_TRANSLATE_NOOP("dash-core", ""
 "SQLiteDatabase: Unknown sqlite wallet schema version %d. Only version %d is "
 "supported"),
 QT_TRANSLATE_NOOP("dash-core", ""
+"Snapshot chainstate Evo state does not match its coins. Reindex is required."),
+QT_TRANSLATE_NOOP("dash-core", ""
+"The Evo state of a snapshot chainstate was merged, but its coins were not "
+"promoted. Restart with -reindex-chainstate."),
+QT_TRANSLATE_NOOP("dash-core", ""
 "The automatic Tor onion service cannot use a wildcard onion bind because the "
 "Tor daemon wouldn't be able to forward incoming connections to us. Use a "
-"specific address such as -bind=127.0.0.1:<port>=onion, or disable the "
-"service with -listenonion=0."),
-QT_TRANSLATE_NOOP("dash-core", ""
-"The automatic Tor onion service requires a dedicated onion bind. Use a "
 "specific address such as -bind=127.0.0.1:<port>=onion, or disable the "
 "service with -listenonion=0."),
 QT_TRANSLATE_NOOP("dash-core", ""
@@ -186,6 +223,14 @@ QT_TRANSLATE_NOOP("dash-core", ""
 "This may be due to your computer's date and time being set incorrectly. Only "
 "rebuild the block database if you are sure that your computer's date and "
 "time are correct"),
+QT_TRANSLATE_NOOP("dash-core", ""
+"The block files contain zstd-compressed records, but this build has no zstd "
+"support. Use a build with zstd support, or restart with -reindex to re-"
+"download the blocks."),
+QT_TRANSLATE_NOOP("dash-core", ""
+"The combination of the pre-selected inputs and the wallet automatic inputs "
+"selection exceeds the transaction maximum weight. Please try sending a "
+"smaller amount or manually consolidating your wallet's UTXOs"),
 QT_TRANSLATE_NOOP("dash-core", ""
 "The inputs size exceeds the maximum weight. Please try sending a smaller "
 "amount or manually consolidating your wallet's UTXOs"),
@@ -214,10 +259,6 @@ QT_TRANSLATE_NOOP("dash-core", ""
 "Total length of network version string (%i) exceeds maximum length (%i). "
 "Reduce the number or size of uacomments."),
 QT_TRANSLATE_NOOP("dash-core", ""
-"Transaction index can't be disabled with governance validation enabled. "
-"Either start with -disablegovernance command line switch or enable "
-"transaction index."),
-QT_TRANSLATE_NOOP("dash-core", ""
 "Transaction is non-standard (%s) and would not relay; sending to Platform "
 "addresses currently requires a node started with -acceptnonstdtxn=1"),
 QT_TRANSLATE_NOOP("dash-core", ""
@@ -229,6 +270,9 @@ QT_TRANSLATE_NOOP("dash-core", ""
 QT_TRANSLATE_NOOP("dash-core", ""
 "Unable to replay blocks. You will need to rebuild the database using "
 "-reindex-chainstate."),
+QT_TRANSLATE_NOOP("dash-core", ""
+"Unconfirmed UTXOs are available, but spending them creates a chain of "
+"transactions that will be rejected by the mempool"),
 QT_TRANSLATE_NOOP("dash-core", ""
 "Unexpected legacy entry in descriptor wallet found. Loading wallet %s\n"
 "\n"
@@ -248,6 +292,15 @@ QT_TRANSLATE_NOOP("dash-core", ""
 "Unsupported chainstate database format found. Please restart with -reindex-"
 "chainstate. This will rebuild the chainstate database."),
 QT_TRANSLATE_NOOP("dash-core", ""
+"Validating the -assumeutxo snapshot failed on this node's own data, which is "
+"unreadable or inconsistent (%s). The snapshot was not rejected. Restarting "
+"with -reindex-chainstate discards it and rebuilds the chainstate from "
+"blocks; restart with -reindex instead if block data is damaged."),
+QT_TRANSLATE_NOOP("dash-core", ""
+"Validating the -assumeutxo snapshot failed with an internal error (%s). The "
+"snapshot was not rejected. Please report this to %s. Restart with -reindex-"
+"chainstate to stop using the snapshot."),
+QT_TRANSLATE_NOOP("dash-core", ""
 "Wallet is locked, can't replenish keypool! Automatic backups and mixing are "
 "disabled, please unlock your wallet to replenish keypool."),
 QT_TRANSLATE_NOOP("dash-core", ""
@@ -262,11 +315,21 @@ QT_TRANSLATE_NOOP("dash-core", ""
 "You need to rebuild the database using -reindex to go back to unpruned "
 "mode.  This will redownload the entire blockchain"),
 QT_TRANSLATE_NOOP("dash-core", ""
+"Your computer's date and time appear to be more than %d minutes out of sync "
+"with the network, this may lead to consensus failure. After you've confirmed "
+"your computer's clock, this message should no longer appear when you restart "
+"your node. Without a restart, it should stop showing automatically after "
+"you've connected to a sufficient number of new outbound peers, which may "
+"take some time. You can inspect the `timeoffset` field of the `getpeerinfo` "
+"and `getnetworkinfo` RPC methods to get more info."),
+QT_TRANSLATE_NOOP("dash-core", ""
 "\n"
 "Unable to cleanup failed migration"),
 QT_TRANSLATE_NOOP("dash-core", ""
 "\n"
 "Unable to restore backup of wallet."),
+QT_TRANSLATE_NOOP("dash-core", ""
+"whitebind may only be used for incoming connections (\"out\" was passed)"),
 QT_TRANSLATE_NOOP("dash-core", "%s -- Incorrect seed, it should be a hex string"),
 QT_TRANSLATE_NOOP("dash-core", "%s can't be lower than %s"),
 QT_TRANSLATE_NOOP("dash-core", "%s failed"),
@@ -274,14 +337,19 @@ QT_TRANSLATE_NOOP("dash-core", "%s is idle."),
 QT_TRANSLATE_NOOP("dash-core", "%s is not a valid backup folder!"),
 QT_TRANSLATE_NOOP("dash-core", "%s is set very high!"),
 QT_TRANSLATE_NOOP("dash-core", "%s request incomplete:"),
+QT_TRANSLATE_NOOP("dash-core", "-assumeutxodata is only available on regtest."),
+QT_TRANSLATE_NOOP("dash-core", "-blockcompression must be between 0 and %d."),
+QT_TRANSLATE_NOOP("dash-core", "-blockcompression requires a build with zstd support."),
 QT_TRANSLATE_NOOP("dash-core", "-devnet can only be specified once"),
 QT_TRANSLATE_NOOP("dash-core", "-maxmempool must be at least %d MB"),
 QT_TRANSLATE_NOOP("dash-core", "-port must be specified when -devnet and -listen are specified"),
 QT_TRANSLATE_NOOP("dash-core", "-rpcport must be specified when -devnet and -server are specified"),
 QT_TRANSLATE_NOOP("dash-core", "-statsbatchsize cannot be configured with a negative value."),
 QT_TRANSLATE_NOOP("dash-core", "-statsduration cannot be configured with a negative value."),
-QT_TRANSLATE_NOOP("dash-core", "A fatal internal error occurred, see debug.log for details"),
+QT_TRANSLATE_NOOP("dash-core", "A fatal internal error occurred, see debug.log for details: "),
 QT_TRANSLATE_NOOP("dash-core", "Already have that input."),
+QT_TRANSLATE_NOOP("dash-core", "Amount for a Platform address must be at least %s"),
+QT_TRANSLATE_NOOP("dash-core", "Assumeutxo data not found for the given blockhash '%s'."),
 QT_TRANSLATE_NOOP("dash-core", "Block verification was interrupted"),
 QT_TRANSLATE_NOOP("dash-core", "Can't find random Masternode."),
 QT_TRANSLATE_NOOP("dash-core", "Can't mix while sync in progress."),
@@ -296,13 +364,16 @@ QT_TRANSLATE_NOOP("dash-core", "Cannot write to data directory '%s'; check permi
 QT_TRANSLATE_NOOP("dash-core", "Collateral not valid."),
 QT_TRANSLATE_NOOP("dash-core", "Config setting for %s only applied on %s network when in [%s] section."),
 QT_TRANSLATE_NOOP("dash-core", "Copyright (C)"),
+QT_TRANSLATE_NOOP("dash-core", "Corrupt block found indicating potential hardware failure."),
 QT_TRANSLATE_NOOP("dash-core", "Corrupted block database detected"),
+QT_TRANSLATE_NOOP("dash-core", "Could not derive the asset lock funding key"),
 QT_TRANSLATE_NOOP("dash-core", "Could not find asmap file %s"),
 QT_TRANSLATE_NOOP("dash-core", "Could not parse asmap file %s"),
 QT_TRANSLATE_NOOP("dash-core", "Disk space is too low!"),
 QT_TRANSLATE_NOOP("dash-core", "Do you want to rebuild the block database now?"),
 QT_TRANSLATE_NOOP("dash-core", "Done loading"),
 QT_TRANSLATE_NOOP("dash-core", "Dump file %s does not exist."),
+QT_TRANSLATE_NOOP("dash-core", "Elliptic curve cryptography sanity check failure. %s is shutting down."),
 QT_TRANSLATE_NOOP("dash-core", "Entries are full."),
 QT_TRANSLATE_NOOP("dash-core", "Entry exceeds maximum size."),
 QT_TRANSLATE_NOOP("dash-core", "Error creating %s"),
@@ -320,8 +391,8 @@ QT_TRANSLATE_NOOP("dash-core", "Error reading from database, shutting down."),
 QT_TRANSLATE_NOOP("dash-core", "Error reading next record from wallet database"),
 QT_TRANSLATE_NOOP("dash-core", "Error upgrading evo database for EHF"),
 QT_TRANSLATE_NOOP("dash-core", "Error: Cannot extract destination from the generated scriptpubkey"),
-QT_TRANSLATE_NOOP("dash-core", "Error: Could not add watchonly tx to watchonly wallet"),
-QT_TRANSLATE_NOOP("dash-core", "Error: Could not delete watchonly transactions"),
+QT_TRANSLATE_NOOP("dash-core", "Error: Could not add watchonly tx %s to watchonly wallet"),
+QT_TRANSLATE_NOOP("dash-core", "Error: Could not delete watchonly transactions. "),
 QT_TRANSLATE_NOOP("dash-core", "Error: Couldn't create cursor into database"),
 QT_TRANSLATE_NOOP("dash-core", "Error: Disk space is low for %s"),
 QT_TRANSLATE_NOOP("dash-core", "Error: Dumpfile checksum does not match. Computed %s, expected %s"),
@@ -331,36 +402,50 @@ QT_TRANSLATE_NOOP("dash-core", "Error: Got value that was not hex: %s"),
 QT_TRANSLATE_NOOP("dash-core", "Error: Keypool ran out, please call keypoolrefill first"),
 QT_TRANSLATE_NOOP("dash-core", "Error: Missing checksum"),
 QT_TRANSLATE_NOOP("dash-core", "Error: No addresses available."),
-QT_TRANSLATE_NOOP("dash-core", "Error: Not all watchonly txs could be deleted"),
 QT_TRANSLATE_NOOP("dash-core", "Error: This wallet already uses SQLite"),
 QT_TRANSLATE_NOOP("dash-core", "Error: This wallet is already a descriptor wallet"),
 QT_TRANSLATE_NOOP("dash-core", "Error: Unable to begin reading all records in the database"),
 QT_TRANSLATE_NOOP("dash-core", "Error: Unable to make a backup of your wallet"),
 QT_TRANSLATE_NOOP("dash-core", "Error: Unable to parse version %u as a uint32_t"),
 QT_TRANSLATE_NOOP("dash-core", "Error: Unable to read all records in the database"),
+QT_TRANSLATE_NOOP("dash-core", "Error: Unable to read wallet's best block locator record"),
 QT_TRANSLATE_NOOP("dash-core", "Error: Unable to remove watchonly address book data"),
+QT_TRANSLATE_NOOP("dash-core", "Error: Unable to write data to disk for wallet %s"),
 QT_TRANSLATE_NOOP("dash-core", "Error: Unable to write record to new wallet"),
+QT_TRANSLATE_NOOP("dash-core", "Error: Unable to write solvable wallet best block locator record"),
+QT_TRANSLATE_NOOP("dash-core", "Error: Unable to write watchonly wallet best block locator record"),
+QT_TRANSLATE_NOOP("dash-core", "Error: cannot remove legacy wallet records"),
+QT_TRANSLATE_NOOP("dash-core", "Error: database transaction cannot be executed for wallet %s"),
+QT_TRANSLATE_NOOP("dash-core", "Failed to acquire rescan reserver during wallet initialization"),
 QT_TRANSLATE_NOOP("dash-core", "Failed to clear fulfilled requests cache at %s"),
 QT_TRANSLATE_NOOP("dash-core", "Failed to clear governance cache at %s"),
 QT_TRANSLATE_NOOP("dash-core", "Failed to clear masternode cache at %s"),
 QT_TRANSLATE_NOOP("dash-core", "Failed to commit Evo database"),
+QT_TRANSLATE_NOOP("dash-core", "Failed to connect best block (%s)."),
 QT_TRANSLATE_NOOP("dash-core", "Failed to create backup %s!"),
 QT_TRANSLATE_NOOP("dash-core", "Failed to create backup, error: %s"),
 QT_TRANSLATE_NOOP("dash-core", "Failed to delete backup, error: %s"),
+QT_TRANSLATE_NOOP("dash-core", "Failed to disconnect block."),
 QT_TRANSLATE_NOOP("dash-core", "Failed to find mixing queue to join"),
-QT_TRANSLATE_NOOP("dash-core", "Failed to finish interrupted invalid snapshot cleanup."),
-QT_TRANSLATE_NOOP("dash-core", "Failed to finish interrupted snapshot marker promotion."),
-QT_TRANSLATE_NOOP("dash-core", "Failed to inspect interrupted snapshot cleanup: %s"),
+QT_TRANSLATE_NOOP("dash-core", "Failed to finish the promotion of the snapshot Evo state."),
 QT_TRANSLATE_NOOP("dash-core", "Failed to listen on any port. Use -listen=0 if you want this."),
 QT_TRANSLATE_NOOP("dash-core", "Failed to load fulfilled requests cache from %s"),
 QT_TRANSLATE_NOOP("dash-core", "Failed to load governance cache from %s"),
 QT_TRANSLATE_NOOP("dash-core", "Failed to load masternode cache from %s"),
 QT_TRANSLATE_NOOP("dash-core", "Failed to load sporks cache from %s"),
+QT_TRANSLATE_NOOP("dash-core", "Failed to read block."),
 QT_TRANSLATE_NOOP("dash-core", "Failed to recover interrupted snapshot cleanup: %s"),
 QT_TRANSLATE_NOOP("dash-core", "Failed to rescan the wallet during initialization"),
 QT_TRANSLATE_NOOP("dash-core", "Failed to start a new mixing queue"),
+QT_TRANSLATE_NOOP("dash-core", "Failed to start indexes, shutting down.."),
 QT_TRANSLATE_NOOP("dash-core", "Failed to upgrade Evo database"),
 QT_TRANSLATE_NOOP("dash-core", "Failed to verify database"),
+QT_TRANSLATE_NOOP("dash-core", "Failed to write block."),
+QT_TRANSLATE_NOOP("dash-core", "Failed to write to block index database."),
+QT_TRANSLATE_NOOP("dash-core", "Failed to write to coin database."),
+QT_TRANSLATE_NOOP("dash-core", "Failed to write undo data."),
+QT_TRANSLATE_NOOP("dash-core", "Failed to write witness data."),
+QT_TRANSLATE_NOOP("dash-core", "Failure removing transaction: %s"),
 QT_TRANSLATE_NOOP("dash-core", "Fee rate (%s) is lower than the minimum fee rate setting (%s)"),
 QT_TRANSLATE_NOOP("dash-core", "Found enough users, signing ( waiting %s )"),
 QT_TRANSLATE_NOOP("dash-core", "Found enough users, signing…"),
@@ -376,8 +461,6 @@ QT_TRANSLATE_NOOP("dash-core", "Input not found or already spent"),
 QT_TRANSLATE_NOOP("dash-core", "Inputs vs outputs size mismatch."),
 QT_TRANSLATE_NOOP("dash-core", "Insufficient dbcache for block verification"),
 QT_TRANSLATE_NOOP("dash-core", "Insufficient funds."),
-QT_TRANSLATE_NOOP("dash-core", "Interrupted snapshot cleanup has inconsistent coins and EvoDB tips."),
-QT_TRANSLATE_NOOP("dash-core", "Interrupted snapshot cleanup is missing its snapshot EvoDB marker."),
 QT_TRANSLATE_NOOP("dash-core", "Invalid '%s'. Allowed values: 128, 160, 192, 224, 256."),
 QT_TRANSLATE_NOOP("dash-core", "Invalid -i2psam address or hostname: '%s'"),
 QT_TRANSLATE_NOOP("dash-core", "Invalid -onion address or hostname: '%s'"),
@@ -386,6 +469,7 @@ QT_TRANSLATE_NOOP("dash-core", "Invalid P2P permission: '%s'"),
 QT_TRANSLATE_NOOP("dash-core", "Invalid amount for %s=<amount>: '%s' (must be at least %s)"),
 QT_TRANSLATE_NOOP("dash-core", "Invalid amount for %s=<amount>: '%s'"),
 QT_TRANSLATE_NOOP("dash-core", "Invalid amount for -%s=<amount>: '%s'"),
+QT_TRANSLATE_NOOP("dash-core", "Invalid amount"),
 QT_TRANSLATE_NOOP("dash-core", "Invalid masternodeblsprivkey. Please see documentation."),
 QT_TRANSLATE_NOOP("dash-core", "Invalid netmask specified in -whitelist: '%s'"),
 QT_TRANSLATE_NOOP("dash-core", "Invalid port specified in %s: '%s'"),
@@ -417,17 +501,18 @@ QT_TRANSLATE_NOOP("dash-core", "No host specified, malformed URL"),
 QT_TRANSLATE_NOOP("dash-core", "No matching denominations found for mixing."),
 QT_TRANSLATE_NOOP("dash-core", "No text before the scheme delimiter, malformed URL"),
 QT_TRANSLATE_NOOP("dash-core", "Not compatible with existing transactions."),
-QT_TRANSLATE_NOOP("dash-core", "Not enough file descriptors available."),
+QT_TRANSLATE_NOOP("dash-core", "Not enough file descriptors available. %d available, %d required."),
 QT_TRANSLATE_NOOP("dash-core", "Not enough funds to mix."),
 QT_TRANSLATE_NOOP("dash-core", "Not found pre-selected input %s"),
 QT_TRANSLATE_NOOP("dash-core", "Not in the Masternode list."),
 QT_TRANSLATE_NOOP("dash-core", "Not solvable pre-selected input %s"),
+QT_TRANSLATE_NOOP("dash-core", "Only direction was set, no permissions: '%s'"),
 QT_TRANSLATE_NOOP("dash-core", "Platform recipients cannot be combined with an explicit change position"),
 QT_TRANSLATE_NOOP("dash-core", "Please enter the wallet passphrase with walletpassphrase first."),
 QT_TRANSLATE_NOOP("dash-core", "Port must be between %d and %d, supplied %d"),
+QT_TRANSLATE_NOOP("dash-core", "Post-quantum outputs are not active on this chain"),
 QT_TRANSLATE_NOOP("dash-core", "Prune cannot be configured with a negative value."),
 QT_TRANSLATE_NOOP("dash-core", "Prune mode is incompatible with -addressindex."),
-QT_TRANSLATE_NOOP("dash-core", "Prune mode is incompatible with -disablegovernance=false."),
 QT_TRANSLATE_NOOP("dash-core", "Prune mode is incompatible with -spentindex."),
 QT_TRANSLATE_NOOP("dash-core", "Prune mode is incompatible with -txindex."),
 QT_TRANSLATE_NOOP("dash-core", "Pruning blockstore…"),
@@ -447,7 +532,7 @@ QT_TRANSLATE_NOOP("dash-core", "Signer did not echo address"),
 QT_TRANSLATE_NOOP("dash-core", "Signer echoed unexpected address %s"),
 QT_TRANSLATE_NOOP("dash-core", "Signer returned error: %s"),
 QT_TRANSLATE_NOOP("dash-core", "Signing transaction failed"),
-QT_TRANSLATE_NOOP("dash-core", "Snapshot chainstate EvoDB marker is missing. Reindex is required."),
+QT_TRANSLATE_NOOP("dash-core", "Snapshot chainstate Evo state is missing. Reindex is required."),
 QT_TRANSLATE_NOOP("dash-core", "Socket not initialized, cannot send message"),
 QT_TRANSLATE_NOOP("dash-core", "Specified -walletdir \"%s\" does not exist"),
 QT_TRANSLATE_NOOP("dash-core", "Specified -walletdir \"%s\" is a relative path"),
@@ -459,21 +544,27 @@ QT_TRANSLATE_NOOP("dash-core", "Submitted to masternode, waiting in queue %s"),
 QT_TRANSLATE_NOOP("dash-core", "Synchronization finished"),
 QT_TRANSLATE_NOOP("dash-core", "Synchronizing blockchain…"),
 QT_TRANSLATE_NOOP("dash-core", "Synchronizing governance objects…"),
+QT_TRANSLATE_NOOP("dash-core", "System error while flushing: %s"),
+QT_TRANSLATE_NOOP("dash-core", "System error while loading external block file: %s"),
+QT_TRANSLATE_NOOP("dash-core", "System error while saving block to disk: %s"),
 QT_TRANSLATE_NOOP("dash-core", "The source code is available from %s."),
 QT_TRANSLATE_NOOP("dash-core", "The specified config file %s does not exist"),
 QT_TRANSLATE_NOOP("dash-core", "The transaction amount is too small to pay the fee"),
+QT_TRANSLATE_NOOP("dash-core", "The transactions removal process can only be executed within a db txn"),
 QT_TRANSLATE_NOOP("dash-core", "The wallet will avoid paying less than the minimum relay fee."),
 QT_TRANSLATE_NOOP("dash-core", "There is no ScriptPubKeyManager for this address"),
-QT_TRANSLATE_NOOP("dash-core", "This is expected because you are running a pruned node."),
 QT_TRANSLATE_NOOP("dash-core", "This is experimental software."),
 QT_TRANSLATE_NOOP("dash-core", "This is the minimum transaction fee you pay on every transaction."),
 QT_TRANSLATE_NOOP("dash-core", "This is the transaction fee you will pay if you send a transaction."),
 QT_TRANSLATE_NOOP("dash-core", "Topping up keypool…"),
+QT_TRANSLATE_NOOP("dash-core", "Transaction %s does not belong to this wallet"),
 QT_TRANSLATE_NOOP("dash-core", "Transaction amount too small"),
 QT_TRANSLATE_NOOP("dash-core", "Transaction amounts must not be negative"),
 QT_TRANSLATE_NOOP("dash-core", "Transaction change output index out of range"),
+QT_TRANSLATE_NOOP("dash-core", "Transaction could not be broadcast"),
 QT_TRANSLATE_NOOP("dash-core", "Transaction created successfully."),
 QT_TRANSLATE_NOOP("dash-core", "Transaction fees are too high."),
+QT_TRANSLATE_NOOP("dash-core", "Transaction is non-standard (%s) and would not relay"),
 QT_TRANSLATE_NOOP("dash-core", "Transaction must have at least one recipient"),
 QT_TRANSLATE_NOOP("dash-core", "Transaction needs a change address, but we can't generate it."),
 QT_TRANSLATE_NOOP("dash-core", "Transaction not valid."),
@@ -493,6 +584,7 @@ QT_TRANSLATE_NOOP("dash-core", "Unable to parse -maxuploadtarget: '%s'"),
 QT_TRANSLATE_NOOP("dash-core", "Unable to send message to %s (::sendto() returned error %s)"),
 QT_TRANSLATE_NOOP("dash-core", "Unable to sign spork message, wrong key?"),
 QT_TRANSLATE_NOOP("dash-core", "Unable to start HTTP server. See debug log for details."),
+QT_TRANSLATE_NOOP("dash-core", "Unable to store the operator public keys"),
 QT_TRANSLATE_NOOP("dash-core", "Unable to unload the wallet before migrating"),
 QT_TRANSLATE_NOOP("dash-core", "Unknown -blockfilterindex value %s."),
 QT_TRANSLATE_NOOP("dash-core", "Unknown network specified in -onlynet: '%s'"),
@@ -505,6 +597,7 @@ QT_TRANSLATE_NOOP("dash-core", "Unsupported logging category %s=%s."),
 QT_TRANSLATE_NOOP("dash-core", "User Agent comment (%s) contains unsafe characters."),
 QT_TRANSLATE_NOOP("dash-core", "Verifying blocks…"),
 QT_TRANSLATE_NOOP("dash-core", "Verifying wallet(s)…"),
+QT_TRANSLATE_NOOP("dash-core", "Wallet file creation failed: %s"),
 QT_TRANSLATE_NOOP("dash-core", "Wallet is locked."),
 QT_TRANSLATE_NOOP("dash-core", "Wallet needed to be rewritten: restart %s to complete"),
 QT_TRANSLATE_NOOP("dash-core", "Warning: can't use %s and %s together, will prefer %s"),
