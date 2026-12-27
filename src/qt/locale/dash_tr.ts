@@ -9922,6 +9922,10 @@ Yalnızca bu adres size aitse, örneğin bir donanım cüzdanındaysa onaylayın
         <translation>Gönderildiği adres</translation>
     </message>
     <message>
+        <source>Payment to yourself</source>
+        <translation>Kendinize ödeme</translation>
+    </message>
+    <message>
         <source>Mined</source>
         <translation>Madenden çıkarılan</translation>
     </message>
@@ -10079,6 +10083,10 @@ Yalnızca bu adres size aitse, örneğin bir donanım cüzdanındaysa onaylayın
     <message>
         <source>%1 Collateral Payment</source>
         <translation>%1 Teminat Ödemesi</translation>
+    </message>
+    <message>
+        <source>To yourself</source>
+        <translation>Kendinize</translation>
     </message>
     <message>
         <source>Mined</source>
@@ -10903,6 +10911,10 @@ Cüzdan yedeği geri yüklenemiyor.</translation>
         <translation>-maxmempool en az %d MB olmalıdır</translation>
     </message>
     <message>
+        <source>A fatal internal error occurred, see debug.log for details</source>
+        <translation>Önemli bir dahili hata oluştu, ayrıntılar için debug.log'a bakın</translation>
+    </message>
+    <message>
         <source>Cannot set -forcednsseed to true when setting -dnsseed to false.</source>
         <translation>-dnsseed false olarak ayarlandığında -forcednsseed true olarak ayarlanamaz.</translation>
     </message>
@@ -11089,6 +11101,10 @@ Cüzdan yedeği geri yüklenemiyor.</translation>
     <message>
         <source>Not compatible with existing transactions.</source>
         <translation>Var olan işlemlerle uyumlu değil.</translation>
+    </message>
+    <message>
+        <source>Not enough file descriptors available.</source>
+        <translation>Kafi derecede dosya tanımlayıcıları mevcut değil.</translation>
     </message>
     <message>
         <source>Not found pre-selected input %s</source>
@@ -11721,34 +11737,12 @@ Lütfen yazılımın en son sürümünü çalıştırmayı deneyin.
         <translation>Cüzdan işlemlerini kaldırma süreci için veritabanı işlemi başlatılırken/işlenirken hata oluştu</translation>
     </message>
     <message>
-        <source>Failed to calculate bump fees, because unconfirmed UTXOs depend on enormous cluster of unconfirmed transactions.</source>
-        <translation>Onaylanmamış UTXO'lar çok büyük bir onaylanmamış işlem kümesine bağlı olduğundan hızlandırma ücretleri hesaplanamadı.</translation>
-    </message>
-    <message>
-        <source>Failed to remove snapshot chainstate dir (%s). Manually remove it before restarting.
-</source>
-        <translation>Anlık görüntü zincir durumu klasörü (%s) kaldırılamadı. Yeniden başlatmadan önce elle kaldırın.
-</translation>
-    </message>
-    <message>
         <source>Failed to remove the snapshot Evo state directory. Remove it manually before restarting.</source>
         <translation>Anlık görüntü Evo durumu klasörü kaldırılamadı. Yeniden başlatmadan önce elle kaldırın.</translation>
     </message>
     <message>
-        <source>Flushing block file to disk failed. This is likely the result of an I/O error.</source>
-        <translation>Blok dosyası diske yazılamadı. Bunun nedeni büyük olasılıkla bir G/Ç hatasıdır.</translation>
-    </message>
-    <message>
-        <source>Flushing undo file to disk failed. This is likely the result of an I/O error.</source>
-        <translation>Geri alma dosyası diske yazılamadı. Bunun nedeni büyük olasılıkla bir G/Ç hatasıdır.</translation>
-    </message>
-    <message>
         <source>Governance is disabled because this node has already pruned the old blocks it needs to build the governance collateral index. Restart once with -reindex to enable governance; the blockchain will be downloaded again but the node stays pruned.</source>
         <translation>Bu düğüm, yönetim teminat dizinini oluşturmak için gereken eski blokları zaten budadığından yönetim devre dışı. Yönetimi etkinleştirmek için bir kez -reindex ile yeniden başlatın; blok zinciri yeniden indirilir ancak düğüm budanmış kalır.</translation>
-    </message>
-    <message>
-        <source>Rename of '%s' -&gt; '%s' failed. Cannot clean up the background chainstate leveldb directory.</source>
-        <translation>'%s' -&gt; '%s' yeniden adlandırması başarısız oldu. Arka plan zincir durumunun leveldb klasörü temizlenemiyor.</translation>
     </message>
     <message>
         <source>Snapshot chainstate Evo state does not match its coins. Reindex is required.</source>
@@ -11799,28 +11793,12 @@ Lütfen yazılımın en son sürümünü çalıştırmayı deneyin.
         <translation>-blockcompression, zstd destekli bir derleme gerektirir.</translation>
     </message>
     <message>
-        <source>A fatal internal error occurred, see debug.log for details: </source>
-        <translation>Önemli bir dahili hata oluştu, ayrıntılar için debug.log'a bakın: </translation>
-    </message>
-    <message>
         <source>Amount for a Platform address must be at least %s</source>
         <translation>Bir Platform adresi için tutar en az %s olmalıdır</translation>
     </message>
     <message>
-        <source>Assumeutxo data not found for the given blockhash '%s'.</source>
-        <translation>Verilen blok karması '%s' için assumeutxo verisi bulunamadı.</translation>
-    </message>
-    <message>
-        <source>Corrupt block found indicating potential hardware failure.</source>
-        <translation>Olası bir donanım arızasına işaret eden bozuk bir blok bulundu.</translation>
-    </message>
-    <message>
         <source>Could not derive the asset lock funding key</source>
         <translation>Varlık kilidi fonlama anahtarı türetilemedi</translation>
-    </message>
-    <message>
-        <source>Elliptic curve cryptography sanity check failure. %s is shutting down.</source>
-        <translation>Eliptik eğri kriptografisi sınaması başarısız oldu. %s kapatılıyor.</translation>
     </message>
     <message>
         <source>Error: Could not add watchonly tx %s to watchonly wallet</source>
@@ -11859,20 +11837,8 @@ Lütfen yazılımın en son sürümünü çalıştırmayı deneyin.
         <translation>Cüzdan başlatılırken yeniden tarama rezervasyonu alınamadı</translation>
     </message>
     <message>
-        <source>Failed to connect best block (%s).</source>
-        <translation>En iyi blok bağlanamadı (%s).</translation>
-    </message>
-    <message>
-        <source>Failed to disconnect block.</source>
-        <translation>Blok bağlantısı kesilemedi.</translation>
-    </message>
-    <message>
         <source>Failed to finish the promotion of the snapshot Evo state.</source>
         <translation>Anlık görüntü Evo durumunun yükseltilmesi tamamlanamadı.</translation>
-    </message>
-    <message>
-        <source>Failed to read block.</source>
-        <translation>Blok okunamadı.</translation>
     </message>
     <message>
         <source>Failed to start indexes, shutting down..</source>
@@ -11881,26 +11847,6 @@ Lütfen yazılımın en son sürümünü çalıştırmayı deneyin.
     <message>
         <source>Failed to upgrade Evo database</source>
         <translation>Evo veritabanı yükseltilemedi</translation>
-    </message>
-    <message>
-        <source>Failed to write block.</source>
-        <translation>Blok yazılamadı.</translation>
-    </message>
-    <message>
-        <source>Failed to write to block index database.</source>
-        <translation>Blok indeksi veritabanına yazılamadı.</translation>
-    </message>
-    <message>
-        <source>Failed to write to coin database.</source>
-        <translation>Koin veritabanına yazılamadı.</translation>
-    </message>
-    <message>
-        <source>Failed to write undo data.</source>
-        <translation>Geri alma verileri yazılamadı.</translation>
-    </message>
-    <message>
-        <source>Failed to write witness data.</source>
-        <translation>Tanık verileri yazılamadı.</translation>
     </message>
     <message>
         <source>Failure removing transaction: %s</source>
@@ -11943,10 +11889,6 @@ Lütfen yazılımın en son sürümünü çalıştırmayı deneyin.
         <translation>Şema sınırlayıcısından önce metin yok, bozuk URL</translation>
     </message>
     <message>
-        <source>Not enough file descriptors available. %d available, %d required.</source>
-        <translation>Yeterli dosya tanımlayıcısı mevcut değil. Mevcut: %d, gerekli: %d.</translation>
-    </message>
-    <message>
         <source>Only direction was set, no permissions: '%s'</source>
         <translation>Yalnızca yön ayarlandı, izin belirtilmedi: '%s'</translation>
     </message>
@@ -11955,28 +11897,12 @@ Lütfen yazılımın en son sürümünü çalıştırmayı deneyin.
         <translation>Port %d ile %d arasında olmalıdır, sağlanan %d</translation>
     </message>
     <message>
-        <source>Post-quantum outputs are not active on this chain</source>
-        <translation>Kuantum sonrası çıktılar bu zincirde etkin değil</translation>
-    </message>
-    <message>
         <source>Snapshot chainstate Evo state is missing. Reindex is required.</source>
         <translation>Anlık görüntü zincir durumunun Evo durumu eksik. Yeniden dizinleme gerekli.</translation>
     </message>
     <message>
         <source>Socket not initialized, cannot send message</source>
         <translation>Soket başlatılmadı, mesaj gönderilemiyor</translation>
-    </message>
-    <message>
-        <source>System error while flushing: %s</source>
-        <translation>Diske yazılırken sistem hatası: %s</translation>
-    </message>
-    <message>
-        <source>System error while loading external block file: %s</source>
-        <translation>Harici blok dosyası yüklenirken sistem hatası: %s</translation>
-    </message>
-    <message>
-        <source>System error while saving block to disk: %s</source>
-        <translation>Blok diske kaydedilirken sistem hatası: %s</translation>
     </message>
     <message>
         <source>The source code is available from %s.</source>

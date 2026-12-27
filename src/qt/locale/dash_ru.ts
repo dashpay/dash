@@ -9922,6 +9922,10 @@ Approve only if that address is yours, for example on a hardware wallet. Approve
         <translation>Отправлено</translation>
     </message>
     <message>
+        <source>Payment to yourself</source>
+        <translation>Отправлено себе</translation>
+    </message>
+    <message>
         <source>Mined</source>
         <translation>Добыто</translation>
     </message>
@@ -10079,6 +10083,10 @@ Approve only if that address is yours, for example on a hardware wallet. Approve
     <message>
         <source>%1 Collateral Payment</source>
         <translation>%1 Обеспечительный платеж</translation>
+    </message>
+    <message>
+        <source>To yourself</source>
+        <translation>Отправленные себе</translation>
     </message>
     <message>
         <source>Mined</source>
@@ -10903,6 +10911,10 @@ Unable to restore backup of wallet.</source>
         <translation>-maxmempool должно быть минимум %d МБ</translation>
     </message>
     <message>
+        <source>A fatal internal error occurred, see debug.log for details</source>
+        <translation>Произошла критическая ошибка, подробности смотрите в файле debug.log</translation>
+    </message>
+    <message>
         <source>Cannot set -forcednsseed to true when setting -dnsseed to false.</source>
         <translation>Невозможно установить -forcednsseed в true, когда -dnsseed установлен в false.</translation>
     </message>
@@ -11089,6 +11101,10 @@ Unable to restore backup of wallet.</source>
     <message>
         <source>Not compatible with existing transactions.</source>
         <translation>Не совместимо с существующими транзакциями.</translation>
+    </message>
+    <message>
+        <source>Not enough file descriptors available.</source>
+        <translation>Недостаточно файловых дескрипторов.</translation>
     </message>
     <message>
         <source>Not found pre-selected input %s</source>
@@ -11721,34 +11737,12 @@ Please try running the latest software version.
         <translation>Ошибка при начале или фиксации транзакции БД для удаления транзакций кошелька</translation>
     </message>
     <message>
-        <source>Failed to calculate bump fees, because unconfirmed UTXOs depend on enormous cluster of unconfirmed transactions.</source>
-        <translation>Не удалось рассчитать комиссии за ускорение, так как неподтверждённые UTXO зависят от огромной группы неподтверждённых транзакций.</translation>
-    </message>
-    <message>
-        <source>Failed to remove snapshot chainstate dir (%s). Manually remove it before restarting.
-</source>
-        <translation>Не удалось удалить каталог состояния цепочки снимка (%s). Удалите его вручную перед перезапуском.
-</translation>
-    </message>
-    <message>
         <source>Failed to remove the snapshot Evo state directory. Remove it manually before restarting.</source>
         <translation>Не удалось удалить каталог состояния Evo снимка. Удалите его вручную перед перезапуском.</translation>
     </message>
     <message>
-        <source>Flushing block file to disk failed. This is likely the result of an I/O error.</source>
-        <translation>Не удалось записать файл блоков на диск. Вероятная причина — ошибка ввода-вывода.</translation>
-    </message>
-    <message>
-        <source>Flushing undo file to disk failed. This is likely the result of an I/O error.</source>
-        <translation>Не удалось записать файл данных отката на диск. Вероятная причина — ошибка ввода-вывода.</translation>
-    </message>
-    <message>
         <source>Governance is disabled because this node has already pruned the old blocks it needs to build the governance collateral index. Restart once with -reindex to enable governance; the blockchain will be downloaded again but the node stays pruned.</source>
         <translation>Управление отключено, потому что этот узел уже удалил старые блоки, необходимые для построения индекса залогов управления. Чтобы включить управление, один раз перезапустите с параметром -reindex; блокчейн будет скачан заново, но узел останется в режиме удаления блоков.</translation>
-    </message>
-    <message>
-        <source>Rename of '%s' -&gt; '%s' failed. Cannot clean up the background chainstate leveldb directory.</source>
-        <translation>Не удалось переименовать '%s' -&gt; '%s'. Невозможно очистить каталог leveldb фонового состояния цепочки.</translation>
     </message>
     <message>
         <source>Snapshot chainstate Evo state does not match its coins. Reindex is required.</source>
@@ -11799,28 +11793,12 @@ Please try running the latest software version.
         <translation>Для -blockcompression нужна сборка с поддержкой zstd.</translation>
     </message>
     <message>
-        <source>A fatal internal error occurred, see debug.log for details: </source>
-        <translation>Произошла критическая внутренняя ошибка, подробности смотрите в файле debug.log: </translation>
-    </message>
-    <message>
         <source>Amount for a Platform address must be at least %s</source>
         <translation>Сумма для адреса Platform должна быть минимум %s</translation>
     </message>
     <message>
-        <source>Assumeutxo data not found for the given blockhash '%s'.</source>
-        <translation>Не найдены данные assumeutxo для хеша блока '%s'.</translation>
-    </message>
-    <message>
-        <source>Corrupt block found indicating potential hardware failure.</source>
-        <translation>Обнаружен повреждённый блок, что указывает на возможную неисправность оборудования.</translation>
-    </message>
-    <message>
         <source>Could not derive the asset lock funding key</source>
         <translation>Не удалось вывести ключ финансирования блокировки активов</translation>
-    </message>
-    <message>
-        <source>Elliptic curve cryptography sanity check failure. %s is shutting down.</source>
-        <translation>Проверка криптографии на эллиптических кривых закончилась неудачно. %s выключается.</translation>
     </message>
     <message>
         <source>Error: Could not add watchonly tx %s to watchonly wallet</source>
@@ -11859,20 +11837,8 @@ Please try running the latest software version.
         <translation>Не удалось зарезервировать повторное сканирование при инициализации кошелька</translation>
     </message>
     <message>
-        <source>Failed to connect best block (%s).</source>
-        <translation>Не удалось подключить лучший блок (%s).</translation>
-    </message>
-    <message>
-        <source>Failed to disconnect block.</source>
-        <translation>Не удалось отключить блок.</translation>
-    </message>
-    <message>
         <source>Failed to finish the promotion of the snapshot Evo state.</source>
         <translation>Не удалось завершить повышение состояния Evo снимка.</translation>
-    </message>
-    <message>
-        <source>Failed to read block.</source>
-        <translation>Не удалось прочитать блок.</translation>
     </message>
     <message>
         <source>Failed to start indexes, shutting down..</source>
@@ -11881,26 +11847,6 @@ Please try running the latest software version.
     <message>
         <source>Failed to upgrade Evo database</source>
         <translation>Ошибка обновления базы данных Evo</translation>
-    </message>
-    <message>
-        <source>Failed to write block.</source>
-        <translation>Не удалось записать блок.</translation>
-    </message>
-    <message>
-        <source>Failed to write to block index database.</source>
-        <translation>Ошибка записи в базу данных индекса блоков.</translation>
-    </message>
-    <message>
-        <source>Failed to write to coin database.</source>
-        <translation>Ошибка записи в базу данных монет.</translation>
-    </message>
-    <message>
-        <source>Failed to write undo data.</source>
-        <translation>Не удалось записать данные отката.</translation>
-    </message>
-    <message>
-        <source>Failed to write witness data.</source>
-        <translation>Не удалось записать данные свидетеля.</translation>
     </message>
     <message>
         <source>Failure removing transaction: %s</source>
@@ -11943,10 +11889,6 @@ Please try running the latest software version.
         <translation>Нет текста перед разделителем схемы, неправильный формат URL</translation>
     </message>
     <message>
-        <source>Not enough file descriptors available. %d available, %d required.</source>
-        <translation>Недостаточно файловых дескрипторов. Доступно: %d, требуется: %d.</translation>
-    </message>
-    <message>
         <source>Only direction was set, no permissions: '%s'</source>
         <translation>Задано только направление, разрешения отсутствуют: '%s'</translation>
     </message>
@@ -11955,28 +11897,12 @@ Please try running the latest software version.
         <translation>Порт должен быть между %d и %d, указан %d</translation>
     </message>
     <message>
-        <source>Post-quantum outputs are not active on this chain</source>
-        <translation>Постквантовые выходы не активны в этой цепочке</translation>
-    </message>
-    <message>
         <source>Snapshot chainstate Evo state is missing. Reindex is required.</source>
         <translation>Отсутствует состояние Evo цепочки снимка. Требуется переиндексация.</translation>
     </message>
     <message>
         <source>Socket not initialized, cannot send message</source>
         <translation>Сокет не инициализирован, невозможно отправить сообщение</translation>
-    </message>
-    <message>
-        <source>System error while flushing: %s</source>
-        <translation>Системная ошибка при записи на диск: %s</translation>
-    </message>
-    <message>
-        <source>System error while loading external block file: %s</source>
-        <translation>Системная ошибка при загрузке внешнего файла блоков: %s</translation>
-    </message>
-    <message>
-        <source>System error while saving block to disk: %s</source>
-        <translation>Системная ошибка при сохранении блока на диск: %s</translation>
     </message>
     <message>
         <source>The source code is available from %s.</source>

@@ -9922,6 +9922,10 @@ Approve only if that address is yours, for example on a hardware wallet. Approve
         <translation>Изпратени на</translation>
     </message>
     <message>
+        <source>Payment to yourself</source>
+        <translation>Плащане към себе си</translation>
+    </message>
+    <message>
         <source>Mined</source>
         <translation>Емитирани</translation>
     </message>
@@ -10079,6 +10083,10 @@ Approve only if that address is yours, for example on a hardware wallet. Approve
     <message>
         <source>%1 Collateral Payment</source>
         <translation>%1 обезпечено плащането</translation>
+    </message>
+    <message>
+        <source>To yourself</source>
+        <translation>За себе си</translation>
     </message>
     <message>
         <source>Mined</source>
@@ -10903,6 +10911,10 @@ Unable to restore backup of wallet.</source>
         <translation>-maxmempoolтрябва да бъде поне %d MB</translation>
     </message>
     <message>
+        <source>A fatal internal error occurred, see debug.log for details</source>
+        <translation>Възникна фатална вътрешна грешка, вижте debug.log за детайли</translation>
+    </message>
+    <message>
         <source>Cannot set -forcednsseed to true when setting -dnsseed to false.</source>
         <translation>Не може да се зададе -forcednsseed на true, когато -dnsseed е зададено на false.</translation>
     </message>
@@ -11089,6 +11101,10 @@ Unable to restore backup of wallet.</source>
     <message>
         <source>Not compatible with existing transactions.</source>
         <translation>Несъвместим със съществуващите транзакции.</translation>
+    </message>
+    <message>
+        <source>Not enough file descriptors available.</source>
+        <translation>Няма достатъчно налични файлови описания.</translation>
     </message>
     <message>
         <source>Not found pre-selected input %s</source>
@@ -11721,34 +11737,12 @@ Please try running the latest software version.
         <translation>Грешка при започване/потвърждаване на транзакцията в базата данни за премахване на транзакции от портфейла</translation>
     </message>
     <message>
-        <source>Failed to calculate bump fees, because unconfirmed UTXOs depend on enormous cluster of unconfirmed transactions.</source>
-        <translation>Неуспешно изчисляване на таксите за ускоряване, защото непотвърдените UTXO зависят от огромна група непотвърдени транзакции.</translation>
-    </message>
-    <message>
-        <source>Failed to remove snapshot chainstate dir (%s). Manually remove it before restarting.
-</source>
-        <translation>Неуспешно премахване на директорията на chainstate от моментната снимка (%s). Премахнете я ръчно, преди да рестартирате.
-</translation>
-    </message>
-    <message>
         <source>Failed to remove the snapshot Evo state directory. Remove it manually before restarting.</source>
         <translation>Неуспешно премахване на директорията със състоянието на Evo от моментната снимка. Премахнете я ръчно, преди да рестартирате.</translation>
     </message>
     <message>
-        <source>Flushing block file to disk failed. This is likely the result of an I/O error.</source>
-        <translation>Записването на файла с блокове на диска е неуспешно. Вероятната причина е входно-изходна грешка.</translation>
-    </message>
-    <message>
-        <source>Flushing undo file to disk failed. This is likely the result of an I/O error.</source>
-        <translation>Записването на файла с данни за отмяна на диска е неуспешно. Вероятната причина е входно-изходна грешка.</translation>
-    </message>
-    <message>
         <source>Governance is disabled because this node has already pruned the old blocks it needs to build the governance collateral index. Restart once with -reindex to enable governance; the blockchain will be downloaded again but the node stays pruned.</source>
         <translation>Управлението е изключено, защото този възел вече е подрязал старите блокове, необходими за изграждане на индекса на обезпеченията за управлението. Рестартирайте веднъж с -reindex, за да включите управлението; блокчейнът ще бъде изтеглен отново, но възелът остава подрязан.</translation>
-    </message>
-    <message>
-        <source>Rename of '%s' -&gt; '%s' failed. Cannot clean up the background chainstate leveldb directory.</source>
-        <translation>Преименуването на '%s' -&gt; '%s' е неуспешно. Директорията leveldb на фоновия chainstate не може да бъде почистена.</translation>
     </message>
     <message>
         <source>Snapshot chainstate Evo state does not match its coins. Reindex is required.</source>
@@ -11799,28 +11793,12 @@ Please try running the latest software version.
         <translation>-blockcompression изисква компилация с поддръжка на zstd.</translation>
     </message>
     <message>
-        <source>A fatal internal error occurred, see debug.log for details: </source>
-        <translation>Възникна фатална вътрешна грешка, вижте debug.log за детайли: </translation>
-    </message>
-    <message>
         <source>Amount for a Platform address must be at least %s</source>
         <translation>Сумата за Platform адрес трябва да е поне %s</translation>
     </message>
     <message>
-        <source>Assumeutxo data not found for the given blockhash '%s'.</source>
-        <translation>Не са намерени данни за assumeutxo за хеша на блок '%s'.</translation>
-    </message>
-    <message>
-        <source>Corrupt block found indicating potential hardware failure.</source>
-        <translation>Открит е повреден блок, което показва възможна хардуерна повреда.</translation>
-    </message>
-    <message>
         <source>Could not derive the asset lock funding key</source>
         <translation>Ключът за финансиране на заключването на активи не можа да бъде изведен</translation>
-    </message>
-    <message>
-        <source>Elliptic curve cryptography sanity check failure. %s is shutting down.</source>
-        <translation>Проверката на криптографията с елиптични криви е неуспешна. %s се изключва.</translation>
     </message>
     <message>
         <source>Error: Could not add watchonly tx %s to watchonly wallet</source>
@@ -11859,20 +11837,8 @@ Please try running the latest software version.
         <translation>Неуспешно резервиране на повторното сканиране по време на инициализация на портфейла</translation>
     </message>
     <message>
-        <source>Failed to connect best block (%s).</source>
-        <translation>Неуспешно свързване на най-добрия блок (%s).</translation>
-    </message>
-    <message>
-        <source>Failed to disconnect block.</source>
-        <translation>Неуспешно откачане на блок.</translation>
-    </message>
-    <message>
         <source>Failed to finish the promotion of the snapshot Evo state.</source>
         <translation>Неуспешно завършване на повишаването на състоянието на Evo от моментната снимка.</translation>
-    </message>
-    <message>
-        <source>Failed to read block.</source>
-        <translation>Неуспешно четене на блок.</translation>
     </message>
     <message>
         <source>Failed to start indexes, shutting down..</source>
@@ -11881,26 +11847,6 @@ Please try running the latest software version.
     <message>
         <source>Failed to upgrade Evo database</source>
         <translation>Неуспешно надграждане на Evo базата данни</translation>
-    </message>
-    <message>
-        <source>Failed to write block.</source>
-        <translation>Неуспешно записване на блок.</translation>
-    </message>
-    <message>
-        <source>Failed to write to block index database.</source>
-        <translation>Неуспешно записване в базата данни с индекса на блоковете.</translation>
-    </message>
-    <message>
-        <source>Failed to write to coin database.</source>
-        <translation>Неуспешно записване в базата данни с монети.</translation>
-    </message>
-    <message>
-        <source>Failed to write undo data.</source>
-        <translation>Неуспешно записване на данните за отмяна.</translation>
-    </message>
-    <message>
-        <source>Failed to write witness data.</source>
-        <translation>Неуспешно записване на witness данните.</translation>
     </message>
     <message>
         <source>Failure removing transaction: %s</source>
@@ -11943,10 +11889,6 @@ Please try running the latest software version.
         <translation>Няма текст преди разделителя на схемата, невалиден URL</translation>
     </message>
     <message>
-        <source>Not enough file descriptors available. %d available, %d required.</source>
-        <translation>Няма достатъчно налични файлови дескриптори. Налични: %d, необходими: %d.</translation>
-    </message>
-    <message>
         <source>Only direction was set, no permissions: '%s'</source>
         <translation>Зададена е само посока, без разрешения: '%s'</translation>
     </message>
@@ -11955,28 +11897,12 @@ Please try running the latest software version.
         <translation>Портът трябва да бъде между %d и %d, предоставен е %d</translation>
     </message>
     <message>
-        <source>Post-quantum outputs are not active on this chain</source>
-        <translation>Постквантовите изходи не са активни в тази верига</translation>
-    </message>
-    <message>
         <source>Snapshot chainstate Evo state is missing. Reindex is required.</source>
         <translation>Липсва състоянието на Evo на chainstate от моментната снимка. Необходимо е повторно индексиране (reindex).</translation>
     </message>
     <message>
         <source>Socket not initialized, cannot send message</source>
         <translation>Сокетът не е инициализиран, не може да се изпрати съобщение</translation>
-    </message>
-    <message>
-        <source>System error while flushing: %s</source>
-        <translation>Системна грешка при записване на диска: %s</translation>
-    </message>
-    <message>
-        <source>System error while loading external block file: %s</source>
-        <translation>Системна грешка при зареждане на външен файл с блокове: %s</translation>
-    </message>
-    <message>
-        <source>System error while saving block to disk: %s</source>
-        <translation>Системна грешка при запазване на блок на диска: %s</translation>
     </message>
     <message>
         <source>The source code is available from %s.</source>

@@ -9922,6 +9922,10 @@ Aprobați numai dacă acea adresă este a dvs., de exemplu într-un portofel har
         <translation>Trimis către</translation>
     </message>
     <message>
+        <source>Payment to yourself</source>
+        <translation>Plată către dvs.</translation>
+    </message>
+    <message>
         <source>Mined</source>
         <translation>Minat</translation>
     </message>
@@ -10079,6 +10083,10 @@ Aprobați numai dacă acea adresă este a dvs., de exemplu într-un portofel har
     <message>
         <source>%1 Collateral Payment</source>
         <translation>Plată colateral %1</translation>
+    </message>
+    <message>
+        <source>To yourself</source>
+        <translation>Către dvs.</translation>
     </message>
     <message>
         <source>Mined</source>
@@ -10903,6 +10911,10 @@ Nu s-a putut restaura copia de rezervă a portofelului.</translation>
         <translation>-maxmempool trebuie sa fie macar %d MB</translation>
     </message>
     <message>
+        <source>A fatal internal error occurred, see debug.log for details</source>
+        <translation>A apărut o eroare internă fatală, vezi debug.log pentru detalii</translation>
+    </message>
+    <message>
         <source>Cannot set -forcednsseed to true when setting -dnsseed to false.</source>
         <translation>Nu se poate seta -forcednsseed la true când -dnsseed este setat la false.</translation>
     </message>
@@ -11089,6 +11101,10 @@ Nu s-a putut restaura copia de rezervă a portofelului.</translation>
     <message>
         <source>Not compatible with existing transactions.</source>
         <translation>Nu este compatibil cu tranzacțiile existente.</translation>
+    </message>
+    <message>
+        <source>Not enough file descriptors available.</source>
+        <translation>Nu sînt destule descriptoare disponibile.</translation>
     </message>
     <message>
         <source>Not found pre-selected input %s</source>
@@ -11721,34 +11737,12 @@ Portofelul ar fi putut fi creat cu o versiune mai nouă.
         <translation>Eroare la pornirea/confirmarea tranzacției de bază de date pentru procesul de eliminare a tranzacțiilor din portofel</translation>
     </message>
     <message>
-        <source>Failed to calculate bump fees, because unconfirmed UTXOs depend on enormous cluster of unconfirmed transactions.</source>
-        <translation>Nu s-au putut calcula taxele de accelerare, deoarece UTXO-urile neconfirmate depind de un grup enorm de tranzacții neconfirmate.</translation>
-    </message>
-    <message>
-        <source>Failed to remove snapshot chainstate dir (%s). Manually remove it before restarting.
-</source>
-        <translation>Nu s-a putut elimina directorul chainstate al snapshot-ului (%s). Eliminați-l manual înainte de repornire.
-</translation>
-    </message>
-    <message>
         <source>Failed to remove the snapshot Evo state directory. Remove it manually before restarting.</source>
         <translation>Nu s-a putut elimina directorul stării Evo a snapshot-ului. Eliminați-l manual înainte de repornire.</translation>
     </message>
     <message>
-        <source>Flushing block file to disk failed. This is likely the result of an I/O error.</source>
-        <translation>Scrierea fișierului de blocuri pe disc a eșuat. Cauza probabilă este o eroare de I/O.</translation>
-    </message>
-    <message>
-        <source>Flushing undo file to disk failed. This is likely the result of an I/O error.</source>
-        <translation>Scrierea fișierului de anulare pe disc a eșuat. Cauza probabilă este o eroare de I/O.</translation>
-    </message>
-    <message>
         <source>Governance is disabled because this node has already pruned the old blocks it needs to build the governance collateral index. Restart once with -reindex to enable governance; the blockchain will be downloaded again but the node stays pruned.</source>
         <translation>Guvernarea este dezactivată deoarece acest nod a eliminat deja prin reducere (pruning) blocurile vechi de care are nevoie pentru a construi indexul garanțiilor de guvernare. Reporniți o dată cu -reindex pentru a activa guvernarea; blockchain-ul va fi descărcat din nou, dar nodul rămâne redus.</translation>
-    </message>
-    <message>
-        <source>Rename of '%s' -&gt; '%s' failed. Cannot clean up the background chainstate leveldb directory.</source>
-        <translation>Redenumirea '%s' -&gt; '%s' a eșuat. Directorul leveldb al chainstate-ului din fundal nu poate fi curățat.</translation>
     </message>
     <message>
         <source>Snapshot chainstate Evo state does not match its coins. Reindex is required.</source>
@@ -11799,28 +11793,12 @@ Portofelul ar fi putut fi creat cu o versiune mai nouă.
         <translation>-blockcompression necesită o compilare cu suport zstd.</translation>
     </message>
     <message>
-        <source>A fatal internal error occurred, see debug.log for details: </source>
-        <translation>A apărut o eroare internă fatală, vezi debug.log pentru detalii: </translation>
-    </message>
-    <message>
         <source>Amount for a Platform address must be at least %s</source>
         <translation>Suma pentru o adresă Platform trebuie să fie de cel puțin %s</translation>
     </message>
     <message>
-        <source>Assumeutxo data not found for the given blockhash '%s'.</source>
-        <translation>Nu s-au găsit date assumeutxo pentru hash-ul de bloc '%s'.</translation>
-    </message>
-    <message>
-        <source>Corrupt block found indicating potential hardware failure.</source>
-        <translation>S-a găsit un bloc corupt, ceea ce indică o posibilă defecțiune hardware.</translation>
-    </message>
-    <message>
         <source>Could not derive the asset lock funding key</source>
         <translation>Nu s-a putut deriva cheia de finanțare a blocării de active</translation>
-    </message>
-    <message>
-        <source>Elliptic curve cryptography sanity check failure. %s is shutting down.</source>
-        <translation>Verificarea criptografiei cu curbe eliptice a eșuat. %s se închide.</translation>
     </message>
     <message>
         <source>Error: Could not add watchonly tx %s to watchonly wallet</source>
@@ -11859,20 +11837,8 @@ Portofelul ar fi putut fi creat cu o versiune mai nouă.
         <translation>Nu s-a putut obține rezervarea pentru rescanare în timpul inițializării portofelului</translation>
     </message>
     <message>
-        <source>Failed to connect best block (%s).</source>
-        <translation>Eșec la conectarea celui mai bun bloc (%s).</translation>
-    </message>
-    <message>
-        <source>Failed to disconnect block.</source>
-        <translation>Eșec la deconectarea blocului.</translation>
-    </message>
-    <message>
         <source>Failed to finish the promotion of the snapshot Evo state.</source>
         <translation>Nu s-a putut finaliza promovarea stării Evo a snapshot-ului.</translation>
-    </message>
-    <message>
-        <source>Failed to read block.</source>
-        <translation>Eșec la citirea blocului.</translation>
     </message>
     <message>
         <source>Failed to start indexes, shutting down..</source>
@@ -11881,26 +11847,6 @@ Portofelul ar fi putut fi creat cu o versiune mai nouă.
     <message>
         <source>Failed to upgrade Evo database</source>
         <translation>Eșec la actualizarea bazei de date Evo</translation>
-    </message>
-    <message>
-        <source>Failed to write block.</source>
-        <translation>Eșec la scrierea blocului.</translation>
-    </message>
-    <message>
-        <source>Failed to write to block index database.</source>
-        <translation>Eșec la scrierea în baza de date a indexului de blocuri.</translation>
-    </message>
-    <message>
-        <source>Failed to write to coin database.</source>
-        <translation>Eșec la scrierea în baza de date de monede.</translation>
-    </message>
-    <message>
-        <source>Failed to write undo data.</source>
-        <translation>Eșec la scrierea datelor de anulare.</translation>
-    </message>
-    <message>
-        <source>Failed to write witness data.</source>
-        <translation>Eșec la scrierea datelor witness.</translation>
     </message>
     <message>
         <source>Failure removing transaction: %s</source>
@@ -11943,10 +11889,6 @@ Portofelul ar fi putut fi creat cu o versiune mai nouă.
         <translation>Niciun text înainte de delimitatorul de schemă, URL malformat</translation>
     </message>
     <message>
-        <source>Not enough file descriptors available. %d available, %d required.</source>
-        <translation>Nu sunt destui descriptori de fișiere disponibili. Disponibili: %d, necesari: %d.</translation>
-    </message>
-    <message>
         <source>Only direction was set, no permissions: '%s'</source>
         <translation>S-a setat doar direcția, fără permisiuni: '%s'</translation>
     </message>
@@ -11955,28 +11897,12 @@ Portofelul ar fi putut fi creat cu o versiune mai nouă.
         <translation>Portul trebuie să fie între %d și %d, furnizat %d</translation>
     </message>
     <message>
-        <source>Post-quantum outputs are not active on this chain</source>
-        <translation>Ieșirile post-cuantice nu sunt active pe acest lanț</translation>
-    </message>
-    <message>
         <source>Snapshot chainstate Evo state is missing. Reindex is required.</source>
         <translation>Starea Evo a chainstate-ului snapshot lipsește. Este necesară reindexarea.</translation>
     </message>
     <message>
         <source>Socket not initialized, cannot send message</source>
         <translation>Socket-ul nu este inițializat, nu se poate trimite mesajul</translation>
-    </message>
-    <message>
-        <source>System error while flushing: %s</source>
-        <translation>Eroare de sistem la scrierea pe disc: %s</translation>
-    </message>
-    <message>
-        <source>System error while loading external block file: %s</source>
-        <translation>Eroare de sistem la încărcarea unui fișier de blocuri extern: %s</translation>
-    </message>
-    <message>
-        <source>System error while saving block to disk: %s</source>
-        <translation>Eroare de sistem la salvarea unui bloc pe disc: %s</translation>
     </message>
     <message>
         <source>The source code is available from %s.</source>

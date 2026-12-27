@@ -105,15 +105,9 @@ QT_TRANSLATE_NOOP("dash-core", ""
 "Error: Unable to produce descriptors for this legacy wallet. Make sure to "
 "provide the wallet's passphrase if it is encrypted."),
 QT_TRANSLATE_NOOP("dash-core", ""
-"Failed to calculate bump fees, because unconfirmed UTXOs depend on enormous "
-"cluster of unconfirmed transactions."),
-QT_TRANSLATE_NOOP("dash-core", ""
 "Failed to create backup, file already exists! This could happen if you "
 "restarted wallet in less than 60 seconds. You can continue if you are ok "
 "with this."),
-QT_TRANSLATE_NOOP("dash-core", ""
-"Failed to remove snapshot chainstate dir (%s). Manually remove it before "
-"restarting.\n"),
 QT_TRANSLATE_NOOP("dash-core", ""
 "Failed to remove the snapshot Evo state directory. Remove it manually before "
 "restarting."),
@@ -129,11 +123,6 @@ QT_TRANSLATE_NOOP("dash-core", ""
 QT_TRANSLATE_NOOP("dash-core", ""
 "File %s already exists. If you are sure this is what you want, move it out "
 "of the way first."),
-QT_TRANSLATE_NOOP("dash-core", ""
-"Flushing block file to disk failed. This is likely the result of an I/O "
-"error."),
-QT_TRANSLATE_NOOP("dash-core", ""
-"Flushing undo file to disk failed. This is likely the result of an I/O error."),
 QT_TRANSLATE_NOOP("dash-core", ""
 "Found unconfirmed denominated outputs, will wait till they confirm to "
 "continue."),
@@ -198,9 +187,6 @@ QT_TRANSLATE_NOOP("dash-core", ""
 QT_TRANSLATE_NOOP("dash-core", ""
 "Prune: last wallet synchronisation goes beyond pruned data. You need to "
 "-reindex (download the whole blockchain again in case of pruned node)"),
-QT_TRANSLATE_NOOP("dash-core", ""
-"Rename of '%s' -> '%s' failed. Cannot clean up the background chainstate "
-"leveldb directory."),
 QT_TRANSLATE_NOOP("dash-core", ""
 "Rename of '%s' -> '%s' failed. You should resolve this by manually moving or "
 "deleting the invalid snapshot directory %s, otherwise you will encounter the "
@@ -346,10 +332,9 @@ QT_TRANSLATE_NOOP("dash-core", "-port must be specified when -devnet and -listen
 QT_TRANSLATE_NOOP("dash-core", "-rpcport must be specified when -devnet and -server are specified"),
 QT_TRANSLATE_NOOP("dash-core", "-statsbatchsize cannot be configured with a negative value."),
 QT_TRANSLATE_NOOP("dash-core", "-statsduration cannot be configured with a negative value."),
-QT_TRANSLATE_NOOP("dash-core", "A fatal internal error occurred, see debug.log for details: "),
+QT_TRANSLATE_NOOP("dash-core", "A fatal internal error occurred, see debug.log for details"),
 QT_TRANSLATE_NOOP("dash-core", "Already have that input."),
 QT_TRANSLATE_NOOP("dash-core", "Amount for a Platform address must be at least %s"),
-QT_TRANSLATE_NOOP("dash-core", "Assumeutxo data not found for the given blockhash '%s'."),
 QT_TRANSLATE_NOOP("dash-core", "Block verification was interrupted"),
 QT_TRANSLATE_NOOP("dash-core", "Can't find random Masternode."),
 QT_TRANSLATE_NOOP("dash-core", "Can't mix while sync in progress."),
@@ -364,7 +349,6 @@ QT_TRANSLATE_NOOP("dash-core", "Cannot write to data directory '%s'; check permi
 QT_TRANSLATE_NOOP("dash-core", "Collateral not valid."),
 QT_TRANSLATE_NOOP("dash-core", "Config setting for %s only applied on %s network when in [%s] section."),
 QT_TRANSLATE_NOOP("dash-core", "Copyright (C)"),
-QT_TRANSLATE_NOOP("dash-core", "Corrupt block found indicating potential hardware failure."),
 QT_TRANSLATE_NOOP("dash-core", "Corrupted block database detected"),
 QT_TRANSLATE_NOOP("dash-core", "Could not derive the asset lock funding key"),
 QT_TRANSLATE_NOOP("dash-core", "Could not find asmap file %s"),
@@ -373,7 +357,6 @@ QT_TRANSLATE_NOOP("dash-core", "Disk space is too low!"),
 QT_TRANSLATE_NOOP("dash-core", "Do you want to rebuild the block database now?"),
 QT_TRANSLATE_NOOP("dash-core", "Done loading"),
 QT_TRANSLATE_NOOP("dash-core", "Dump file %s does not exist."),
-QT_TRANSLATE_NOOP("dash-core", "Elliptic curve cryptography sanity check failure. %s is shutting down."),
 QT_TRANSLATE_NOOP("dash-core", "Entries are full."),
 QT_TRANSLATE_NOOP("dash-core", "Entry exceeds maximum size."),
 QT_TRANSLATE_NOOP("dash-core", "Error creating %s"),
@@ -421,11 +404,9 @@ QT_TRANSLATE_NOOP("dash-core", "Failed to clear fulfilled requests cache at %s")
 QT_TRANSLATE_NOOP("dash-core", "Failed to clear governance cache at %s"),
 QT_TRANSLATE_NOOP("dash-core", "Failed to clear masternode cache at %s"),
 QT_TRANSLATE_NOOP("dash-core", "Failed to commit Evo database"),
-QT_TRANSLATE_NOOP("dash-core", "Failed to connect best block (%s)."),
 QT_TRANSLATE_NOOP("dash-core", "Failed to create backup %s!"),
 QT_TRANSLATE_NOOP("dash-core", "Failed to create backup, error: %s"),
 QT_TRANSLATE_NOOP("dash-core", "Failed to delete backup, error: %s"),
-QT_TRANSLATE_NOOP("dash-core", "Failed to disconnect block."),
 QT_TRANSLATE_NOOP("dash-core", "Failed to find mixing queue to join"),
 QT_TRANSLATE_NOOP("dash-core", "Failed to finish the promotion of the snapshot Evo state."),
 QT_TRANSLATE_NOOP("dash-core", "Failed to listen on any port. Use -listen=0 if you want this."),
@@ -433,18 +414,12 @@ QT_TRANSLATE_NOOP("dash-core", "Failed to load fulfilled requests cache from %s"
 QT_TRANSLATE_NOOP("dash-core", "Failed to load governance cache from %s"),
 QT_TRANSLATE_NOOP("dash-core", "Failed to load masternode cache from %s"),
 QT_TRANSLATE_NOOP("dash-core", "Failed to load sporks cache from %s"),
-QT_TRANSLATE_NOOP("dash-core", "Failed to read block."),
 QT_TRANSLATE_NOOP("dash-core", "Failed to recover interrupted snapshot cleanup: %s"),
 QT_TRANSLATE_NOOP("dash-core", "Failed to rescan the wallet during initialization"),
 QT_TRANSLATE_NOOP("dash-core", "Failed to start a new mixing queue"),
 QT_TRANSLATE_NOOP("dash-core", "Failed to start indexes, shutting down.."),
 QT_TRANSLATE_NOOP("dash-core", "Failed to upgrade Evo database"),
 QT_TRANSLATE_NOOP("dash-core", "Failed to verify database"),
-QT_TRANSLATE_NOOP("dash-core", "Failed to write block."),
-QT_TRANSLATE_NOOP("dash-core", "Failed to write to block index database."),
-QT_TRANSLATE_NOOP("dash-core", "Failed to write to coin database."),
-QT_TRANSLATE_NOOP("dash-core", "Failed to write undo data."),
-QT_TRANSLATE_NOOP("dash-core", "Failed to write witness data."),
 QT_TRANSLATE_NOOP("dash-core", "Failure removing transaction: %s"),
 QT_TRANSLATE_NOOP("dash-core", "Fee rate (%s) is lower than the minimum fee rate setting (%s)"),
 QT_TRANSLATE_NOOP("dash-core", "Found enough users, signing ( waiting %s )"),
@@ -501,7 +476,7 @@ QT_TRANSLATE_NOOP("dash-core", "No host specified, malformed URL"),
 QT_TRANSLATE_NOOP("dash-core", "No matching denominations found for mixing."),
 QT_TRANSLATE_NOOP("dash-core", "No text before the scheme delimiter, malformed URL"),
 QT_TRANSLATE_NOOP("dash-core", "Not compatible with existing transactions."),
-QT_TRANSLATE_NOOP("dash-core", "Not enough file descriptors available. %d available, %d required."),
+QT_TRANSLATE_NOOP("dash-core", "Not enough file descriptors available."),
 QT_TRANSLATE_NOOP("dash-core", "Not enough funds to mix."),
 QT_TRANSLATE_NOOP("dash-core", "Not found pre-selected input %s"),
 QT_TRANSLATE_NOOP("dash-core", "Not in the Masternode list."),
@@ -510,7 +485,6 @@ QT_TRANSLATE_NOOP("dash-core", "Only direction was set, no permissions: '%s'"),
 QT_TRANSLATE_NOOP("dash-core", "Platform recipients cannot be combined with an explicit change position"),
 QT_TRANSLATE_NOOP("dash-core", "Please enter the wallet passphrase with walletpassphrase first."),
 QT_TRANSLATE_NOOP("dash-core", "Port must be between %d and %d, supplied %d"),
-QT_TRANSLATE_NOOP("dash-core", "Post-quantum outputs are not active on this chain"),
 QT_TRANSLATE_NOOP("dash-core", "Prune cannot be configured with a negative value."),
 QT_TRANSLATE_NOOP("dash-core", "Prune mode is incompatible with -addressindex."),
 QT_TRANSLATE_NOOP("dash-core", "Prune mode is incompatible with -spentindex."),
@@ -544,9 +518,6 @@ QT_TRANSLATE_NOOP("dash-core", "Submitted to masternode, waiting in queue %s"),
 QT_TRANSLATE_NOOP("dash-core", "Synchronization finished"),
 QT_TRANSLATE_NOOP("dash-core", "Synchronizing blockchain…"),
 QT_TRANSLATE_NOOP("dash-core", "Synchronizing governance objects…"),
-QT_TRANSLATE_NOOP("dash-core", "System error while flushing: %s"),
-QT_TRANSLATE_NOOP("dash-core", "System error while loading external block file: %s"),
-QT_TRANSLATE_NOOP("dash-core", "System error while saving block to disk: %s"),
 QT_TRANSLATE_NOOP("dash-core", "The source code is available from %s."),
 QT_TRANSLATE_NOOP("dash-core", "The specified config file %s does not exist"),
 QT_TRANSLATE_NOOP("dash-core", "The transaction amount is too small to pay the fee"),

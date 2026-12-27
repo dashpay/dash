@@ -9922,6 +9922,10 @@ Approve only if that address is yours, for example on a hardware wallet. Approve
         <translation>付款給</translation>
     </message>
     <message>
+        <source>Payment to yourself</source>
+        <translation>付給自己</translation>
+    </message>
+    <message>
         <source>Mined</source>
         <translation>開採所得</translation>
     </message>
@@ -10079,6 +10083,10 @@ Approve only if that address is yours, for example on a hardware wallet. Approve
     <message>
         <source>%1 Collateral Payment</source>
         <translation>%1 抵押品付款</translation>
+    </message>
+    <message>
+        <source>To yourself</source>
+        <translation>給自己</translation>
     </message>
     <message>
         <source>Mined</source>
@@ -10903,6 +10911,10 @@ Unable to restore backup of wallet.</source>
         <translation>-maxmempool 必須至少為 %d MB</translation>
     </message>
     <message>
+        <source>A fatal internal error occurred, see debug.log for details</source>
+        <translation>發生致命的內部錯誤，請參閱 debug.log 了解詳細信息</translation>
+    </message>
+    <message>
         <source>Cannot set -forcednsseed to true when setting -dnsseed to false.</source>
         <translation>當 -dnsseed 設為 false 時，無法將 -forcednsseed 設為 true。</translation>
     </message>
@@ -11089,6 +11101,10 @@ Unable to restore backup of wallet.</source>
     <message>
         <source>Not compatible with existing transactions.</source>
         <translation>與現有的交易不兼容。</translation>
+    </message>
+    <message>
+        <source>Not enough file descriptors available.</source>
+        <translation>檔案描述元不足。</translation>
     </message>
     <message>
         <source>Not found pre-selected input %s</source>
@@ -11721,34 +11737,12 @@ Please try running the latest software version.
         <translation>為錢包交易移除程序開始/提交資料庫交易時發生錯誤</translation>
     </message>
     <message>
-        <source>Failed to calculate bump fees, because unconfirmed UTXOs depend on enormous cluster of unconfirmed transactions.</source>
-        <translation>無法計算加速手續費，因為未確認的 UTXO 依賴於一個龐大的未確認交易叢集。</translation>
-    </message>
-    <message>
-        <source>Failed to remove snapshot chainstate dir (%s). Manually remove it before restarting.
-</source>
-        <translation>無法移除快照鏈狀態目錄 (%s)。請在重新啟動前手動移除。
-</translation>
-    </message>
-    <message>
         <source>Failed to remove the snapshot Evo state directory. Remove it manually before restarting.</source>
         <translation>無法移除快照 Evo 狀態目錄。請在重新啟動前手動移除。</translation>
     </message>
     <message>
-        <source>Flushing block file to disk failed. This is likely the result of an I/O error.</source>
-        <translation>將區塊檔案寫入磁碟失敗。這很可能是 I/O 錯誤造成的。</translation>
-    </message>
-    <message>
-        <source>Flushing undo file to disk failed. This is likely the result of an I/O error.</source>
-        <translation>將復原檔案寫入磁碟失敗。這很可能是 I/O 錯誤造成的。</translation>
-    </message>
-    <message>
         <source>Governance is disabled because this node has already pruned the old blocks it needs to build the governance collateral index. Restart once with -reindex to enable governance; the blockchain will be downloaded again but the node stays pruned.</source>
         <translation>治理已停用，因為此節點已修剪建立治理抵押品索引所需的舊區塊。請使用 -reindex 重新啟動一次以啟用治理；區塊鏈將重新下載，但節點仍保持修剪狀態。</translation>
-    </message>
-    <message>
-        <source>Rename of '%s' -&gt; '%s' failed. Cannot clean up the background chainstate leveldb directory.</source>
-        <translation>重新命名 '%s' -&gt; '%s' 失敗。無法清理背景鏈狀態的 leveldb 目錄。</translation>
     </message>
     <message>
         <source>Snapshot chainstate Evo state does not match its coins. Reindex is required.</source>
@@ -11799,28 +11793,12 @@ Please try running the latest software version.
         <translation>-blockcompression 需要支援 zstd 的組建版本。</translation>
     </message>
     <message>
-        <source>A fatal internal error occurred, see debug.log for details: </source>
-        <translation>發生致命的內部錯誤，請參閱 debug.log 了解詳細資訊: </translation>
-    </message>
-    <message>
         <source>Amount for a Platform address must be at least %s</source>
         <translation>發送到平台位址的金額必須至少為 %s</translation>
     </message>
     <message>
-        <source>Assumeutxo data not found for the given blockhash '%s'.</source>
-        <translation>找不到指定區塊雜湊 '%s' 的 assumeutxo 資料。</translation>
-    </message>
-    <message>
-        <source>Corrupt block found indicating potential hardware failure.</source>
-        <translation>發現損毀的區塊，可能有硬體故障。</translation>
-    </message>
-    <message>
         <source>Could not derive the asset lock funding key</source>
         <translation>無法衍生資產鎖定的出資金鑰</translation>
-    </message>
-    <message>
-        <source>Elliptic curve cryptography sanity check failure. %s is shutting down.</source>
-        <translation>橢圓曲線密碼學的基本檢查失敗了。%s 就要關閉了。</translation>
     </message>
     <message>
         <source>Error: Could not add watchonly tx %s to watchonly wallet</source>
@@ -11859,20 +11837,8 @@ Please try running the latest software version.
         <translation>錢包初始化期間無法取得重新掃描的保留</translation>
     </message>
     <message>
-        <source>Failed to connect best block (%s).</source>
-        <translation>連接最佳區塊失敗 (%s)。</translation>
-    </message>
-    <message>
-        <source>Failed to disconnect block.</source>
-        <translation>中斷區塊連接失敗。</translation>
-    </message>
-    <message>
         <source>Failed to finish the promotion of the snapshot Evo state.</source>
         <translation>無法完成快照 Evo 狀態的升級。</translation>
-    </message>
-    <message>
-        <source>Failed to read block.</source>
-        <translation>讀取區塊失敗。</translation>
     </message>
     <message>
         <source>Failed to start indexes, shutting down..</source>
@@ -11881,26 +11847,6 @@ Please try running the latest software version.
     <message>
         <source>Failed to upgrade Evo database</source>
         <translation>升級 Evo 資料庫失敗</translation>
-    </message>
-    <message>
-        <source>Failed to write block.</source>
-        <translation>寫入區塊失敗。</translation>
-    </message>
-    <message>
-        <source>Failed to write to block index database.</source>
-        <translation>寫入區塊索引資料庫失敗。</translation>
-    </message>
-    <message>
-        <source>Failed to write to coin database.</source>
-        <translation>寫入幣資料庫失敗。</translation>
-    </message>
-    <message>
-        <source>Failed to write undo data.</source>
-        <translation>寫入復原資料失敗。</translation>
-    </message>
-    <message>
-        <source>Failed to write witness data.</source>
-        <translation>寫入見證資料失敗。</translation>
     </message>
     <message>
         <source>Failure removing transaction: %s</source>
@@ -11943,10 +11889,6 @@ Please try running the latest software version.
         <translation>協定分隔符號前無文字，URL 格式錯誤</translation>
     </message>
     <message>
-        <source>Not enough file descriptors available. %d available, %d required.</source>
-        <translation>可用的檔案描述元不足。可用 %d 個，需要 %d 個。</translation>
-    </message>
-    <message>
         <source>Only direction was set, no permissions: '%s'</source>
         <translation>僅設定了方向，未設定權限：'%s'</translation>
     </message>
@@ -11955,28 +11897,12 @@ Please try running the latest software version.
         <translation>連接埠必須介於 %d 和 %d 之間，提供的是 %d</translation>
     </message>
     <message>
-        <source>Post-quantum outputs are not active on this chain</source>
-        <translation>抗量子輸出在此鏈上尚未啟用</translation>
-    </message>
-    <message>
         <source>Snapshot chainstate Evo state is missing. Reindex is required.</source>
         <translation>缺少快照鏈狀態的 Evo 狀態。需要重建索引。</translation>
     </message>
     <message>
         <source>Socket not initialized, cannot send message</source>
         <translation>Socket 未初始化，無法發送訊息</translation>
-    </message>
-    <message>
-        <source>System error while flushing: %s</source>
-        <translation>寫入磁碟時發生系統錯誤: %s</translation>
-    </message>
-    <message>
-        <source>System error while loading external block file: %s</source>
-        <translation>載入外部區塊檔案時發生系統錯誤: %s</translation>
-    </message>
-    <message>
-        <source>System error while saving block to disk: %s</source>
-        <translation>將區塊儲存到磁碟時發生系統錯誤: %s</translation>
     </message>
     <message>
         <source>The source code is available from %s.</source>

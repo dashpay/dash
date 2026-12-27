@@ -9922,6 +9922,10 @@ Approve only if that address is yours, for example on a hardware wallet. Approve
         <translation>ส่งถึง</translation>
     </message>
     <message>
+        <source>Payment to yourself</source>
+        <translation>ชำระเงินด้วยตัวคุณเอง</translation>
+    </message>
+    <message>
         <source>Mined</source>
         <translation>Mined</translation>
     </message>
@@ -10079,6 +10083,10 @@ Approve only if that address is yours, for example on a hardware wallet. Approve
     <message>
         <source>%1 Collateral Payment</source>
         <translation>หลักประกันการชำระเงิน %1</translation>
+    </message>
+    <message>
+        <source>To yourself</source>
+        <translation>ถึงของคุณ</translation>
     </message>
     <message>
         <source>Mined</source>
@@ -10903,6 +10911,10 @@ Unable to restore backup of wallet.</source>
         <translation>-maxmempool ต้องมีอย่างน้อย %d MB</translation>
     </message>
     <message>
+        <source>A fatal internal error occurred, see debug.log for details</source>
+        <translation>เกิดข้อผิดพลาดภายในที่ร้ายแรงให้ดูที่ debug.log สำหรับรายละเอียด</translation>
+    </message>
+    <message>
         <source>Cannot set -forcednsseed to true when setting -dnsseed to false.</source>
         <translation>ไม่สามารถตั้ง -forcednsseed เป็น true เมื่อ -dnsseed ถูกตั้งเป็น false</translation>
     </message>
@@ -11089,6 +11101,10 @@ Unable to restore backup of wallet.</source>
     <message>
         <source>Not compatible with existing transactions.</source>
         <translation>ไม่สามารถใช้งานร่วมกับธุรกรรมที่มีอยู่ได้</translation>
+    </message>
+    <message>
+        <source>Not enough file descriptors available.</source>
+        <translation>มีคำอธิบายไฟล์เพียงพอ</translation>
     </message>
     <message>
         <source>Not found pre-selected input %s</source>
@@ -11721,34 +11737,12 @@ Please try running the latest software version.
         <translation>เกิดข้อผิดพลาดในการเริ่ม/คอมมิตธุรกรรมฐานข้อมูลสำหรับกระบวนการลบธุรกรรมของกระเป๋าสตางค์</translation>
     </message>
     <message>
-        <source>Failed to calculate bump fees, because unconfirmed UTXOs depend on enormous cluster of unconfirmed transactions.</source>
-        <translation>คำนวณค่าธรรมเนียมสำหรับเร่งธุรกรรมไม่สำเร็จ เนื่องจาก UTXO ที่ยังไม่ได้รับการยืนยันขึ้นอยู่กับกลุ่มธุรกรรมขนาดใหญ่มากที่ยังไม่ได้รับการยืนยัน</translation>
-    </message>
-    <message>
-        <source>Failed to remove snapshot chainstate dir (%s). Manually remove it before restarting.
-</source>
-        <translation>ลบไดเร็กทอรี่ chainstate ของสแนปช็อต (%s) ไม่สำเร็จ โปรดลบด้วยตนเองก่อนรีสตาร์ท
-</translation>
-    </message>
-    <message>
         <source>Failed to remove the snapshot Evo state directory. Remove it manually before restarting.</source>
         <translation>ลบไดเร็กทอรี่สถานะ Evo ของสแนปช็อตไม่สำเร็จ โปรดลบด้วยตนเองก่อนรีสตาร์ท</translation>
     </message>
     <message>
-        <source>Flushing block file to disk failed. This is likely the result of an I/O error.</source>
-        <translation>เขียนไฟล์บล็อกลงดิสก์ไม่สำเร็จ สาเหตุน่าจะมาจากข้อผิดพลาดของ I/O</translation>
-    </message>
-    <message>
-        <source>Flushing undo file to disk failed. This is likely the result of an I/O error.</source>
-        <translation>เขียนไฟล์ undo ลงดิสก์ไม่สำเร็จ สาเหตุน่าจะมาจากข้อผิดพลาดของ I/O</translation>
-    </message>
-    <message>
         <source>Governance is disabled because this node has already pruned the old blocks it needs to build the governance collateral index. Restart once with -reindex to enable governance; the blockchain will be downloaded again but the node stays pruned.</source>
         <translation>การกำกับดูแลถูกปิดใช้งานเนื่องจากโหนดนี้ prune บล็อกเก่าที่จำเป็นต่อการสร้างดัชนีหลักประกันการกำกับดูแลไปแล้ว โปรดรีสตาร์ทหนึ่งครั้งด้วย -reindex เพื่อเปิดใช้งานการกำกับดูแล บล็อกเชนจะถูกดาวน์โหลดใหม่แต่โหนดยังคงเป็นแบบ prune</translation>
-    </message>
-    <message>
-        <source>Rename of '%s' -&gt; '%s' failed. Cannot clean up the background chainstate leveldb directory.</source>
-        <translation>เปลี่ยนชื่อ '%s' -&gt; '%s' ไม่สำเร็จ ไม่สามารถล้างไดเร็กทอรี่ leveldb ของ chainstate เบื้องหลังได้</translation>
     </message>
     <message>
         <source>Snapshot chainstate Evo state does not match its coins. Reindex is required.</source>
@@ -11799,28 +11793,12 @@ Please try running the latest software version.
         <translation>-blockcompression ต้องใช้บิลด์ที่รองรับ zstd</translation>
     </message>
     <message>
-        <source>A fatal internal error occurred, see debug.log for details: </source>
-        <translation>เกิดข้อผิดพลาดภายในที่ร้ายแรง ให้ดูที่ debug.log สำหรับรายละเอียด: </translation>
-    </message>
-    <message>
         <source>Amount for a Platform address must be at least %s</source>
         <translation>จำนวนเงินสำหรับที่อยู่ Platform ต้องอย่างน้อย %s</translation>
     </message>
     <message>
-        <source>Assumeutxo data not found for the given blockhash '%s'.</source>
-        <translation>ไม่พบข้อมูล assumeutxo สำหรับแฮชบล็อก '%s'</translation>
-    </message>
-    <message>
-        <source>Corrupt block found indicating potential hardware failure.</source>
-        <translation>พบบล็อกที่เสียหาย ซึ่งบ่งชี้ว่าฮาร์ดแวร์อาจขัดข้อง</translation>
-    </message>
-    <message>
         <source>Could not derive the asset lock funding key</source>
         <translation>ไม่สามารถสร้างคีย์เงินทุนสำหรับ Asset Lock ได้</translation>
-    </message>
-    <message>
-        <source>Elliptic curve cryptography sanity check failure. %s is shutting down.</source>
-        <translation>การตรวจสอบความถูกต้องของการเข้ารหัสแบบเส้นโค้งวงรีล้มเหลว %s กำลังจะปิด</translation>
     </message>
     <message>
         <source>Error: Could not add watchonly tx %s to watchonly wallet</source>
@@ -11859,20 +11837,8 @@ Please try running the latest software version.
         <translation>จองสิทธิ์การสแกนซ้ำระหว่างการเริ่มต้นกระเป๋าสตางค์ไม่สำเร็จ</translation>
     </message>
     <message>
-        <source>Failed to connect best block (%s).</source>
-        <translation>เชื่อมต่อบล็อกที่ดีที่สุดไม่สำเร็จ (%s)</translation>
-    </message>
-    <message>
-        <source>Failed to disconnect block.</source>
-        <translation>ยกเลิกการเชื่อมต่อบล็อกไม่สำเร็จ</translation>
-    </message>
-    <message>
         <source>Failed to finish the promotion of the snapshot Evo state.</source>
         <translation>เลื่อนระดับสถานะ Evo ของสแนปช็อตให้เสร็จสิ้นไม่สำเร็จ</translation>
-    </message>
-    <message>
-        <source>Failed to read block.</source>
-        <translation>อ่านบล็อกไม่สำเร็จ</translation>
     </message>
     <message>
         <source>Failed to start indexes, shutting down..</source>
@@ -11881,26 +11847,6 @@ Please try running the latest software version.
     <message>
         <source>Failed to upgrade Evo database</source>
         <translation>ล้มเหลวในการอัปเกรดฐานข้อมูล Evo</translation>
-    </message>
-    <message>
-        <source>Failed to write block.</source>
-        <translation>เขียนบล็อกไม่สำเร็จ</translation>
-    </message>
-    <message>
-        <source>Failed to write to block index database.</source>
-        <translation>เขียนลงฐานข้อมูลดัชนีบล็อกไม่สำเร็จ</translation>
-    </message>
-    <message>
-        <source>Failed to write to coin database.</source>
-        <translation>เขียนลงฐานข้อมูลเหรียญไม่สำเร็จ</translation>
-    </message>
-    <message>
-        <source>Failed to write undo data.</source>
-        <translation>เขียนข้อมูล undo ไม่สำเร็จ</translation>
-    </message>
-    <message>
-        <source>Failed to write witness data.</source>
-        <translation>เขียนข้อมูล witness ไม่สำเร็จ</translation>
     </message>
     <message>
         <source>Failure removing transaction: %s</source>
@@ -11943,10 +11889,6 @@ Please try running the latest software version.
         <translation>ไม่มีข้อความก่อนตัวคั่น scheme URL มีรูปแบบไม่ถูกต้อง</translation>
     </message>
     <message>
-        <source>Not enough file descriptors available. %d available, %d required.</source>
-        <translation>มีตัวอธิบายไฟล์ไม่เพียงพอ มีอยู่ %d ต้องการ %d</translation>
-    </message>
-    <message>
         <source>Only direction was set, no permissions: '%s'</source>
         <translation>ตั้งค่าเฉพาะทิศทาง ไม่มีการอนุญาต: '%s'</translation>
     </message>
@@ -11955,28 +11897,12 @@ Please try running the latest software version.
         <translation>พอร์ตต้องอยู่ระหว่าง %d และ %d ระบุ %d</translation>
     </message>
     <message>
-        <source>Post-quantum outputs are not active on this chain</source>
-        <translation>เอาต์พุตแบบทนทานต่อควอนตัมยังไม่เปิดใช้งานบนเชนนี้</translation>
-    </message>
-    <message>
         <source>Snapshot chainstate Evo state is missing. Reindex is required.</source>
         <translation>ไม่มีสถานะ Evo ของ chainstate สแนปช็อต ต้อง reindex</translation>
     </message>
     <message>
         <source>Socket not initialized, cannot send message</source>
         <translation>ซ็อกเก็ตไม่เริ่มต้น ไม่สามารถส่งข้อความ</translation>
-    </message>
-    <message>
-        <source>System error while flushing: %s</source>
-        <translation>ข้อผิดพลาดของระบบขณะเขียนลงดิสก์: %s</translation>
-    </message>
-    <message>
-        <source>System error while loading external block file: %s</source>
-        <translation>ข้อผิดพลาดของระบบขณะโหลดไฟล์บล็อกภายนอก: %s</translation>
-    </message>
-    <message>
-        <source>System error while saving block to disk: %s</source>
-        <translation>ข้อผิดพลาดของระบบขณะบันทึกบล็อกลงดิสก์: %s</translation>
     </message>
     <message>
         <source>The source code is available from %s.</source>

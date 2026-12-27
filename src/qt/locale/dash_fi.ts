@@ -9922,6 +9922,10 @@ Hyväksy vain, jos osoite on sinun, esimerkiksi laitteistolompakossa. Hyväksyt�
         <translation>Lähetetty osoitteeseen</translation>
     </message>
     <message>
+        <source>Payment to yourself</source>
+        <translation>Maksu itsellesi</translation>
+    </message>
+    <message>
         <source>Mined</source>
         <translation>Louhittu</translation>
     </message>
@@ -10079,6 +10083,10 @@ Hyväksy vain, jos osoite on sinun, esimerkiksi laitteistolompakossa. Hyväksyt�
     <message>
         <source>%1 Collateral Payment</source>
         <translation>%1 Vakuus maksu</translation>
+    </message>
+    <message>
+        <source>To yourself</source>
+        <translation>Itsellesi</translation>
     </message>
     <message>
         <source>Mined</source>
@@ -10904,6 +10912,10 @@ Vähennä uakommenttien määrää tai kokoa.</translation>
         <translation>-maxmempool on oltava vähintään %d MB</translation>
     </message>
     <message>
+        <source>A fatal internal error occurred, see debug.log for details</source>
+        <translation>Vakava sisäinen virhe, katso debug.log lisätietoja</translation>
+    </message>
+    <message>
         <source>Cannot set -forcednsseed to true when setting -dnsseed to false.</source>
         <translation>-forcednsseed ei voi asettaa arvoon true, kun -dnsseed on asetettu arvoon false.</translation>
     </message>
@@ -11090,6 +11102,10 @@ Vähennä uakommenttien määrää tai kokoa.</translation>
     <message>
         <source>Not compatible with existing transactions.</source>
         <translation>Ei yhteensopiva olemassa olevien siirtotapahtumien kanssa.</translation>
+    </message>
+    <message>
+        <source>Not enough file descriptors available.</source>
+        <translation>Ei tarpeeksi tiedostomerkintöjä saatavilla.</translation>
     </message>
     <message>
         <source>Not found pre-selected input %s</source>
@@ -11722,34 +11738,12 @@ Kokeile ajaa uusinta ohjelmistoversiota.
         <translation>Virhe aloitettaessa tai vahvistettaessa tietokantatransaktiota lompakon siirtotapahtumien poistamista varten</translation>
     </message>
     <message>
-        <source>Failed to calculate bump fees, because unconfirmed UTXOs depend on enormous cluster of unconfirmed transactions.</source>
-        <translation>Nopeutuskulujen laskeminen epäonnistui, koska vahvistamattomat UTXO:t riippuvat valtavasta vahvistamattomien siirtotapahtumien ryppäästä.</translation>
-    </message>
-    <message>
-        <source>Failed to remove snapshot chainstate dir (%s). Manually remove it before restarting.
-</source>
-        <translation>Tilannevedoksen ketjutilan hakemiston (%s) poistaminen epäonnistui. Poista se manuaalisesti ennen uudelleenkäynnistystä.
-</translation>
-    </message>
-    <message>
         <source>Failed to remove the snapshot Evo state directory. Remove it manually before restarting.</source>
         <translation>Tilannevedoksen Evo-tilan hakemiston poistaminen epäonnistui. Poista se manuaalisesti ennen uudelleenkäynnistystä.</translation>
     </message>
     <message>
-        <source>Flushing block file to disk failed. This is likely the result of an I/O error.</source>
-        <translation>Lohkotiedoston kirjoittaminen levylle epäonnistui. Syynä on todennäköisesti I/O-virhe.</translation>
-    </message>
-    <message>
-        <source>Flushing undo file to disk failed. This is likely the result of an I/O error.</source>
-        <translation>Kumoustiedoston kirjoittaminen levylle epäonnistui. Syynä on todennäköisesti I/O-virhe.</translation>
-    </message>
-    <message>
         <source>Governance is disabled because this node has already pruned the old blocks it needs to build the governance collateral index. Restart once with -reindex to enable governance; the blockchain will be downloaded again but the node stays pruned.</source>
         <translation>Hallinto on poistettu käytöstä, koska tämä solmu on jo karsinut vanhat lohkot, joita se tarvitsee hallinnon vakuusindeksin rakentamiseen. Ota hallinto käyttöön käynnistämällä kerran uudelleen valitsimella -reindex; lohkoketju ladataan uudelleen, mutta solmu pysyy karsittuna.</translation>
-    </message>
-    <message>
-        <source>Rename of '%s' -&gt; '%s' failed. Cannot clean up the background chainstate leveldb directory.</source>
-        <translation>Uudelleennimeäminen '%s' -&gt; '%s' epäonnistui. Taustaketjutilan leveldb-hakemistoa ei voi siivota.</translation>
     </message>
     <message>
         <source>Snapshot chainstate Evo state does not match its coins. Reindex is required.</source>
@@ -11800,28 +11794,12 @@ Kokeile ajaa uusinta ohjelmistoversiota.
         <translation>-blockcompression vaatii koontiversion, jossa on zstd-tuki.</translation>
     </message>
     <message>
-        <source>A fatal internal error occurred, see debug.log for details: </source>
-        <translation>Vakava sisäinen virhe, katso debug.log lisätietoja: </translation>
-    </message>
-    <message>
         <source>Amount for a Platform address must be at least %s</source>
         <translation>Alustan osoitteeseen lähetettävän määrän on oltava vähintään %s</translation>
     </message>
     <message>
-        <source>Assumeutxo data not found for the given blockhash '%s'.</source>
-        <translation>Assumeutxo-tietoja ei löytynyt lohkotiivisteelle '%s'.</translation>
-    </message>
-    <message>
-        <source>Corrupt block found indicating potential hardware failure.</source>
-        <translation>Löytyi vioittunut lohko, mikä viittaa mahdolliseen laitteistovikaan.</translation>
-    </message>
-    <message>
         <source>Could not derive the asset lock funding key</source>
         <translation>Varojen lukituksen rahoitusavaimen johtaminen epäonnistui</translation>
-    </message>
-    <message>
-        <source>Elliptic curve cryptography sanity check failure. %s is shutting down.</source>
-        <translation>Elliptisten käyrien salauksen tarkistus epäonnistui. %s sulkeutuu.</translation>
     </message>
     <message>
         <source>Error: Could not add watchonly tx %s to watchonly wallet</source>
@@ -11860,20 +11838,8 @@ Kokeile ajaa uusinta ohjelmistoversiota.
         <translation>Uudelleenskannauksen varauksen saaminen epäonnistui lompakon alustuksen aikana</translation>
     </message>
     <message>
-        <source>Failed to connect best block (%s).</source>
-        <translation>Parhaan lohkon liittäminen epäonnistui (%s).</translation>
-    </message>
-    <message>
-        <source>Failed to disconnect block.</source>
-        <translation>Lohkon irrottaminen epäonnistui.</translation>
-    </message>
-    <message>
         <source>Failed to finish the promotion of the snapshot Evo state.</source>
         <translation>Tilannevedoksen Evo-tilan ylentämisen viimeistely epäonnistui.</translation>
-    </message>
-    <message>
-        <source>Failed to read block.</source>
-        <translation>Lohkon lukeminen epäonnistui.</translation>
     </message>
     <message>
         <source>Failed to start indexes, shutting down..</source>
@@ -11882,26 +11848,6 @@ Kokeile ajaa uusinta ohjelmistoversiota.
     <message>
         <source>Failed to upgrade Evo database</source>
         <translation>Evo-tietokannan päivittäminen epäonnistui</translation>
-    </message>
-    <message>
-        <source>Failed to write block.</source>
-        <translation>Lohkon kirjoittaminen epäonnistui.</translation>
-    </message>
-    <message>
-        <source>Failed to write to block index database.</source>
-        <translation>Lohkohakemiston tietokantaan kirjoittaminen epäonnistui.</translation>
-    </message>
-    <message>
-        <source>Failed to write to coin database.</source>
-        <translation>Kolikkotietokantaan kirjoittaminen epäonnistui.</translation>
-    </message>
-    <message>
-        <source>Failed to write undo data.</source>
-        <translation>Kumoustietojen kirjoittaminen epäonnistui.</translation>
-    </message>
-    <message>
-        <source>Failed to write witness data.</source>
-        <translation>Todistajatietojen kirjoittaminen epäonnistui.</translation>
     </message>
     <message>
         <source>Failure removing transaction: %s</source>
@@ -11944,10 +11890,6 @@ Kokeile ajaa uusinta ohjelmistoversiota.
         <translation>Ei tekstiä ennen kaavaerotinta, virheellinen URL</translation>
     </message>
     <message>
-        <source>Not enough file descriptors available. %d available, %d required.</source>
-        <translation>Ei tarpeeksi tiedostokuvaajia saatavilla. Saatavilla %d, tarvitaan %d.</translation>
-    </message>
-    <message>
         <source>Only direction was set, no permissions: '%s'</source>
         <translation>Vain suunta asetettiin, ei oikeuksia: '%s'</translation>
     </message>
@@ -11956,28 +11898,12 @@ Kokeile ajaa uusinta ohjelmistoversiota.
         <translation>Portin on oltava välillä %d ja %d, annettu %d</translation>
     </message>
     <message>
-        <source>Post-quantum outputs are not active on this chain</source>
-        <translation>Kvanttiturvalliset ulostulot eivät ole käytössä tässä ketjussa</translation>
-    </message>
-    <message>
         <source>Snapshot chainstate Evo state is missing. Reindex is required.</source>
         <translation>Tilannevedoksen ketjutilan Evo-tila puuttuu. Uudelleenindeksointi (reindex) vaaditaan.</translation>
     </message>
     <message>
         <source>Socket not initialized, cannot send message</source>
         <translation>Sockettia ei ole alustettu, viestiä ei voida lähettää</translation>
-    </message>
-    <message>
-        <source>System error while flushing: %s</source>
-        <translation>Järjestelmävirhe levylle kirjoitettaessa: %s</translation>
-    </message>
-    <message>
-        <source>System error while loading external block file: %s</source>
-        <translation>Järjestelmävirhe ulkoista lohkotiedostoa ladattaessa: %s</translation>
-    </message>
-    <message>
-        <source>System error while saving block to disk: %s</source>
-        <translation>Järjestelmävirhe tallennettaessa lohkoa levylle: %s</translation>
     </message>
     <message>
         <source>The source code is available from %s.</source>

@@ -9922,6 +9922,10 @@ Approve only if that address is yours, for example on a hardware wallet. Approve
         <translation>أرسل إلى</translation>
     </message>
     <message>
+        <source>Payment to yourself</source>
+        <translation>دفع لنفسك</translation>
+    </message>
+    <message>
         <source>Mined</source>
         <translation>Mined</translation>
     </message>
@@ -10079,6 +10083,10 @@ Approve only if that address is yours, for example on a hardware wallet. Approve
     <message>
         <source>%1 Collateral Payment</source>
         <translation>%1 دفعة الضمان</translation>
+    </message>
+    <message>
+        <source>To yourself</source>
+        <translation>إليك</translation>
     </message>
     <message>
         <source>Mined</source>
@@ -10903,6 +10911,10 @@ Unable to restore backup of wallet.</source>
         <translation>يجب أن يكون maxmempool على الأقل %d ميغابايت</translation>
     </message>
     <message>
+        <source>A fatal internal error occurred, see debug.log for details</source>
+        <translation>حدث خطأ داخلي فادح ، راجع debug.log للحصول على التفاصيل</translation>
+    </message>
+    <message>
         <source>Cannot set -forcednsseed to true when setting -dnsseed to false.</source>
         <translation>لا يمكن تعيين -forcednsseed إلى true عندما يكون -dnsseed معيناً إلى false.</translation>
     </message>
@@ -11089,6 +11101,10 @@ Unable to restore backup of wallet.</source>
     <message>
         <source>Not compatible with existing transactions.</source>
         <translation>غير متوافق مع المعاملات الحالية.</translation>
+    </message>
+    <message>
+        <source>Not enough file descriptors available.</source>
+        <translation>لا تتوفر واصفات ملف متاح.</translation>
     </message>
     <message>
         <source>Not found pre-selected input %s</source>
@@ -11721,34 +11737,12 @@ Please try running the latest software version.
         <translation>خطأ في بدء/تنفيذ معاملة قاعدة البيانات لعملية إزالة معاملات المحفظة</translation>
     </message>
     <message>
-        <source>Failed to calculate bump fees, because unconfirmed UTXOs depend on enormous cluster of unconfirmed transactions.</source>
-        <translation>فشل حساب رسوم التسريع لأن UTXOs غير المؤكدة تعتمد على مجموعة ضخمة من المعاملات غير المؤكدة.</translation>
-    </message>
-    <message>
-        <source>Failed to remove snapshot chainstate dir (%s). Manually remove it before restarting.
-</source>
-        <translation>فشلت إزالة دليل حالة سلسلة اللقطة (%s). أزله يدوياً قبل إعادة التشغيل.
-</translation>
-    </message>
-    <message>
         <source>Failed to remove the snapshot Evo state directory. Remove it manually before restarting.</source>
         <translation>فشلت إزالة دليل حالة Evo الخاصة باللقطة. أزله يدوياً قبل إعادة التشغيل.</translation>
     </message>
     <message>
-        <source>Flushing block file to disk failed. This is likely the result of an I/O error.</source>
-        <translation>فشلت كتابة ملف الكتل إلى القرص. يُرجح أن يكون السبب خطأ في الإدخال/الإخراج.</translation>
-    </message>
-    <message>
-        <source>Flushing undo file to disk failed. This is likely the result of an I/O error.</source>
-        <translation>فشلت كتابة ملف التراجع إلى القرص. يُرجح أن يكون السبب خطأ في الإدخال/الإخراج.</translation>
-    </message>
-    <message>
         <source>Governance is disabled because this node has already pruned the old blocks it needs to build the governance collateral index. Restart once with -reindex to enable governance; the blockchain will be downloaded again but the node stays pruned.</source>
         <translation>تم تعطيل الحوكمة لأن هذه العقدة قلّمت بالفعل الكتل القديمة التي تحتاجها لبناء فهرس ضمانات الحوكمة. أعد التشغيل مرة واحدة مع -reindex لتفعيل الحوكمة؛ سيُعاد تنزيل سلسلة الكتل لكن العقدة ستبقى مقلّمة.</translation>
-    </message>
-    <message>
-        <source>Rename of '%s' -&gt; '%s' failed. Cannot clean up the background chainstate leveldb directory.</source>
-        <translation>فشلت إعادة التسمية من '%s' إلى '%s'. لا يمكن تنظيف دليل leveldb الخاص بحالة السلسلة التي تعمل في الخلفية.</translation>
     </message>
     <message>
         <source>Snapshot chainstate Evo state does not match its coins. Reindex is required.</source>
@@ -11799,28 +11793,12 @@ Please try running the latest software version.
         <translation>يتطلب -blockcompression إصداراً مبنياً بدعم zstd.</translation>
     </message>
     <message>
-        <source>A fatal internal error occurred, see debug.log for details: </source>
-        <translation>حدث خطأ داخلي فادح، راجع debug.log للحصول على التفاصيل: </translation>
-    </message>
-    <message>
         <source>Amount for a Platform address must be at least %s</source>
         <translation>يجب ألا يقل المبلغ المرسل إلى عنوان المنصة عن %s</translation>
     </message>
     <message>
-        <source>Assumeutxo data not found for the given blockhash '%s'.</source>
-        <translation>لم يتم العثور على بيانات assumeutxo لتجزئة الكتلة '%s'.</translation>
-    </message>
-    <message>
-        <source>Corrupt block found indicating potential hardware failure.</source>
-        <translation>تم العثور على كتلة تالفة، ما يشير إلى عطل محتمل في العتاد.</translation>
-    </message>
-    <message>
         <source>Could not derive the asset lock funding key</source>
         <translation>تعذر اشتقاق مفتاح تمويل قفل الأصول</translation>
-    </message>
-    <message>
-        <source>Elliptic curve cryptography sanity check failure. %s is shutting down.</source>
-        <translation>فشل التحقق من سلامة تشفير المنحنى الإهليلجي. يتم الآن إيقاف %s.</translation>
     </message>
     <message>
         <source>Error: Could not add watchonly tx %s to watchonly wallet</source>
@@ -11859,20 +11837,8 @@ Please try running the latest software version.
         <translation>فشل الحصول على حجز إعادة الفحص أثناء تهيئة المحفظة</translation>
     </message>
     <message>
-        <source>Failed to connect best block (%s).</source>
-        <translation>فشل ربط أفضل كتلة (%s).</translation>
-    </message>
-    <message>
-        <source>Failed to disconnect block.</source>
-        <translation>فشل فصل الكتلة.</translation>
-    </message>
-    <message>
         <source>Failed to finish the promotion of the snapshot Evo state.</source>
         <translation>فشل إكمال ترقية حالة Evo الخاصة باللقطة.</translation>
-    </message>
-    <message>
-        <source>Failed to read block.</source>
-        <translation>فشلت قراءة الكتلة.</translation>
     </message>
     <message>
         <source>Failed to start indexes, shutting down..</source>
@@ -11881,26 +11847,6 @@ Please try running the latest software version.
     <message>
         <source>Failed to upgrade Evo database</source>
         <translation>فشل في ترقية قاعدة بيانات Evo</translation>
-    </message>
-    <message>
-        <source>Failed to write block.</source>
-        <translation>فشلت كتابة الكتلة.</translation>
-    </message>
-    <message>
-        <source>Failed to write to block index database.</source>
-        <translation>فشلت الكتابة إلى قاعدة بيانات فهرس الكتل.</translation>
-    </message>
-    <message>
-        <source>Failed to write to coin database.</source>
-        <translation>فشلت الكتابة إلى قاعدة بيانات العملات.</translation>
-    </message>
-    <message>
-        <source>Failed to write undo data.</source>
-        <translation>فشلت كتابة بيانات التراجع.</translation>
-    </message>
-    <message>
-        <source>Failed to write witness data.</source>
-        <translation>فشلت كتابة بيانات الشاهد.</translation>
     </message>
     <message>
         <source>Failure removing transaction: %s</source>
@@ -11943,10 +11889,6 @@ Please try running the latest software version.
         <translation>لا يوجد نص قبل محدد المخطط، عنوان URL مشوه</translation>
     </message>
     <message>
-        <source>Not enough file descriptors available. %d available, %d required.</source>
-        <translation>لا تتوفر واصفات ملفات كافية. المتاح %d، والمطلوب %d.</translation>
-    </message>
-    <message>
         <source>Only direction was set, no permissions: '%s'</source>
         <translation>تم تحديد الاتجاه فقط دون أذونات: '%s'</translation>
     </message>
@@ -11955,28 +11897,12 @@ Please try running the latest software version.
         <translation>يجب أن يكون المنفذ بين %d و %d، تم توفير %d</translation>
     </message>
     <message>
-        <source>Post-quantum outputs are not active on this chain</source>
-        <translation>المخرجات المقاومة للحوسبة الكمومية غير مفعّلة على هذه السلسلة</translation>
-    </message>
-    <message>
         <source>Snapshot chainstate Evo state is missing. Reindex is required.</source>
         <translation>حالة Evo لحالة سلسلة اللقطة مفقودة. إعادة الفهرسة مطلوبة.</translation>
     </message>
     <message>
         <source>Socket not initialized, cannot send message</source>
         <translation>المقبس غير مهيأ، لا يمكن إرسال الرسالة</translation>
-    </message>
-    <message>
-        <source>System error while flushing: %s</source>
-        <translation>خطأ في النظام أثناء الكتابة إلى القرص: %s</translation>
-    </message>
-    <message>
-        <source>System error while loading external block file: %s</source>
-        <translation>خطأ في النظام أثناء تحميل ملف كتل خارجي: %s</translation>
-    </message>
-    <message>
-        <source>System error while saving block to disk: %s</source>
-        <translation>خطأ في النظام أثناء حفظ الكتلة على القرص: %s</translation>
     </message>
     <message>
         <source>The source code is available from %s.</source>

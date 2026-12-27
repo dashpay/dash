@@ -424,7 +424,7 @@
 <context>
     <name>BitcoinApplication</name>
     <message>
-        <location filename="../bitcoin.cpp" line="+289"/>
+        <location filename="../bitcoin.cpp" line="+304"/>
         <source>Settings file %1 might be corrupt or invalid.</source>
         <translation>Settings file %1 might be corrupt or invalid.</translation>
     </message>
@@ -452,7 +452,7 @@
 <context>
     <name>BitcoinGUI</name>
     <message>
-        <location filename="../bitcoingui.cpp" line="+824"/>
+        <location filename="../bitcoingui.cpp" line="+823"/>
         <source>&amp;Overview</source>
         <translation>&amp;Overview</translation>
     </message>
@@ -462,7 +462,7 @@
         <translation>Show general overview of wallet</translation>
     </message>
     <message>
-        <location line="-435"/>
+        <location line="-434"/>
         <source>&amp;Send</source>
         <translation>&amp;Send</translation>
     </message>
@@ -562,7 +562,7 @@
         <translation>No wallets available</translation>
     </message>
     <message>
-        <location line="+99"/>
+        <location line="+98"/>
         <source>&amp;Window</source>
         <translation>&amp;Window</translation>
     </message>
@@ -597,7 +597,7 @@
         <translation>Browse masternodes</translation>
     </message>
     <message>
-        <location line="-438"/>
+        <location line="-437"/>
         <source>E&amp;xit</source>
         <translation>E&amp;xit</translation>
     </message>
@@ -762,7 +762,7 @@
         <translation>default wallet</translation>
     </message>
     <message>
-        <location line="+622"/>
+        <location line="+613"/>
         <source>%1 client</source>
         <translation>%1 client</translation>
     </message>
@@ -789,12 +789,12 @@
         <translation>Wallet is &lt;b&gt;unencrypted&lt;/b&gt;</translation>
     </message>
     <message>
-        <location line="-1578"/>
+        <location line="-1570"/>
         <source>&amp;File</source>
         <translation>&amp;File</translation>
     </message>
     <message>
-        <location line="-272"/>
+        <location line="-271"/>
         <source>Show information about %1</source>
         <translation>Show information about %1</translation>
     </message>
@@ -885,7 +885,7 @@
         <translation>Wallet Name</translation>
     </message>
     <message>
-        <location line="+66"/>
+        <location line="+65"/>
         <source>&amp;Settings</source>
         <translation>&amp;Settings</translation>
     </message>
@@ -915,7 +915,7 @@
         <translation>View Governance Proposals</translation>
     </message>
     <message>
-        <location line="+440"/>
+        <location line="+432"/>
         <source>&amp;Hide</source>
         <translation>&amp;Hide</translation>
     </message>
@@ -952,7 +952,7 @@
         <translation>%1 behind</translation>
     </message>
     <message>
-        <location line="-1303"/>
+        <location line="-1294"/>
         <source>Close Wallet…</source>
         <translation>Close Wallet…</translation>
     </message>
@@ -1047,12 +1047,12 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+196"/>
+        <location line="+195"/>
         <source>Ctrl+M</source>
         <translation>Ctrl+M</translation>
     </message>
     <message>
-        <location line="+801"/>
+        <location line="+793"/>
         <source>Click for more actions.</source>
         <extracomment>A substring of the tooltip. &quot;More actions&quot; are available via the context menu.</extracomment>
         <translation>Click for more actions.</translation>
@@ -1448,7 +1448,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+202"/>
+        <location line="+206"/>
         <source>(%1 locked)</source>
         <translation>(%1 locked)</translation>
     </message>
@@ -1675,7 +1675,7 @@
 <context>
     <name>DissolveDialog</name>
     <message>
-        <location filename="../sharedmndialogs.cpp" line="+1146"/>
+        <location filename="../sharedmndialogs.cpp" line="+1122"/>
         <source>Dissolve Shared Masternode</source>
         <translation type="unfinished"></translation>
     </message>
@@ -2204,7 +2204,7 @@
         <translation type="unfinished">Memory usage</translation>
     </message>
     <message>
-        <location filename="../informationwidget.cpp" line="+83"/>
+        <location filename="../informationwidget.cpp" line="+74"/>
         <source>In:</source>
         <translation type="unfinished">In:</translation>
     </message>
@@ -2368,7 +2368,7 @@
 <context>
     <name>MasternodeActionDialog</name>
     <message>
-        <location filename="../masternodedialogs.cpp" line="+286"/>
+        <location filename="../masternodedialogs.cpp" line="+272"/>
         <source>Masternode: %1</source>
         <translation type="unfinished"></translation>
     </message>
@@ -2529,7 +2529,7 @@
         <translation>Show only masternodes this wallet has keys for.</translation>
     </message>
     <message>
-        <location filename="../masternodelist.cpp" line="+196"/>
+        <location filename="../masternodelist.cpp" line="+158"/>
         <source>Payout Address</source>
         <translation>Payout Address</translation>
     </message>
@@ -2884,7 +2884,7 @@
 <context>
     <name>MasternodeOperationRunner</name>
     <message>
-        <location filename="../masternodeoperationrunner.cpp" line="+227"/>
+        <location filename="../masternodeoperationrunner.cpp" line="+222"/>
         <source>One of the chosen keys is already in use by a registered masternode or share. Every owner and voting key may be used only once network-wide.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -3006,7 +3006,7 @@ The migration process will create a backup of the wallet before migrating. This 
 <context>
     <name>MnShareSession</name>
     <message>
-        <location filename="../mnsharesession.cpp" line="+102"/>
+        <location filename="../mnsharesession.cpp" line="+87"/>
         <source>Share %1</source>
         <translation type="unfinished"></translation>
     </message>
@@ -3340,12 +3340,12 @@ The migration process will create a backup of the wallet before migrating. This 
     </message>
     <message>
         <location line="+8"/>
-        <location line="+648"/>
+        <location line="+645"/>
         <source>Share %1 of %2 does not exist.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-637"/>
+        <location line="-634"/>
         <source>The signature is not valid base64.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -3360,12 +3360,12 @@ The migration process will create a backup of the wallet before migrating. This 
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+15"/>
+        <location line="+14"/>
         <source>Share %1 in the session file does not match its prepared transaction. Do not sign; request a fresh copy.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+12"/>
+        <location line="+10"/>
         <source>Share %1&apos;s reward address in the session file does not match its prepared transaction. Do not sign; request a fresh copy.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -3572,7 +3572,7 @@ The migration process will create a backup of the wallet before migrating. This 
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sharedmncreatedialog.cpp" line="+162"/>
+        <location filename="../sharedmncreatedialog.cpp" line="+134"/>
         <source>1 coin</source>
         <translation type="unfinished"></translation>
     </message>
@@ -3585,7 +3585,7 @@ The migration process will create a backup of the wallet before migrating. This 
         <location line="+2681"/>
         <location line="+310"/>
         <location filename="../sharedmndialogs.cpp" line="-968"/>
-        <location filename="../sharedmnregtxdialog.cpp" line="+397"/>
+        <location filename="../sharedmnregtxdialog.cpp" line="+377"/>
         <source>1 approval</source>
         <translation type="unfinished"></translation>
     </message>
@@ -3599,7 +3599,7 @@ The migration process will create a backup of the wallet before migrating. This 
     </message>
     <message>
         <location line="-290"/>
-        <location filename="../sharedmnwidgets.cpp" line="+678"/>
+        <location filename="../sharedmnwidgets.cpp" line="+658"/>
         <source>1 participant</source>
         <translation type="unfinished"></translation>
     </message>
@@ -3648,7 +3648,7 @@ The migration process will create a backup of the wallet before migrating. This 
     <name>MnemonicVerificationDialog</name>
     <message>
         <location filename="../forms/mnemonicverificationdialog.ui" line="+6"/>
-        <location filename="../mnemonicverificationdialog.cpp" line="+57"/>
+        <location filename="../mnemonicverificationdialog.cpp" line="+38"/>
         <source>Save Your Mnemonic</source>
         <translation>Save Your Mnemonic</translation>
     </message>
@@ -3952,7 +3952,7 @@ The migration process will create a backup of the wallet before migrating. This 
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../networkwidget.cpp" line="+143"/>
+        <location filename="../networkwidget.cpp" line="+131"/>
         <location line="+3"/>
         <source>Total: %1 (Enabled: %2)</source>
         <translation type="unfinished">Total: %1 (Enabled: %2)</translation>
@@ -4051,7 +4051,7 @@ The migration process will create a backup of the wallet before migrating. This 
 <context>
     <name>OperatorKeyWidget</name>
     <message>
-        <location filename="../masternodewidgets.cpp" line="+292"/>
+        <location filename="../masternodewidgets.cpp" line="+285"/>
         <source>Generate a new operator key</source>
         <translation type="unfinished"></translation>
     </message>
@@ -5332,7 +5332,7 @@ Due to discontinued support, you should request the merchant to provide you with
         <translation>Create Proposal</translation>
     </message>
     <message>
-        <location filename="../proposalcreate.cpp" line="+141"/>
+        <location filename="../proposalcreate.cpp" line="+125"/>
         <source>Voting deadline has passed for this date</source>
         <translation type="unfinished"></translation>
     </message>
@@ -5403,7 +5403,7 @@ You will now be redirected to monitor and broadcast your new proposal, you can r
         <location line="+20"/>
         <location line="+23"/>
         <location line="+20"/>
-        <location filename="../proposalinfo.cpp" line="+175"/>
+        <location filename="../proposalinfo.cpp" line="+162"/>
         <location line="+1"/>
         <location line="+3"/>
         <location line="+1"/>
@@ -5564,7 +5564,7 @@ You will now be redirected to monitor and broadcast your new proposal, you can r
     </message>
     <message>
         <location line="+11"/>
-        <location filename="../proposallist.cpp" line="+519"/>
+        <location filename="../proposallist.cpp" line="+490"/>
         <source>Voting deadline: waiting for sync…</source>
         <translation type="unfinished"></translation>
     </message>
@@ -5874,7 +5874,7 @@ Do you wish to continue?</translation>
 <context>
     <name>ProposalModel</name>
     <message>
-        <location filename="../proposalmodel.cpp" line="+357"/>
+        <location filename="../proposalmodel.cpp" line="+340"/>
         <source>Pending, %1 of %2 confirmations</source>
         <translation>Pending, %1 of %2 confirmations</translation>
     </message>
@@ -5992,7 +5992,7 @@ Do you wish to continue?</translation>
         <translation>Close</translation>
     </message>
     <message>
-        <location filename="../proposalresume.cpp" line="+60"/>
+        <location filename="../proposalresume.cpp" line="+49"/>
         <source>No pending proposals to broadcast.</source>
         <translation>No pending proposals to broadcast.</translation>
     </message>
@@ -6051,7 +6051,7 @@ Do you wish to continue?</translation>
 <context>
     <name>ProposalVoteDialog</name>
     <message>
-        <location filename="../proposalvotedialog.cpp" line="+89"/>
+        <location filename="../proposalvotedialog.cpp" line="+74"/>
         <location line="+15"/>
         <source>Vote %1</source>
         <translation type="unfinished"></translation>
@@ -6222,7 +6222,7 @@ Do you wish to continue?</translation>
         <translation>Amount</translation>
     </message>
     <message>
-        <location filename="../guiutil.cpp" line="+283"/>
+        <location filename="../guiutil.cpp" line="+269"/>
         <source>Enter a Dash address (e.g. %1)</source>
         <translation>Enter a Dash address (e.g. %1)</translation>
     </message>
@@ -6505,15 +6505,15 @@ Do you wish to continue?</translation>
         <translation>Error: Rescan failed. Wallet not loaded.</translation>
     </message>
     <message>
-        <location filename="../clientfeeds.cpp" line="+195"/>
-        <location filename="../masternodemodel.cpp" line="-416"/>
+        <location filename="../clientfeeds.cpp" line="+180"/>
+        <location filename="../masternodemodel.cpp" line="-427"/>
         <location line="+33"/>
-        <location line="+91"/>
+        <location line="+99"/>
         <source>UNKNOWN</source>
         <translation>UNKNOWN</translation>
     </message>
     <message>
-        <location filename="../masternodemodel.cpp" line="-140"/>
+        <location filename="../masternodemodel.cpp" line="-148"/>
         <source>Shared</source>
         <translation type="unfinished"></translation>
     </message>
@@ -6538,7 +6538,7 @@ Do you wish to continue?</translation>
         <translation>NONE</translation>
     </message>
     <message>
-        <location line="+77"/>
+        <location line="+85"/>
         <source>Masternode</source>
         <translation type="unfinished">Masternode</translation>
     </message>
@@ -6559,12 +6559,12 @@ Do you wish to continue?</translation>
     </message>
     <message>
         <location line="+3"/>
-        <location line="+30"/>
+        <location line="+33"/>
         <source>Owner Address</source>
         <translation>Owner Address</translation>
     </message>
     <message>
-        <location line="-29"/>
+        <location line="-32"/>
         <source>Payout Address</source>
         <translation>Payout Address</translation>
     </message>
@@ -6590,12 +6590,12 @@ Do you wish to continue?</translation>
         <translation>Collateral Hash</translation>
     </message>
     <message>
-        <location line="+1"/>
+        <location line="+3"/>
         <source>Collateral Index</source>
         <translation>Collateral Index</translation>
     </message>
     <message>
-        <location line="-26"/>
+        <location line="-28"/>
         <source>Masternode Type</source>
         <translation>Masternode Type</translation>
     </message>
@@ -6620,7 +6620,7 @@ Do you wish to continue?</translation>
         <translation>Operator Reward</translation>
     </message>
     <message>
-        <location line="+31"/>
+        <location line="+34"/>
         <source>Share %1</source>
         <translation type="unfinished"></translation>
     </message>
@@ -7677,7 +7677,7 @@ For more information on using this console, type %6.
         <translation>Enter a message to attach to the payment request</translation>
     </message>
     <message>
-        <location filename="../receivecoinsdialog.cpp" line="+34"/>
+        <location filename="../receivecoinsdialog.cpp" line="+32"/>
         <source>Copy &amp;URI</source>
         <translation>Copy &amp;URI</translation>
     </message>
@@ -7702,7 +7702,7 @@ For more information on using this console, type %6.
         <translation>Copy &amp;amount</translation>
     </message>
     <message>
-        <location line="+120"/>
+        <location line="+105"/>
         <source>Could not unlock wallet.</source>
         <translation>Could not unlock wallet.</translation>
     </message>
@@ -7821,7 +7821,7 @@ For more information on using this console, type %6.
 <context>
     <name>RegisterMasternodeWizard</name>
     <message>
-        <location filename="../masternodewizard.cpp" line="+115"/>
+        <location filename="../masternodewizard.cpp" line="+103"/>
         <location line="+132"/>
         <source>Register Masternode</source>
         <translation type="unfinished"></translation>
@@ -8776,7 +8776,7 @@ For more information on using this console, type %6.
 <context>
     <name>RevokeDialog</name>
     <message>
-        <location filename="../masternodedialogs.cpp" line="+677"/>
+        <location filename="../masternodedialogs.cpp" line="+676"/>
         <source>Not specified</source>
         <translation type="unfinished"></translation>
     </message>
@@ -8990,7 +8990,7 @@ For more information on using this console, type %6.
     <name>SendCoinsDialog</name>
     <message>
         <location filename="../forms/sendcoinsdialog.ui" line="+14"/>
-        <location filename="../sendcoinsdialog.cpp" line="+883"/>
+        <location filename="../sendcoinsdialog.cpp" line="+882"/>
         <source>Send Coins</source>
         <translation>Send Coins</translation>
     </message>
@@ -9474,7 +9474,7 @@ For more information on using this console, type %6.
     </message>
     <message>
         <location line="+80"/>
-        <location line="+48"/>
+        <location line="+38"/>
         <source>%1/kB</source>
         <translation type="unfinished">%1 kB {1/?}</translation>
     </message>
@@ -9599,7 +9599,7 @@ For more information on using this console, type %6.
 <context>
     <name>SendConfirmationDialog</name>
     <message>
-        <location filename="../sendcoinsdialog.h" line="+154"/>
+        <location filename="../sendcoinsdialog.h" line="+146"/>
         <source>Send</source>
         <translation>Send</translation>
     </message>
@@ -12732,6 +12732,11 @@ Approve only if that address is yours, for example on a hardware wallet. Approve
     </message>
     <message>
         <location line="+2"/>
+        <source>Payment to yourself</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
         <source>Mined</source>
         <translation>Mined</translation>
     </message>
@@ -12796,12 +12801,12 @@ Approve only if that address is yours, for example on a hardware wallet. Approve
         <translation>watch-only</translation>
     </message>
     <message>
-        <location line="+28"/>
+        <location line="+30"/>
         <source>(n/a)</source>
         <translation>(n/a)</translation>
     </message>
     <message>
-        <location line="+129"/>
+        <location line="+131"/>
         <source>Registers a masternode. The amount is this wallet&apos;s net balance change and is normally only the network fee when the collateral remains in this wallet.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -12931,6 +12936,11 @@ Approve only if that address is yours, for example on a hardware wallet. Approve
     </message>
     <message>
         <location line="+1"/>
+        <source>To yourself</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
         <source>Mined</source>
         <translation>Mined</translation>
     </message>
@@ -13035,7 +13045,7 @@ Approve only if that address is yours, for example on a hardware wallet. Approve
         <translation>Show address &amp;QR code</translation>
     </message>
     <message>
-        <location line="+85"/>
+        <location line="+78"/>
         <source>Show in %1</source>
         <extracomment>Transactions table context menu action to show the selected transaction in a third-party block explorer. %1 is a stand-in argument for the URL of the explorer.</extracomment>
         <translation>Show in %1</translation>
@@ -13112,7 +13122,7 @@ Approve only if that address is yours, for example on a hardware wallet. Approve
         <translation>Details for %1</translation>
     </message>
     <message>
-        <location line="+23"/>
+        <location line="+19"/>
         <source>QR code</source>
         <translation>QR code</translation>
     </message>
@@ -13206,7 +13216,7 @@ Approve only if that address is yours, for example on a hardware wallet. Approve
 <context>
     <name>UpdateServiceDialog</name>
     <message>
-        <location line="-267"/>
+        <location line="-266"/>
         <location line="+22"/>
         <source>IP:PORT, comma-separated for multiple entries</source>
         <translation type="unfinished"></translation>
@@ -13302,7 +13312,7 @@ Approve only if that address is yours, for example on a hardware wallet. Approve
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+17"/>
+        <location line="+16"/>
         <source>Select a wallet address with funds to pay the transaction fee.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -13505,7 +13515,7 @@ Go to File &gt; Open Wallet to load a wallet.
         <translation>Selected amount:</translation>
     </message>
     <message>
-        <location line="+242"/>
+        <location line="+241"/>
         <source>Wallet Data</source>
         <extracomment>Name of the wallet data file format.</extracomment>
         <translation>Wallet Data</translation>
@@ -13570,7 +13580,7 @@ Go to File &gt; Open Wallet to load a wallet.
 <context>
     <name>dash-core</name>
     <message>
-        <location filename="../dashstrings.cpp" line="+243"/>
+        <location filename="../dashstrings.cpp" line="+229"/>
         <source>This error could occur if this wallet was not shutdown cleanly and was last loaded using a build with a newer version of Berkeley DB. If so, please use the software that last loaded this wallet</source>
         <translation>This error could occur if this wallet was not shutdown cleanly and was last loaded using a build with a newer version of Berkeley DB. If so, please use the software that last loaded this wallet</translation>
     </message>
@@ -13602,12 +13612,12 @@ Unable to restore backup of wallet.</source>
         <translation>Already have that input.</translation>
     </message>
     <message>
-        <location line="+14"/>
+        <location line="+13"/>
         <source>Collateral not valid.</source>
         <translation>Collateral not valid.</translation>
     </message>
     <message>
-        <location line="+4"/>
+        <location line="+3"/>
         <source>Corrupted block database detected</source>
         <translation>Corrupted block database detected</translation>
     </message>
@@ -13622,7 +13632,7 @@ Unable to restore backup of wallet.</source>
         <translation>Done loading</translation>
     </message>
     <message>
-        <location line="+3"/>
+        <location line="+2"/>
         <source>Entries are full.</source>
         <translation>Entries are full.</translation>
     </message>
@@ -13667,12 +13677,12 @@ Unable to restore backup of wallet.</source>
         <translation>Error: Unable to write record to new wallet</translation>
     </message>
     <message>
-        <location line="+17"/>
+        <location line="+15"/>
         <source>Failed to listen on any port. Use -listen=0 if you want this.</source>
         <translation>Failed to listen on any port. Use -listen=0 if you want this.</translation>
     </message>
     <message>
-        <location line="-294"/>
+        <location line="-286"/>
         <source>Found unconfirmed denominated outputs, will wait till they confirm to continue.</source>
         <translation>Found unconfirmed denominated outputs, will wait till they confirm to continue.</translation>
     </message>
@@ -13682,17 +13692,17 @@ Unable to restore backup of wallet.</source>
         <translation>Invalid -socketevents (&apos;%s&apos;) specified. Only these modes are supported: %s</translation>
     </message>
     <message>
-        <location line="+57"/>
+        <location line="+54"/>
         <source>SQLiteDatabase: Unknown sqlite wallet schema version %d. Only version %d is supported</source>
         <translation>SQLiteDatabase: Unknown sqlite wallet schema version %d. Only version %d is supported</translation>
     </message>
     <message>
-        <location line="+148"/>
+        <location line="+147"/>
         <source>Can&apos;t mix: no compatible inputs found!</source>
         <translation>Can&apos;t mix: no compatible inputs found!</translation>
     </message>
     <message>
-        <location line="+22"/>
+        <location line="+20"/>
         <source>Entry exceeds maximum size.</source>
         <translation>Entry exceeds maximum size.</translation>
     </message>
@@ -13707,7 +13717,7 @@ Unable to restore backup of wallet.</source>
         <translation>Failed to commit Evo database</translation>
     </message>
     <message>
-        <location line="+27"/>
+        <location line="+19"/>
         <source>Found enough users, signing ( waiting %s )</source>
         <translation>Found enough users, signing ( waiting %s )</translation>
     </message>
@@ -13772,7 +13782,7 @@ Unable to restore backup of wallet.</source>
         <translation>Not in the Masternode list.</translation>
     </message>
     <message>
-        <location line="+11"/>
+        <location line="+10"/>
         <source>Pruning blockstore…</source>
         <translation>Pruning blockstore…</translation>
     </message>
@@ -13812,7 +13822,7 @@ Unable to restore backup of wallet.</source>
         <translation>Synchronizing governance objects…</translation>
     </message>
     <message>
-        <location line="+17"/>
+        <location line="+14"/>
         <source>Transaction change output index out of range</source>
         <translation>Transaction change output index out of range</translation>
     </message>
@@ -13832,12 +13842,12 @@ Unable to restore backup of wallet.</source>
         <translation>User Agent comment (%s) contains unsafe characters.</translation>
     </message>
     <message>
-        <location line="-243"/>
+        <location line="-229"/>
         <source>Can&apos;t find random Masternode.</source>
         <translation>Can&apos;t find random Masternode.</translation>
     </message>
     <message>
-        <location line="-20"/>
+        <location line="-19"/>
         <source>%s can&apos;t be lower than %s</source>
         <translation>%s can&apos;t be lower than %s</translation>
     </message>
@@ -13847,12 +13857,12 @@ Unable to restore backup of wallet.</source>
         <translation>%s is idle.</translation>
     </message>
     <message>
-        <location line="+19"/>
+        <location line="+18"/>
         <source>Can&apos;t mix while sync in progress.</source>
         <translation>Can&apos;t mix while sync in progress.</translation>
     </message>
     <message>
-        <location line="+119"/>
+        <location line="+109"/>
         <source>Invalid netmask specified in -whitelist: &apos;%s&apos;</source>
         <translation>Invalid netmask specified in -whitelist: &apos;%s&apos;</translation>
     </message>
@@ -13862,7 +13872,7 @@ Unable to restore backup of wallet.</source>
         <translation>Invalid script detected.</translation>
     </message>
     <message>
-        <location line="-451"/>
+        <location line="-426"/>
         <source>%s file contains all private keys from this wallet. Do not share it with anyone!</source>
         <translation>%s file contains all private keys from this wallet. Do not share it with anyone!</translation>
     </message>
@@ -13892,12 +13902,12 @@ Unable to restore backup of wallet.</source>
         <translation>Error: Dumpfile version is not supported. This version of dash-wallet only supports version 1 dumpfiles. Got dumpfile with version %s</translation>
     </message>
     <message>
-        <location line="+18"/>
+        <location line="+15"/>
         <source>Failed to create backup, file already exists! This could happen if you restarted wallet in less than 60 seconds. You can continue if you are ok with this.</source>
         <translation>Failed to create backup, file already exists! This could happen if you restarted wallet in less than 60 seconds. You can continue if you are ok with this.</translation>
     </message>
     <message>
-        <location line="+50"/>
+        <location line="+42"/>
         <source>Make sure to encrypt your wallet and delete all non-encrypted backups after you have verified that the wallet works!</source>
         <translation>Make sure to encrypt your wallet and delete all non-encrypted backups after you have verified that the wallet works!</translation>
     </message>
@@ -13917,7 +13927,7 @@ Unable to restore backup of wallet.</source>
         <translation>Prune: last wallet synchronisation goes beyond pruned data. You need to -reindex (download the whole blockchain again in case of pruned node)</translation>
     </message>
     <message>
-        <location line="+23"/>
+        <location line="+20"/>
         <source>The block database contains a block which appears to be from the future. This may be due to your computer&apos;s date and time being set incorrectly. Only rebuild the block database if you are sure that your computer&apos;s date and time are correct</source>
         <translation>The block database contains a block which appears to be from the future. This may be due to your computer&apos;s date and time being set incorrectly. Only rebuild the block database if you are sure that your computer&apos;s date and time are correct</translation>
     </message>
@@ -13952,7 +13962,12 @@ Unable to restore backup of wallet.</source>
         <translation>-maxmempool must be at least %d MB</translation>
     </message>
     <message>
-        <location line="+17"/>
+        <location line="+5"/>
+        <source>A fatal internal error occurred, see debug.log for details</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+11"/>
         <source>Cannot set -forcednsseed to true when setting -dnsseed to false.</source>
         <translation>Cannot set -forcednsseed to true when setting -dnsseed to false.</translation>
     </message>
@@ -13967,7 +13982,7 @@ Unable to restore backup of wallet.</source>
         <translation>Config setting for %s only applied on %s network when in [%s] section.</translation>
     </message>
     <message>
-        <location line="+5"/>
+        <location line="+4"/>
         <source>Could not find asmap file %s</source>
         <translation>Could not find asmap file %s</translation>
     </message>
@@ -13977,7 +13992,7 @@ Unable to restore backup of wallet.</source>
         <translation>Could not parse asmap file %s</translation>
     </message>
     <message>
-        <location line="+12"/>
+        <location line="+11"/>
         <source>Error loading %s: Private keys can only be disabled during creation</source>
         <translation>Error loading %s: Private keys can only be disabled during creation</translation>
     </message>
@@ -14062,7 +14077,7 @@ Unable to restore backup of wallet.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+13"/>
+        <location line="+12"/>
         <source>Failed to create backup %s!</source>
         <translation>Failed to create backup %s!</translation>
     </message>
@@ -14077,7 +14092,7 @@ Unable to restore backup of wallet.</source>
         <translation>Failed to delete backup, error: %s</translation>
     </message>
     <message>
-        <location line="+10"/>
+        <location line="+8"/>
         <source>Failed to recover interrupted snapshot cleanup: %s</source>
         <translation type="unfinished"></translation>
     </message>
@@ -14092,7 +14107,7 @@ Unable to restore backup of wallet.</source>
         <translation>Failed to verify database</translation>
     </message>
     <message>
-        <location line="+7"/>
+        <location line="+2"/>
         <source>Fee rate (%s) is lower than the minimum fee rate setting (%s)</source>
         <translation>Fee rate (%s) is lower than the minimum fee rate setting (%s)</translation>
     </message>
@@ -14187,7 +14202,12 @@ Unable to restore backup of wallet.</source>
         <translation>Not compatible with existing transactions.</translation>
     </message>
     <message>
-        <location line="+3"/>
+        <location line="+1"/>
+        <source>Not enough file descriptors available.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
         <source>Not found pre-selected input %s</source>
         <translation type="unfinished"></translation>
     </message>
@@ -14207,7 +14227,7 @@ Unable to restore backup of wallet.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+3"/>
+        <location line="+2"/>
         <source>Prune cannot be configured with a negative value.</source>
         <translation>Prune cannot be configured with a negative value.</translation>
     </message>
@@ -14292,7 +14312,7 @@ Unable to restore backup of wallet.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+13"/>
+        <location line="+10"/>
         <source>The wallet will avoid paying less than the minimum relay fee.</source>
         <translation>The wallet will avoid paying less than the minimum relay fee.</translation>
     </message>
@@ -14402,7 +14422,7 @@ Unable to restore backup of wallet.</source>
         <translation>You can not start a masternode with wallet enabled.</translation>
     </message>
     <message>
-        <location line="-598"/>
+        <location line="-569"/>
         <source>The %s developers</source>
         <translation>The %s developers</translation>
     </message>
@@ -14477,7 +14497,7 @@ Unable to restore backup of wallet.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+16"/>
+        <location line="+10"/>
         <source>Failed to remove the snapshot chainstate directory. Remove it manually before restarting.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -14497,7 +14517,7 @@ Unable to restore backup of wallet.</source>
         <translation>File %s already exists. If you are sure this is what you want, move it out of the way first.</translation>
     </message>
     <message>
-        <location line="+16"/>
+        <location line="+11"/>
         <source>Incompatible options: -dnsseed=1 was explicitly specified, but -onlynet forbids connections to IPv4/IPv6</source>
         <translation>Incompatible options: -dnsseed=1 was explicitly specified, but -onlynet forbids connections to IPv4/IPv6</translation>
     </message>
@@ -14567,7 +14587,7 @@ Unable to restore backup of wallet.</source>
         <translation>Prune mode is incompatible with -reindex-chainstate. Use full -reindex instead.</translation>
     </message>
     <message>
-        <location line="+9"/>
+        <location line="+6"/>
         <source>Rename of &apos;%s&apos; -&gt; &apos;%s&apos; failed. You should resolve this by manually moving or deleting the invalid snapshot directory %s, otherwise you will encounter the same error again on the next startup.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -14709,7 +14729,7 @@ Please try running the latest software version.
         <translation>-statsduration cannot be configured with a negative value.</translation>
     </message>
     <message>
-        <location line="+5"/>
+        <location line="+4"/>
         <source>Block verification was interrupted</source>
         <translation type="unfinished"></translation>
     </message>
@@ -14744,7 +14764,7 @@ Please try running the latest software version.
         <translation>Copyright (C)</translation>
     </message>
     <message>
-        <location line="+6"/>
+        <location line="+5"/>
         <source>Disk space is too low!</source>
         <translation>Disk space is too low!</translation>
     </message>
@@ -14754,7 +14774,7 @@ Please try running the latest software version.
         <translation>Dump file %s does not exist.</translation>
     </message>
     <message>
-        <location line="+4"/>
+        <location line="+3"/>
         <source>Error creating %s</source>
         <translation>Error creating %s</translation>
     </message>
@@ -14784,7 +14804,7 @@ Please try running the latest software version.
         <translation>Error reading next record from wallet database</translation>
     </message>
     <message>
-        <location line="+92"/>
+        <location line="+84"/>
         <source>Loading P2P addresses…</source>
         <translation>Loading P2P addresses…</translation>
     </message>
@@ -14804,7 +14824,7 @@ Please try running the latest software version.
         <translation>Loading wallet…</translation>
     </message>
     <message>
-        <location line="-66"/>
+        <location line="-58"/>
         <source>Failed to clear fulfilled requests cache at %s</source>
         <translation>Failed to clear fulfilled requests cache at %s</translation>
     </message>
@@ -14819,7 +14839,7 @@ Please try running the latest software version.
         <translation>Failed to clear masternode cache at %s</translation>
     </message>
     <message>
-        <location line="+7"/>
+        <location line="+5"/>
         <source>Failed to find mixing queue to join</source>
         <translation>Failed to find mixing queue to join</translation>
     </message>
@@ -14844,12 +14864,12 @@ Please try running the latest software version.
         <translation>Failed to load sporks cache from %s</translation>
     </message>
     <message>
-        <location line="+4"/>
+        <location line="+3"/>
         <source>Failed to start a new mixing queue</source>
         <translation>Failed to start a new mixing queue</translation>
     </message>
     <message>
-        <location line="+15"/>
+        <location line="+10"/>
         <source>Importing…</source>
         <translation>Importing…</translation>
     </message>
@@ -14894,7 +14914,7 @@ Please try running the latest software version.
         <translation>Invalid spork address specified with -sporkaddr</translation>
     </message>
     <message>
-        <location line="+41"/>
+        <location line="+40"/>
         <source>Reducing -maxconnections from %d to %d, because of system limitations.</source>
         <translation>Reducing -maxconnections from %d to %d, because of system limitations.</translation>
     </message>
@@ -14914,12 +14934,12 @@ Please try running the latest software version.
         <translation>Specified blocks directory &quot;%s&quot; does not exist.</translation>
     </message>
     <message>
-        <location line="-59"/>
+        <location line="-58"/>
         <source>Last queue was created too recently.</source>
         <translation>Last queue was created too recently.</translation>
     </message>
     <message>
-        <location line="-468"/>
+        <location line="-443"/>
         <source>%s corrupt. Try using the wallet tool dash-wallet to salvage or restoring a backup.</source>
         <translation>%s corrupt. Try using the wallet tool dash-wallet to salvage or restoring a backup.</translation>
     </message>
@@ -14964,43 +14984,17 @@ Please try running the latest software version.
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+24"/>
-        <source>Failed to calculate bump fees, because unconfirmed UTXOs depend on enormous cluster of unconfirmed transactions.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location line="+7"/>
-        <source>Failed to remove snapshot chainstate dir (%s). Manually remove it before restarting.
-</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location line="+3"/>
+        <location line="+28"/>
         <source>Failed to remove the snapshot Evo state directory. Remove it manually before restarting.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+15"/>
-        <source>Flushing block file to disk failed. This is likely the result of an I/O error.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location line="+3"/>
-        <source>Flushing undo file to disk failed. This is likely the result of an I/O error.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location line="+5"/>
+        <location line="+18"/>
         <source>Governance is disabled because this node has already pruned the old blocks it needs to build the governance collateral index. Restart once with -reindex to enable governance; the blockchain will be downloaded again but the node stays pruned.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+61"/>
-        <source>Rename of &apos;%s&apos; -&gt; &apos;%s&apos; failed. Cannot clean up the background chainstate leveldb directory.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location line="+10"/>
+        <location line="+68"/>
         <source>Snapshot chainstate Evo state does not match its coins. Reindex is required.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -15060,37 +15054,17 @@ Please try running the latest software version.
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+7"/>
-        <source>A fatal internal error occurred, see debug.log for details: </source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location line="+2"/>
+        <location line="+9"/>
         <source>Amount for a Platform address must be at least %s</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+1"/>
-        <source>Assumeutxo data not found for the given blockhash &apos;%s&apos;.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location line="+15"/>
-        <source>Corrupt block found indicating potential hardware failure.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location line="+2"/>
+        <location line="+16"/>
         <source>Could not derive the asset lock funding key</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+7"/>
-        <source>Elliptic curve cryptography sanity check failure. %s is shutting down.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location line="+18"/>
+        <location line="+24"/>
         <source>Error: Could not add watchonly tx %s to watchonly wallet</source>
         <translation type="unfinished"></translation>
     </message>
@@ -15135,27 +15109,12 @@ Please try running the latest software version.
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+5"/>
-        <source>Failed to connect best block (%s).</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location line="+4"/>
-        <source>Failed to disconnect block.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location line="+2"/>
+        <location line="+9"/>
         <source>Failed to finish the promotion of the snapshot Evo state.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+6"/>
-        <source>Failed to read block.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location line="+4"/>
+        <location line="+9"/>
         <source>Failed to start indexes, shutting down..</source>
         <translation type="unfinished"></translation>
     </message>
@@ -15166,31 +15125,6 @@ Please try running the latest software version.
     </message>
     <message>
         <location line="+2"/>
-        <source>Failed to write block.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location line="+1"/>
-        <source>Failed to write to block index database.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location line="+1"/>
-        <source>Failed to write to coin database.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location line="+1"/>
-        <source>Failed to write undo data.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location line="+1"/>
-        <source>Failed to write witness data.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location line="+1"/>
         <source>Failure removing transaction: %s</source>
         <translation type="unfinished"></translation>
     </message>
@@ -15240,12 +15174,7 @@ Please try running the latest software version.
         <translation>No text before the scheme delimiter, malformed URL</translation>
     </message>
     <message>
-        <location line="+2"/>
-        <source>Not enough file descriptors available. %d available, %d required.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location line="+5"/>
+        <location line="+7"/>
         <source>Only direction was set, no permissions: &apos;%s&apos;</source>
         <translation type="unfinished"></translation>
     </message>
@@ -15253,11 +15182,6 @@ Please try running the latest software version.
         <location line="+3"/>
         <source>Port must be between %d and %d, supplied %d</source>
         <translation>Port must be between %d and %d, supplied %d</translation>
-    </message>
-    <message>
-        <location line="+1"/>
-        <source>Post-quantum outputs are not active on this chain</source>
-        <translation type="unfinished"></translation>
     </message>
     <message>
         <location line="+22"/>
@@ -15271,21 +15195,6 @@ Please try running the latest software version.
     </message>
     <message>
         <location line="+11"/>
-        <source>System error while flushing: %s</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location line="+1"/>
-        <source>System error while loading external block file: %s</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location line="+1"/>
-        <source>System error while saving block to disk: %s</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location line="+1"/>
         <source>The source code is available from %s.</source>
         <translation>The source code is available from %s.</translation>
     </message>
@@ -15470,7 +15379,7 @@ Please try running the latest software version.
         <translation>Your entries added successfully.</translation>
     </message>
     <message>
-        <location line="-82"/>
+        <location line="-79"/>
         <source>Settings file could not be read</source>
         <translation>Settings file could not be read</translation>
     </message>

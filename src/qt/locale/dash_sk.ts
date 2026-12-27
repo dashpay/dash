@@ -9922,6 +9922,10 @@ Schváľte iba vtedy, ak je táto adresa vaša, napríklad v hardvérovej peňa�
         <translation>Odoslané na</translation>
     </message>
     <message>
+        <source>Payment to yourself</source>
+        <translation>Platba sebe samému</translation>
+    </message>
+    <message>
         <source>Mined</source>
         <translation>Vyťažené</translation>
     </message>
@@ -10079,6 +10083,10 @@ Schváľte iba vtedy, ak je táto adresa vaša, napríklad v hardvérovej peňa�
     <message>
         <source>%1 Collateral Payment</source>
         <translation>Zaisťovacia %1 platba</translation>
+    </message>
+    <message>
+        <source>To yourself</source>
+        <translation>Samému sebe</translation>
     </message>
     <message>
         <source>Mined</source>
@@ -10903,6 +10911,10 @@ Nepodarilo sa obnoviť zálohu peňaženky.</translation>
         <translation>-maxmempool musí byť najmenej %d MB</translation>
     </message>
     <message>
+        <source>A fatal internal error occurred, see debug.log for details</source>
+        <translation>Vyskytla sa závažná interná chyba, podrobnosti nájdete v debug.log</translation>
+    </message>
+    <message>
         <source>Cannot set -forcednsseed to true when setting -dnsseed to false.</source>
         <translation>Nie je možné nastaviť -forcednsseed na true, keď je -dnsseed nastavené na false.</translation>
     </message>
@@ -11089,6 +11101,10 @@ Nepodarilo sa obnoviť zálohu peňaženky.</translation>
     <message>
         <source>Not compatible with existing transactions.</source>
         <translation>Nie je kompatibilné s existujúcou transakciou.</translation>
+    </message>
+    <message>
+        <source>Not enough file descriptors available.</source>
+        <translation>Nedostatok kľúčových slov súboru.</translation>
     </message>
     <message>
         <source>Not found pre-selected input %s</source>
@@ -11721,34 +11737,12 @@ Skúste spustiť najnovšiu verziu softvéru.
         <translation>Chyba pri začatí/potvrdení databázovej transakcie pre proces odstraňovania transakcií peňaženky</translation>
     </message>
     <message>
-        <source>Failed to calculate bump fees, because unconfirmed UTXOs depend on enormous cluster of unconfirmed transactions.</source>
-        <translation>Nepodarilo sa vypočítať poplatky za urýchlenie, pretože nepotvrdené UTXO závisia od obrovskej skupiny nepotvrdených transakcií.</translation>
-    </message>
-    <message>
-        <source>Failed to remove snapshot chainstate dir (%s). Manually remove it before restarting.
-</source>
-        <translation>Nepodarilo sa odstrániť priečinok stavu reťazca snímky (%s). Pred reštartom ho odstráňte ručne.
-</translation>
-    </message>
-    <message>
         <source>Failed to remove the snapshot Evo state directory. Remove it manually before restarting.</source>
         <translation>Nepodarilo sa odstrániť priečinok stavu Evo snímky. Pred reštartom ho odstráňte ručne.</translation>
     </message>
     <message>
-        <source>Flushing block file to disk failed. This is likely the result of an I/O error.</source>
-        <translation>Zápis súboru blokov na disk zlyhal. Pravdepodobnou príčinou je vstupno-výstupná chyba.</translation>
-    </message>
-    <message>
-        <source>Flushing undo file to disk failed. This is likely the result of an I/O error.</source>
-        <translation>Zápis súboru na vrátenie zmien na disk zlyhal. Pravdepodobnou príčinou je vstupno-výstupná chyba.</translation>
-    </message>
-    <message>
         <source>Governance is disabled because this node has already pruned the old blocks it needs to build the governance collateral index. Restart once with -reindex to enable governance; the blockchain will be downloaded again but the node stays pruned.</source>
         <translation>Správa je vypnutá, pretože tento uzol už orezal staré bloky potrebné na vytvorenie indexu zábezpek správy. Ak chcete správu zapnúť, reštartujte raz s -reindex; blockchain sa stiahne znova, ale uzol zostane orezaný.</translation>
-    </message>
-    <message>
-        <source>Rename of '%s' -&gt; '%s' failed. Cannot clean up the background chainstate leveldb directory.</source>
-        <translation>Premenovanie '%s' -&gt; '%s' zlyhalo. Priečinok leveldb stavu reťazca na pozadí nie je možné vyčistiť.</translation>
     </message>
     <message>
         <source>Snapshot chainstate Evo state does not match its coins. Reindex is required.</source>
@@ -11799,28 +11793,12 @@ Skúste spustiť najnovšiu verziu softvéru.
         <translation>-blockcompression vyžaduje zostavenie s podporou zstd.</translation>
     </message>
     <message>
-        <source>A fatal internal error occurred, see debug.log for details: </source>
-        <translation>Vyskytla sa závažná interná chyba, podrobnosti nájdete v debug.log: </translation>
-    </message>
-    <message>
         <source>Amount for a Platform address must be at least %s</source>
         <translation>Suma pre adresu Platform musí byť aspoň %s</translation>
     </message>
     <message>
-        <source>Assumeutxo data not found for the given blockhash '%s'.</source>
-        <translation>Pre zadaný hash bloku '%s' sa nenašli údaje assumeutxo.</translation>
-    </message>
-    <message>
-        <source>Corrupt block found indicating potential hardware failure.</source>
-        <translation>Našiel sa poškodený blok, čo naznačuje možnú poruchu hardvéru.</translation>
-    </message>
-    <message>
         <source>Could not derive the asset lock funding key</source>
         <translation>Nepodarilo sa odvodiť kľúč na financovanie uzamknutia aktív</translation>
-    </message>
-    <message>
-        <source>Elliptic curve cryptography sanity check failure. %s is shutting down.</source>
-        <translation>Kontrola kryptografie eliptických kriviek zlyhala. %s sa vypína.</translation>
     </message>
     <message>
         <source>Error: Could not add watchonly tx %s to watchonly wallet</source>
@@ -11859,20 +11837,8 @@ Skúste spustiť najnovšiu verziu softvéru.
         <translation>Počas inicializácie peňaženky sa nepodarilo rezervovať opätovné skenovanie</translation>
     </message>
     <message>
-        <source>Failed to connect best block (%s).</source>
-        <translation>Nepodarilo sa pripojiť najlepší blok (%s).</translation>
-    </message>
-    <message>
-        <source>Failed to disconnect block.</source>
-        <translation>Nepodarilo sa odpojiť blok.</translation>
-    </message>
-    <message>
         <source>Failed to finish the promotion of the snapshot Evo state.</source>
         <translation>Nepodarilo sa dokončiť povýšenie stavu Evo snímky.</translation>
-    </message>
-    <message>
-        <source>Failed to read block.</source>
-        <translation>Nepodarilo sa prečítať blok.</translation>
     </message>
     <message>
         <source>Failed to start indexes, shutting down..</source>
@@ -11881,26 +11847,6 @@ Skúste spustiť najnovšiu verziu softvéru.
     <message>
         <source>Failed to upgrade Evo database</source>
         <translation>Zlyhala aktualizácia Evo databázy</translation>
-    </message>
-    <message>
-        <source>Failed to write block.</source>
-        <translation>Nepodarilo sa zapísať blok.</translation>
-    </message>
-    <message>
-        <source>Failed to write to block index database.</source>
-        <translation>Nepodarilo sa zapísať do databázy indexu blokov.</translation>
-    </message>
-    <message>
-        <source>Failed to write to coin database.</source>
-        <translation>Nepodarilo sa zapísať do databázy mincí.</translation>
-    </message>
-    <message>
-        <source>Failed to write undo data.</source>
-        <translation>Nepodarilo sa zapísať údaje na vrátenie zmien.</translation>
-    </message>
-    <message>
-        <source>Failed to write witness data.</source>
-        <translation>Nepodarilo sa zapísať údaje svedka.</translation>
     </message>
     <message>
         <source>Failure removing transaction: %s</source>
@@ -11943,10 +11889,6 @@ Skúste spustiť najnovšiu verziu softvéru.
         <translation>Žiadny text pred oddeľovačom schémy, nesprávne formátovaná URL</translation>
     </message>
     <message>
-        <source>Not enough file descriptors available. %d available, %d required.</source>
-        <translation>Nedostatok dostupných deskriptorov súborov. Dostupné: %d, potrebné: %d.</translation>
-    </message>
-    <message>
         <source>Only direction was set, no permissions: '%s'</source>
         <translation>Bol nastavený iba smer, žiadne povolenia: '%s'</translation>
     </message>
@@ -11955,28 +11897,12 @@ Skúste spustiť najnovšiu verziu softvéru.
         <translation>Port musí byť medzi %d a %d, zadané %d</translation>
     </message>
     <message>
-        <source>Post-quantum outputs are not active on this chain</source>
-        <translation>Postkvantové výstupy nie sú v tomto reťazci aktívne</translation>
-    </message>
-    <message>
         <source>Snapshot chainstate Evo state is missing. Reindex is required.</source>
         <translation>Chýba stav Evo stavu reťazca snímky. Vyžaduje sa reindexácia.</translation>
     </message>
     <message>
         <source>Socket not initialized, cannot send message</source>
         <translation>Socket nie je inicializovaný, nie je možné odoslať správu</translation>
-    </message>
-    <message>
-        <source>System error while flushing: %s</source>
-        <translation>Systémová chyba pri zápise na disk: %s</translation>
-    </message>
-    <message>
-        <source>System error while loading external block file: %s</source>
-        <translation>Systémová chyba pri načítaní externého súboru blokov: %s</translation>
-    </message>
-    <message>
-        <source>System error while saving block to disk: %s</source>
-        <translation>Systémová chyba pri ukladaní bloku na disk: %s</translation>
     </message>
     <message>
         <source>The source code is available from %s.</source>

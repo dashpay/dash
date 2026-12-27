@@ -9922,6 +9922,10 @@ Aprove somente se esse endereço for seu, por exemplo em uma carteira de hardwar
         <translation>Enviado</translation>
     </message>
     <message>
+        <source>Payment to yourself</source>
+        <translation>Pagamento a si mesmo</translation>
+    </message>
+    <message>
         <source>Mined</source>
         <translation>Minerado</translation>
     </message>
@@ -10079,6 +10083,10 @@ Aprove somente se esse endereço for seu, por exemplo em uma carteira de hardwar
     <message>
         <source>%1 Collateral Payment</source>
         <translation>%1 Pagamento de Garantia</translation>
+    </message>
+    <message>
+        <source>To yourself</source>
+        <translation>Para você mesmo</translation>
     </message>
     <message>
         <source>Mined</source>
@@ -10903,6 +10911,10 @@ Não foi possível restaurar o backup da carteira.</translation>
         <translation>-maxmempool deve ser pelo menos %d MB</translation>
     </message>
     <message>
+        <source>A fatal internal error occurred, see debug.log for details</source>
+        <translation>Ocorreu um erro interno fatal, veja o debug.log para mais detalhes</translation>
+    </message>
+    <message>
         <source>Cannot set -forcednsseed to true when setting -dnsseed to false.</source>
         <translation>Não é possível definir -forcednsseed como verdadeiro quando -dnsseed está definido como falso.</translation>
     </message>
@@ -11089,6 +11101,10 @@ Não foi possível restaurar o backup da carteira.</translation>
     <message>
         <source>Not compatible with existing transactions.</source>
         <translation>Não é compatível com as transações existentes.</translation>
+    </message>
+    <message>
+        <source>Not enough file descriptors available.</source>
+        <translation>Não há descritores de arquivos disponíveis.</translation>
     </message>
     <message>
         <source>Not found pre-selected input %s</source>
@@ -11721,34 +11737,12 @@ Tente executar a versão mais recente do software.
         <translation>Erro ao iniciar/confirmar a transação de banco de dados do processo de remoção de transações da carteira</translation>
     </message>
     <message>
-        <source>Failed to calculate bump fees, because unconfirmed UTXOs depend on enormous cluster of unconfirmed transactions.</source>
-        <translation>Falha ao calcular as taxas de aceleração, porque UTXOs não confirmados dependem de um grupo enorme de transações não confirmadas.</translation>
-    </message>
-    <message>
-        <source>Failed to remove snapshot chainstate dir (%s). Manually remove it before restarting.
-</source>
-        <translation>Falha ao remover o diretório do chainstate do snapshot (%s). Remova-o manualmente antes de reiniciar.
-</translation>
-    </message>
-    <message>
         <source>Failed to remove the snapshot Evo state directory. Remove it manually before restarting.</source>
         <translation>Falha ao remover o diretório do estado Evo do snapshot. Remova-o manualmente antes de reiniciar.</translation>
     </message>
     <message>
-        <source>Flushing block file to disk failed. This is likely the result of an I/O error.</source>
-        <translation>Falha ao gravar o arquivo de blocos no disco. Isso provavelmente se deve a um erro de E/S.</translation>
-    </message>
-    <message>
-        <source>Flushing undo file to disk failed. This is likely the result of an I/O error.</source>
-        <translation>Falha ao gravar o arquivo de reversão no disco. Isso provavelmente se deve a um erro de E/S.</translation>
-    </message>
-    <message>
         <source>Governance is disabled because this node has already pruned the old blocks it needs to build the governance collateral index. Restart once with -reindex to enable governance; the blockchain will be downloaded again but the node stays pruned.</source>
         <translation>A governança está desativada porque este nó já podou os blocos antigos de que precisa para construir o índice de colaterais de governança. Reinicie uma vez com -reindex para ativar a governança; a blockchain será baixada novamente, mas o nó continuará podado.</translation>
-    </message>
-    <message>
-        <source>Rename of '%s' -&gt; '%s' failed. Cannot clean up the background chainstate leveldb directory.</source>
-        <translation>Falha ao renomear '%s' -&gt; '%s'. Não é possível limpar o diretório leveldb do chainstate em segundo plano.</translation>
     </message>
     <message>
         <source>Snapshot chainstate Evo state does not match its coins. Reindex is required.</source>
@@ -11799,28 +11793,12 @@ Tente executar a versão mais recente do software.
         <translation>-blockcompression requer uma compilação com suporte a zstd.</translation>
     </message>
     <message>
-        <source>A fatal internal error occurred, see debug.log for details: </source>
-        <translation>Ocorreu um erro interno fatal, veja o debug.log para mais detalhes: </translation>
-    </message>
-    <message>
         <source>Amount for a Platform address must be at least %s</source>
         <translation>O valor para um endereço da Platform deve ser de pelo menos %s</translation>
     </message>
     <message>
-        <source>Assumeutxo data not found for the given blockhash '%s'.</source>
-        <translation>Dados do assumeutxo não encontrados para o hash de bloco '%s'.</translation>
-    </message>
-    <message>
-        <source>Corrupt block found indicating potential hardware failure.</source>
-        <translation>Bloco corrompido encontrado, o que indica uma possível falha de hardware.</translation>
-    </message>
-    <message>
         <source>Could not derive the asset lock funding key</source>
         <translation>Não foi possível derivar a chave de financiamento do bloqueio de ativos</translation>
-    </message>
-    <message>
-        <source>Elliptic curve cryptography sanity check failure. %s is shutting down.</source>
-        <translation>O teste de integridade da criptografia de curva elíptica falhou. O %s está sendo desligado.</translation>
     </message>
     <message>
         <source>Error: Could not add watchonly tx %s to watchonly wallet</source>
@@ -11859,20 +11837,8 @@ Tente executar a versão mais recente do software.
         <translation>Falha ao obter a reserva de reanálise durante a inicialização da carteira</translation>
     </message>
     <message>
-        <source>Failed to connect best block (%s).</source>
-        <translation>Falha ao conectar o melhor bloco (%s).</translation>
-    </message>
-    <message>
-        <source>Failed to disconnect block.</source>
-        <translation>Falha ao desconectar o bloco.</translation>
-    </message>
-    <message>
         <source>Failed to finish the promotion of the snapshot Evo state.</source>
         <translation>Falha ao concluir a promoção do estado Evo do snapshot.</translation>
-    </message>
-    <message>
-        <source>Failed to read block.</source>
-        <translation>Falha ao ler o bloco.</translation>
     </message>
     <message>
         <source>Failed to start indexes, shutting down..</source>
@@ -11881,26 +11847,6 @@ Tente executar a versão mais recente do software.
     <message>
         <source>Failed to upgrade Evo database</source>
         <translation>Falha ao atualizar banco de dados Evo</translation>
-    </message>
-    <message>
-        <source>Failed to write block.</source>
-        <translation>Falha ao gravar o bloco.</translation>
-    </message>
-    <message>
-        <source>Failed to write to block index database.</source>
-        <translation>Falha ao gravar no banco de dados do índice de blocos.</translation>
-    </message>
-    <message>
-        <source>Failed to write to coin database.</source>
-        <translation>Falha ao gravar no banco de dados de moedas.</translation>
-    </message>
-    <message>
-        <source>Failed to write undo data.</source>
-        <translation>Falha ao gravar os dados de reversão.</translation>
-    </message>
-    <message>
-        <source>Failed to write witness data.</source>
-        <translation>Falha ao gravar os dados de testemunha.</translation>
     </message>
     <message>
         <source>Failure removing transaction: %s</source>
@@ -11943,10 +11889,6 @@ Tente executar a versão mais recente do software.
         <translation>Nenhum texto antes do delimitador de esquema, URL mal formada</translation>
     </message>
     <message>
-        <source>Not enough file descriptors available. %d available, %d required.</source>
-        <translation>Não há descritores de arquivos suficientes disponíveis. Disponíveis: %d; necessários: %d.</translation>
-    </message>
-    <message>
         <source>Only direction was set, no permissions: '%s'</source>
         <translation>Somente a direção foi definida, sem permissões: '%s'</translation>
     </message>
@@ -11955,28 +11897,12 @@ Tente executar a versão mais recente do software.
         <translation>A porta deve estar entre %d e %d, fornecido %d</translation>
     </message>
     <message>
-        <source>Post-quantum outputs are not active on this chain</source>
-        <translation>As saídas pós-quânticas não estão ativas nesta cadeia</translation>
-    </message>
-    <message>
         <source>Snapshot chainstate Evo state is missing. Reindex is required.</source>
         <translation>O estado Evo do chainstate do snapshot está ausente. É necessário reindexar.</translation>
     </message>
     <message>
         <source>Socket not initialized, cannot send message</source>
         <translation>Socket não inicializado, não é possível enviar mensagem</translation>
-    </message>
-    <message>
-        <source>System error while flushing: %s</source>
-        <translation>Erro do sistema ao gravar no disco: %s</translation>
-    </message>
-    <message>
-        <source>System error while loading external block file: %s</source>
-        <translation>Erro do sistema ao carregar um arquivo de blocos externo: %s</translation>
-    </message>
-    <message>
-        <source>System error while saving block to disk: %s</source>
-        <translation>Erro do sistema ao salvar um bloco no disco: %s</translation>
     </message>
     <message>
         <source>The source code is available from %s.</source>

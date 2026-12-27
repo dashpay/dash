@@ -9923,6 +9923,10 @@ Keur alleen goed als dat adres van u is, bijvoorbeeld op een hardware-portemonne
         <translation>Verzonden aan</translation>
     </message>
     <message>
+        <source>Payment to yourself</source>
+        <translation>Betaling aan uzelf</translation>
+    </message>
+    <message>
         <source>Mined</source>
         <translation>Gedolven</translation>
     </message>
@@ -10080,6 +10084,10 @@ Keur alleen goed als dat adres van u is, bijvoorbeeld op een hardware-portemonne
     <message>
         <source>%1 Collateral Payment</source>
         <translation>%1 Onderpand Betaling</translation>
+    </message>
+    <message>
+        <source>To yourself</source>
+        <translation>Aan uzelf</translation>
     </message>
     <message>
         <source>Mined</source>
@@ -10904,6 +10912,10 @@ Kan back-up van portemonnee niet herstellen.</translation>
         <translation>-maxmempool moet minstens %d MB zijn</translation>
     </message>
     <message>
+        <source>A fatal internal error occurred, see debug.log for details</source>
+        <translation>Er is een fatale interne fout opgetreden, zie debug.log voor details</translation>
+    </message>
+    <message>
         <source>Cannot set -forcednsseed to true when setting -dnsseed to false.</source>
         <translation>Kan -forcednsseed niet op true zetten wanneer -dnsseed op false staat.</translation>
     </message>
@@ -11090,6 +11102,10 @@ Kan back-up van portemonnee niet herstellen.</translation>
     <message>
         <source>Not compatible with existing transactions.</source>
         <translation>Niet compatibel met bestaande transacties.</translation>
+    </message>
+    <message>
+        <source>Not enough file descriptors available.</source>
+        <translation>Niet genoeg file descriptors beschikbaar.</translation>
     </message>
     <message>
         <source>Not found pre-selected input %s</source>
@@ -11722,34 +11738,12 @@ Probeer de nieuwste softwareversie uit te voeren.
         <translation>Fout bij het starten/vastleggen van de databasetransactie voor het verwijderen van portemonneetransacties</translation>
     </message>
     <message>
-        <source>Failed to calculate bump fees, because unconfirmed UTXOs depend on enormous cluster of unconfirmed transactions.</source>
-        <translation>Berekenen van de extra kosten voor versnelling mislukt, omdat onbevestigde UTXO's afhankelijk zijn van een enorm cluster van onbevestigde transacties.</translation>
-    </message>
-    <message>
-        <source>Failed to remove snapshot chainstate dir (%s). Manually remove it before restarting.
-</source>
-        <translation>Kon de map met de snapshot-chainstate (%s) niet verwijderen. Verwijder die handmatig voordat u opnieuw start.
-</translation>
-    </message>
-    <message>
         <source>Failed to remove the snapshot Evo state directory. Remove it manually before restarting.</source>
         <translation>Kon de map met de Evo-status van de snapshot niet verwijderen. Verwijder die handmatig voordat u opnieuw start.</translation>
     </message>
     <message>
-        <source>Flushing block file to disk failed. This is likely the result of an I/O error.</source>
-        <translation>Wegschrijven van het blokbestand naar schijf mislukt. Dit komt waarschijnlijk door een I/O-fout.</translation>
-    </message>
-    <message>
-        <source>Flushing undo file to disk failed. This is likely the result of an I/O error.</source>
-        <translation>Wegschrijven van het undo-bestand naar schijf mislukt. Dit komt waarschijnlijk door een I/O-fout.</translation>
-    </message>
-    <message>
         <source>Governance is disabled because this node has already pruned the old blocks it needs to build the governance collateral index. Restart once with -reindex to enable governance; the blockchain will be downloaded again but the node stays pruned.</source>
         <translation>Governance is uitgeschakeld omdat deze node de oude blokken die nodig zijn om de governance-onderpandindex op te bouwen al heeft gepruned. Start één keer opnieuw met -reindex om governance in te schakelen; de blockchain wordt opnieuw gedownload, maar de node blijft gepruned.</translation>
-    </message>
-    <message>
-        <source>Rename of '%s' -&gt; '%s' failed. Cannot clean up the background chainstate leveldb directory.</source>
-        <translation>Hernoemen van '%s' -&gt; '%s' mislukt. Kan de leveldb-map van de achtergrond-chainstate niet opruimen.</translation>
     </message>
     <message>
         <source>Snapshot chainstate Evo state does not match its coins. Reindex is required.</source>
@@ -11800,28 +11794,12 @@ Probeer de nieuwste softwareversie uit te voeren.
         <translation>-blockcompression vereist een build met zstd-ondersteuning.</translation>
     </message>
     <message>
-        <source>A fatal internal error occurred, see debug.log for details: </source>
-        <translation>Er is een fatale interne fout opgetreden, zie debug.log voor details: </translation>
-    </message>
-    <message>
         <source>Amount for a Platform address must be at least %s</source>
         <translation>Het bedrag voor een Platform-adres moet minimaal %s zijn</translation>
     </message>
     <message>
-        <source>Assumeutxo data not found for the given blockhash '%s'.</source>
-        <translation>Geen assumeutxo-gegevens gevonden voor de opgegeven blokhash '%s'.</translation>
-    </message>
-    <message>
-        <source>Corrupt block found indicating potential hardware failure.</source>
-        <translation>Beschadigd blok gevonden, wat wijst op een mogelijke hardwarefout.</translation>
-    </message>
-    <message>
         <source>Could not derive the asset lock funding key</source>
         <translation>Kon de financieringssleutel voor de asset lock niet afleiden</translation>
-    </message>
-    <message>
-        <source>Elliptic curve cryptography sanity check failure. %s is shutting down.</source>
-        <translation>Sanity check van de elliptische-krommecryptografie mislukt. %s is aan het afsluiten.</translation>
     </message>
     <message>
         <source>Error: Could not add watchonly tx %s to watchonly wallet</source>
@@ -11860,20 +11838,8 @@ Probeer de nieuwste softwareversie uit te voeren.
         <translation>Kon de reservering voor het herscannen niet verkrijgen tijdens het initialiseren van de portemonnee</translation>
     </message>
     <message>
-        <source>Failed to connect best block (%s).</source>
-        <translation>Verbinden van het beste blok mislukt (%s).</translation>
-    </message>
-    <message>
-        <source>Failed to disconnect block.</source>
-        <translation>Loskoppelen van blok mislukt.</translation>
-    </message>
-    <message>
         <source>Failed to finish the promotion of the snapshot Evo state.</source>
         <translation>Kon de promotie van de Evo-status van de snapshot niet afronden.</translation>
-    </message>
-    <message>
-        <source>Failed to read block.</source>
-        <translation>Lezen van blok mislukt.</translation>
     </message>
     <message>
         <source>Failed to start indexes, shutting down..</source>
@@ -11882,26 +11848,6 @@ Probeer de nieuwste softwareversie uit te voeren.
     <message>
         <source>Failed to upgrade Evo database</source>
         <translation>Upgraden van Evo-database mislukt</translation>
-    </message>
-    <message>
-        <source>Failed to write block.</source>
-        <translation>Schrijven van blok mislukt.</translation>
-    </message>
-    <message>
-        <source>Failed to write to block index database.</source>
-        <translation>Schrijven naar de blokindexdatabase mislukt.</translation>
-    </message>
-    <message>
-        <source>Failed to write to coin database.</source>
-        <translation>Schrijven naar de muntendatabase mislukt.</translation>
-    </message>
-    <message>
-        <source>Failed to write undo data.</source>
-        <translation>Schrijven van undo-gegevens mislukt.</translation>
-    </message>
-    <message>
-        <source>Failed to write witness data.</source>
-        <translation>Schrijven van witness-gegevens mislukt.</translation>
     </message>
     <message>
         <source>Failure removing transaction: %s</source>
@@ -11944,10 +11890,6 @@ Probeer de nieuwste softwareversie uit te voeren.
         <translation>Geen tekst voor het schema-scheidingsteken, ongeldige URL</translation>
     </message>
     <message>
-        <source>Not enough file descriptors available. %d available, %d required.</source>
-        <translation>Niet genoeg file descriptors beschikbaar. %d beschikbaar, %d vereist.</translation>
-    </message>
-    <message>
         <source>Only direction was set, no permissions: '%s'</source>
         <translation>Alleen de richting is ingesteld, geen machtigingen: '%s'</translation>
     </message>
@@ -11956,28 +11898,12 @@ Probeer de nieuwste softwareversie uit te voeren.
         <translation>Poort moet tussen %d en %d liggen, opgegeven %d</translation>
     </message>
     <message>
-        <source>Post-quantum outputs are not active on this chain</source>
-        <translation>Post-quantum-outputs zijn niet actief op deze keten</translation>
-    </message>
-    <message>
         <source>Snapshot chainstate Evo state is missing. Reindex is required.</source>
         <translation>De Evo-status van de snapshot-chainstate ontbreekt. Een reindex is vereist.</translation>
     </message>
     <message>
         <source>Socket not initialized, cannot send message</source>
         <translation>Socket niet geïnitialiseerd, kan bericht niet verzenden</translation>
-    </message>
-    <message>
-        <source>System error while flushing: %s</source>
-        <translation>Systeemfout tijdens het wegschrijven naar schijf: %s</translation>
-    </message>
-    <message>
-        <source>System error while loading external block file: %s</source>
-        <translation>Systeemfout tijdens het laden van een extern blokbestand: %s</translation>
-    </message>
-    <message>
-        <source>System error while saving block to disk: %s</source>
-        <translation>Systeemfout tijdens het opslaan van een blok op schijf: %s</translation>
     </message>
     <message>
         <source>The source code is available from %s.</source>

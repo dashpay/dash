@@ -9922,6 +9922,10 @@ Chỉ phê duyệt nếu địa chỉ đó là của bạn, ví dụ trên một
         <translation>Gửi đến</translation>
     </message>
     <message>
+        <source>Payment to yourself</source>
+        <translation>Trả cho bản thân bạn</translation>
+    </message>
+    <message>
         <source>Mined</source>
         <translation>Được đào</translation>
     </message>
@@ -10079,6 +10083,10 @@ Chỉ phê duyệt nếu địa chỉ đó là của bạn, ví dụ trên một
     <message>
         <source>%1 Collateral Payment</source>
         <translation>%1 Thanh toán ký quỹ</translation>
+    </message>
+    <message>
+        <source>To yourself</source>
+        <translation>Đến bản thân bạn</translation>
     </message>
     <message>
         <source>Mined</source>
@@ -10903,6 +10911,10 @@ Không thể khôi phục bản sao lưu của ví.</translation>
         <translation>-maxmempool phải ít nhất %d MB</translation>
     </message>
     <message>
+        <source>A fatal internal error occurred, see debug.log for details</source>
+        <translation>Đã xảy ra lỗi nội bộ nghiêm trọng, xem debug.log để biết chi tiết</translation>
+    </message>
+    <message>
         <source>Cannot set -forcednsseed to true when setting -dnsseed to false.</source>
         <translation>Không thể đặt -forcednsseed thành true khi -dnsseed được đặt thành false.</translation>
     </message>
@@ -11089,6 +11101,10 @@ Không thể khôi phục bản sao lưu của ví.</translation>
     <message>
         <source>Not compatible with existing transactions.</source>
         <translation>Không tương thích với các giao dịch hiện tại.</translation>
+    </message>
+    <message>
+        <source>Not enough file descriptors available.</source>
+        <translation>Chưa có đủ thông tin mô tả tệp.</translation>
     </message>
     <message>
         <source>Not found pre-selected input %s</source>
@@ -11721,34 +11737,12 @@ Vui lòng thử chạy phiên bản phần mềm mới nhất.
         <translation>Lỗi khi bắt đầu/commit giao dịch cơ sở dữ liệu cho quá trình xóa giao dịch của ví</translation>
     </message>
     <message>
-        <source>Failed to calculate bump fees, because unconfirmed UTXOs depend on enormous cluster of unconfirmed transactions.</source>
-        <translation>Không thể tính phí tăng tốc vì các UTXO chưa xác nhận phụ thuộc vào một cụm rất lớn các giao dịch chưa xác nhận.</translation>
-    </message>
-    <message>
-        <source>Failed to remove snapshot chainstate dir (%s). Manually remove it before restarting.
-</source>
-        <translation>Không thể xóa thư mục chainstate của snapshot (%s). Hãy xóa thủ công trước khi khởi động lại.
-</translation>
-    </message>
-    <message>
         <source>Failed to remove the snapshot Evo state directory. Remove it manually before restarting.</source>
         <translation>Không thể xóa thư mục trạng thái Evo của snapshot. Hãy xóa thủ công trước khi khởi động lại.</translation>
     </message>
     <message>
-        <source>Flushing block file to disk failed. This is likely the result of an I/O error.</source>
-        <translation>Không thể ghi tệp khối xuống đĩa. Nguyên nhân có thể là lỗi I/O.</translation>
-    </message>
-    <message>
-        <source>Flushing undo file to disk failed. This is likely the result of an I/O error.</source>
-        <translation>Không thể ghi tệp hoàn tác xuống đĩa. Nguyên nhân có thể là lỗi I/O.</translation>
-    </message>
-    <message>
         <source>Governance is disabled because this node has already pruned the old blocks it needs to build the governance collateral index. Restart once with -reindex to enable governance; the blockchain will be downloaded again but the node stays pruned.</source>
         <translation>Quản trị bị tắt vì nút này đã cắt tỉa các khối cũ cần để xây dựng chỉ mục tài sản thế chấp quản trị. Hãy khởi động lại một lần với -reindex để bật quản trị; blockchain sẽ được tải xuống lại nhưng nút vẫn ở chế độ cắt tỉa.</translation>
-    </message>
-    <message>
-        <source>Rename of '%s' -&gt; '%s' failed. Cannot clean up the background chainstate leveldb directory.</source>
-        <translation>Không thể đổi tên '%s' -&gt; '%s'. Không thể dọn dẹp thư mục leveldb của chainstate chạy nền.</translation>
     </message>
     <message>
         <source>Snapshot chainstate Evo state does not match its coins. Reindex is required.</source>
@@ -11799,28 +11793,12 @@ Vui lòng thử chạy phiên bản phần mềm mới nhất.
         <translation>-blockcompression cần một bản dựng có hỗ trợ zstd.</translation>
     </message>
     <message>
-        <source>A fatal internal error occurred, see debug.log for details: </source>
-        <translation>Đã xảy ra lỗi nội bộ nghiêm trọng, xem debug.log để biết chi tiết: </translation>
-    </message>
-    <message>
         <source>Amount for a Platform address must be at least %s</source>
         <translation>Số tiền gửi đến địa chỉ Platform phải ít nhất %s</translation>
     </message>
     <message>
-        <source>Assumeutxo data not found for the given blockhash '%s'.</source>
-        <translation>Không tìm thấy dữ liệu assumeutxo cho mã băm khối '%s'.</translation>
-    </message>
-    <message>
-        <source>Corrupt block found indicating potential hardware failure.</source>
-        <translation>Phát hiện khối bị hỏng, cho thấy phần cứng có thể gặp sự cố.</translation>
-    </message>
-    <message>
         <source>Could not derive the asset lock funding key</source>
         <translation>Không thể dẫn xuất khóa cấp vốn cho khóa tài sản (asset lock)</translation>
-    </message>
-    <message>
-        <source>Elliptic curve cryptography sanity check failure. %s is shutting down.</source>
-        <translation>Kiểm tra mật mã đường cong elliptic thất bại. %s đang tắt.</translation>
     </message>
     <message>
         <source>Error: Could not add watchonly tx %s to watchonly wallet</source>
@@ -11859,20 +11837,8 @@ Vui lòng thử chạy phiên bản phần mềm mới nhất.
         <translation>Không thể giành quyền quét lại trong quá trình khởi tạo ví</translation>
     </message>
     <message>
-        <source>Failed to connect best block (%s).</source>
-        <translation>Không thể kết nối khối tốt nhất (%s).</translation>
-    </message>
-    <message>
-        <source>Failed to disconnect block.</source>
-        <translation>Không thể ngắt kết nối khối.</translation>
-    </message>
-    <message>
         <source>Failed to finish the promotion of the snapshot Evo state.</source>
         <translation>Không thể hoàn tất việc thăng cấp trạng thái Evo của snapshot.</translation>
-    </message>
-    <message>
-        <source>Failed to read block.</source>
-        <translation>Không thể đọc khối.</translation>
     </message>
     <message>
         <source>Failed to start indexes, shutting down..</source>
@@ -11881,26 +11847,6 @@ Vui lòng thử chạy phiên bản phần mềm mới nhất.
     <message>
         <source>Failed to upgrade Evo database</source>
         <translation>Không thể nâng cấp cơ sở dữ liệu Evo</translation>
-    </message>
-    <message>
-        <source>Failed to write block.</source>
-        <translation>Không thể ghi khối.</translation>
-    </message>
-    <message>
-        <source>Failed to write to block index database.</source>
-        <translation>Không thể ghi vào cơ sở dữ liệu chỉ mục khối.</translation>
-    </message>
-    <message>
-        <source>Failed to write to coin database.</source>
-        <translation>Không thể ghi vào cơ sở dữ liệu coin.</translation>
-    </message>
-    <message>
-        <source>Failed to write undo data.</source>
-        <translation>Không thể ghi dữ liệu hoàn tác.</translation>
-    </message>
-    <message>
-        <source>Failed to write witness data.</source>
-        <translation>Không thể ghi dữ liệu witness.</translation>
     </message>
     <message>
         <source>Failure removing transaction: %s</source>
@@ -11943,10 +11889,6 @@ Vui lòng thử chạy phiên bản phần mềm mới nhất.
         <translation>Không có văn bản trước dấu phân cách scheme, URL không đúng định dạng</translation>
     </message>
     <message>
-        <source>Not enough file descriptors available. %d available, %d required.</source>
-        <translation>Không đủ bộ mô tả tệp. Hiện có %d, cần %d.</translation>
-    </message>
-    <message>
         <source>Only direction was set, no permissions: '%s'</source>
         <translation>Chỉ đặt hướng, không có quyền nào: '%s'</translation>
     </message>
@@ -11955,28 +11897,12 @@ Vui lòng thử chạy phiên bản phần mềm mới nhất.
         <translation>Cổng phải nằm giữa %d và %d, đã cung cấp %d</translation>
     </message>
     <message>
-        <source>Post-quantum outputs are not active on this chain</source>
-        <translation>Các đầu ra hậu lượng tử chưa được kích hoạt trên chuỗi này</translation>
-    </message>
-    <message>
         <source>Snapshot chainstate Evo state is missing. Reindex is required.</source>
         <translation>Thiếu trạng thái Evo của chainstate snapshot. Cần lập chỉ mục lại (reindex).</translation>
     </message>
     <message>
         <source>Socket not initialized, cannot send message</source>
         <translation>Socket chưa được khởi tạo, không thể gửi tin nhắn</translation>
-    </message>
-    <message>
-        <source>System error while flushing: %s</source>
-        <translation>Lỗi hệ thống khi ghi xuống đĩa: %s</translation>
-    </message>
-    <message>
-        <source>System error while loading external block file: %s</source>
-        <translation>Lỗi hệ thống khi nạp tệp khối bên ngoài: %s</translation>
-    </message>
-    <message>
-        <source>System error while saving block to disk: %s</source>
-        <translation>Lỗi hệ thống khi lưu khối vào đĩa: %s</translation>
     </message>
     <message>
         <source>The source code is available from %s.</source>

@@ -9922,6 +9922,10 @@ Approve only if that address is yours, for example on a hardware wallet. Approve
         <translation>送金先</translation>
     </message>
     <message>
+        <source>Payment to yourself</source>
+        <translation>自分自身への支払い</translation>
+    </message>
+    <message>
         <source>Mined</source>
         <translation>マイニング済</translation>
     </message>
@@ -10079,6 +10083,10 @@ Approve only if that address is yours, for example on a hardware wallet. Approve
     <message>
         <source>%1 Collateral Payment</source>
         <translation>%1 担保の支払い</translation>
+    </message>
+    <message>
+        <source>To yourself</source>
+        <translation>自分自身へ</translation>
     </message>
     <message>
         <source>Mined</source>
@@ -10903,6 +10911,10 @@ Unable to restore backup of wallet.</source>
         <translation>-maxmempoolは最低でも %d MB必要です</translation>
     </message>
     <message>
+        <source>A fatal internal error occurred, see debug.log for details</source>
+        <translation>致命的な内部エラーが発生しました。詳細は、debug.logを参照してください。</translation>
+    </message>
+    <message>
         <source>Cannot set -forcednsseed to true when setting -dnsseed to false.</source>
         <translation>-dnsseedがfalseに設定されている場合、-forcednsseedをtrueに設定することはできません。</translation>
     </message>
@@ -11089,6 +11101,10 @@ Unable to restore backup of wallet.</source>
     <message>
         <source>Not compatible with existing transactions.</source>
         <translation>既存のトランザクションと互換性がありません。</translation>
+    </message>
+    <message>
+        <source>Not enough file descriptors available.</source>
+        <translation>使用可能なファイルディスクリプタが不足しています。</translation>
     </message>
     <message>
         <source>Not found pre-selected input %s</source>
@@ -11721,34 +11737,12 @@ Please try running the latest software version.
         <translation>ウォレットのトランザクション削除処理のためのデータベーストランザクションの開始またはコミット中にエラーが発生しました</translation>
     </message>
     <message>
-        <source>Failed to calculate bump fees, because unconfirmed UTXOs depend on enormous cluster of unconfirmed transactions.</source>
-        <translation>未確認のUTXOが未確認トランザクションの巨大なクラスターに依存しているため、処理を早めるための追加手数料を計算できませんでした。</translation>
-    </message>
-    <message>
-        <source>Failed to remove snapshot chainstate dir (%s). Manually remove it before restarting.
-</source>
-        <translation>スナップショットのチェーンステートのディレクトリ (%s) を削除できませんでした。再起動する前に手動で削除してください。
-</translation>
-    </message>
-    <message>
         <source>Failed to remove the snapshot Evo state directory. Remove it manually before restarting.</source>
         <translation>スナップショットのEvoステートのディレクトリを削除できませんでした。再起動する前に手動で削除してください。</translation>
     </message>
     <message>
-        <source>Flushing block file to disk failed. This is likely the result of an I/O error.</source>
-        <translation>ブロックファイルのディスクへの書き込みに失敗しました。I/Oエラーが原因と考えられます。</translation>
-    </message>
-    <message>
-        <source>Flushing undo file to disk failed. This is likely the result of an I/O error.</source>
-        <translation>undoファイルのディスクへの書き込みに失敗しました。I/Oエラーが原因と考えられます。</translation>
-    </message>
-    <message>
         <source>Governance is disabled because this node has already pruned the old blocks it needs to build the governance collateral index. Restart once with -reindex to enable governance; the blockchain will be downloaded again but the node stays pruned.</source>
         <translation>このノードは、ガバナンス担保インデックスの構築に必要な古いブロックをすでに剪定しているため、ガバナンスが無効になっています。ガバナンスを有効にするには、-reindex を付けて一度再起動してください。ブロックチェーンは再度ダウンロードされますが、ノードは剪定されたままです。</translation>
-    </message>
-    <message>
-        <source>Rename of '%s' -&gt; '%s' failed. Cannot clean up the background chainstate leveldb directory.</source>
-        <translation>'%s' -&gt; '%s' の名前変更に失敗しました。バックグラウンドのチェーンステートの leveldb ディレクトリをクリーンアップできません。</translation>
     </message>
     <message>
         <source>Snapshot chainstate Evo state does not match its coins. Reindex is required.</source>
@@ -11799,28 +11793,12 @@ Please try running the latest software version.
         <translation>-blockcompression を使用するには、zstd をサポートするビルドが必要です。</translation>
     </message>
     <message>
-        <source>A fatal internal error occurred, see debug.log for details: </source>
-        <translation>致命的な内部エラーが発生しました。詳細は、debug.logを参照してください: </translation>
-    </message>
-    <message>
         <source>Amount for a Platform address must be at least %s</source>
         <translation>プラットフォームアドレスへの金額は、少なくとも %s である必要があります</translation>
     </message>
     <message>
-        <source>Assumeutxo data not found for the given blockhash '%s'.</source>
-        <translation>指定されたブロックハッシュ '%s' の assumeutxo データが見つかりません。</translation>
-    </message>
-    <message>
-        <source>Corrupt block found indicating potential hardware failure.</source>
-        <translation>破損したブロックが見つかりました。ハードウェア障害の可能性があります。</translation>
-    </message>
-    <message>
         <source>Could not derive the asset lock funding key</source>
         <translation>アセットロックの資金用キーを導出できませんでした</translation>
-    </message>
-    <message>
-        <source>Elliptic curve cryptography sanity check failure. %s is shutting down.</source>
-        <translation>楕円曲線暗号の健全性チェックに失敗しました。%s を終了します。</translation>
     </message>
     <message>
         <source>Error: Could not add watchonly tx %s to watchonly wallet</source>
@@ -11859,20 +11837,8 @@ Please try running the latest software version.
         <translation>ウォレットの初期化中に再スキャンの予約を取得できませんでした</translation>
     </message>
     <message>
-        <source>Failed to connect best block (%s).</source>
-        <translation>最良ブロックの接続に失敗しました (%s)。</translation>
-    </message>
-    <message>
-        <source>Failed to disconnect block.</source>
-        <translation>ブロックの切断に失敗しました。</translation>
-    </message>
-    <message>
         <source>Failed to finish the promotion of the snapshot Evo state.</source>
         <translation>スナップショットのEvoステートの昇格を完了できませんでした。</translation>
-    </message>
-    <message>
-        <source>Failed to read block.</source>
-        <translation>ブロックの読み込みに失敗しました。</translation>
     </message>
     <message>
         <source>Failed to start indexes, shutting down..</source>
@@ -11881,26 +11847,6 @@ Please try running the latest software version.
     <message>
         <source>Failed to upgrade Evo database</source>
         <translation>Evo データベースのアップグレードに失敗しました</translation>
-    </message>
-    <message>
-        <source>Failed to write block.</source>
-        <translation>ブロックの書き込みに失敗しました。</translation>
-    </message>
-    <message>
-        <source>Failed to write to block index database.</source>
-        <translation>ブロックインデックスデータベースへの書き込みに失敗しました。</translation>
-    </message>
-    <message>
-        <source>Failed to write to coin database.</source>
-        <translation>コインデータベースへの書き込みに失敗しました。</translation>
-    </message>
-    <message>
-        <source>Failed to write undo data.</source>
-        <translation>undoデータの書き込みに失敗しました。</translation>
-    </message>
-    <message>
-        <source>Failed to write witness data.</source>
-        <translation>witnessデータの書き込みに失敗しました。</translation>
     </message>
     <message>
         <source>Failure removing transaction: %s</source>
@@ -11943,10 +11889,6 @@ Please try running the latest software version.
         <translation>スキーム区切り文字の前にテキストがありません、不正な形式のURL</translation>
     </message>
     <message>
-        <source>Not enough file descriptors available. %d available, %d required.</source>
-        <translation>使用可能なファイルディスクリプタが不足しています。使用可能: %d、必要: %d。</translation>
-    </message>
-    <message>
         <source>Only direction was set, no permissions: '%s'</source>
         <translation>方向のみが設定され、許可が設定されていません：「%s」</translation>
     </message>
@@ -11955,28 +11897,12 @@ Please try running the latest software version.
         <translation>ポートは %d から %d の間でなければなりません、指定されたのは %d です</translation>
     </message>
     <message>
-        <source>Post-quantum outputs are not active on this chain</source>
-        <translation>このチェーンでは耐量子アウトプットは有効になっていません</translation>
-    </message>
-    <message>
         <source>Snapshot chainstate Evo state is missing. Reindex is required.</source>
         <translation>スナップショットのチェーンステートのEvoステートがありません。インデックスの再構築が必要です。</translation>
     </message>
     <message>
         <source>Socket not initialized, cannot send message</source>
         <translation>ソケットが初期化されていません、メッセージを送信できません</translation>
-    </message>
-    <message>
-        <source>System error while flushing: %s</source>
-        <translation>ディスクへの書き込み中にシステムエラーが発生しました: %s</translation>
-    </message>
-    <message>
-        <source>System error while loading external block file: %s</source>
-        <translation>外部ブロックファイルの読み込み中にシステムエラーが発生しました: %s</translation>
-    </message>
-    <message>
-        <source>System error while saving block to disk: %s</source>
-        <translation>ブロックをディスクに保存中にシステムエラーが発生しました: %s</translation>
     </message>
     <message>
         <source>The source code is available from %s.</source>

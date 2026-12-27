@@ -9922,6 +9922,10 @@ Approve only if that address is yours, for example on a hardware wallet. Approve
         <translation>보낸 주소</translation>
     </message>
     <message>
+        <source>Payment to yourself</source>
+        <translation>자신에게 지불</translation>
+    </message>
+    <message>
         <source>Mined</source>
         <translation>채굴</translation>
     </message>
@@ -10079,6 +10083,10 @@ Approve only if that address is yours, for example on a hardware wallet. Approve
     <message>
         <source>%1 Collateral Payment</source>
         <translation>%1 콜래트럴 지불</translation>
+    </message>
+    <message>
+        <source>To yourself</source>
+        <translation>나에게</translation>
     </message>
     <message>
         <source>Mined</source>
@@ -10903,6 +10911,10 @@ Unable to restore backup of wallet.</source>
         <translation>-maxmempool은 최소한 %d MB가 필요합니다</translation>
     </message>
     <message>
+        <source>A fatal internal error occurred, see debug.log for details</source>
+        <translation>치명적인 내부 오류가 발생했습니다. 자세한 내용은 debug.log 에서 확인하십시오.</translation>
+    </message>
+    <message>
         <source>Cannot set -forcednsseed to true when setting -dnsseed to false.</source>
         <translation>-dnsseed가 false로 설정된 경우 -forcednsseed를 true로 설정할 수 없습니다.</translation>
     </message>
@@ -11089,6 +11101,10 @@ Unable to restore backup of wallet.</source>
     <message>
         <source>Not compatible with existing transactions.</source>
         <translation>기존의 거래와 호환 할 수 없습니다.</translation>
+    </message>
+    <message>
+        <source>Not enough file descriptors available.</source>
+        <translation>사용 가능한 파일 설명자가 부족합니다.</translation>
     </message>
     <message>
         <source>Not found pre-selected input %s</source>
@@ -11721,34 +11737,12 @@ Please try running the latest software version.
         <translation>지갑 거래 제거 과정을 위한 데이터베이스 트랜잭션을 시작/커밋하는 중 오류 발생</translation>
     </message>
     <message>
-        <source>Failed to calculate bump fees, because unconfirmed UTXOs depend on enormous cluster of unconfirmed transactions.</source>
-        <translation>확인되지 않은 UTXO가 확인되지 않은 거래의 거대한 묶음에 의존하고 있어 수수료 인상액을 계산하지 못했습니다.</translation>
-    </message>
-    <message>
-        <source>Failed to remove snapshot chainstate dir (%s). Manually remove it before restarting.
-</source>
-        <translation>스냅샷 체인스테이트 디렉토리(%s)를 제거하지 못했습니다. 다시 시작하기 전에 직접 제거하세요.
-</translation>
-    </message>
-    <message>
         <source>Failed to remove the snapshot Evo state directory. Remove it manually before restarting.</source>
         <translation>스냅샷 Evo 상태 디렉토리를 제거하지 못했습니다. 다시 시작하기 전에 직접 제거하세요.</translation>
     </message>
     <message>
-        <source>Flushing block file to disk failed. This is likely the result of an I/O error.</source>
-        <translation>블록 파일을 디스크에 기록하지 못했습니다. I/O 오류 때문일 가능성이 높습니다.</translation>
-    </message>
-    <message>
-        <source>Flushing undo file to disk failed. This is likely the result of an I/O error.</source>
-        <translation>실행 취소 파일을 디스크에 기록하지 못했습니다. I/O 오류 때문일 가능성이 높습니다.</translation>
-    </message>
-    <message>
         <source>Governance is disabled because this node has already pruned the old blocks it needs to build the governance collateral index. Restart once with -reindex to enable governance; the blockchain will be downloaded again but the node stays pruned.</source>
         <translation>이 노드가 거버넌스 담보 인덱스를 구축하는 데 필요한 이전 블록을 이미 축소했기 때문에 거버넌스가 비활성화되었습니다. 거버넌스를 활성화하려면 -reindex로 한 번 다시 시작하세요. 블록체인을 다시 다운로드하지만 노드는 축소된 상태로 유지됩니다.</translation>
-    </message>
-    <message>
-        <source>Rename of '%s' -&gt; '%s' failed. Cannot clean up the background chainstate leveldb directory.</source>
-        <translation>'%s' -&gt; '%s' 이름 변경에 실패했습니다. 백그라운드 체인스테이트의 leveldb 디렉토리를 정리할 수 없습니다.</translation>
     </message>
     <message>
         <source>Snapshot chainstate Evo state does not match its coins. Reindex is required.</source>
@@ -11799,28 +11793,12 @@ Please try running the latest software version.
         <translation>-blockcompression을 사용하려면 zstd를 지원하는 빌드가 필요합니다.</translation>
     </message>
     <message>
-        <source>A fatal internal error occurred, see debug.log for details: </source>
-        <translation>치명적인 내부 오류가 발생했습니다. 자세한 내용은 debug.log 에서 확인하십시오: </translation>
-    </message>
-    <message>
         <source>Amount for a Platform address must be at least %s</source>
         <translation>플랫폼 주소로 보내는 금액은 최소 %s여야 합니다</translation>
     </message>
     <message>
-        <source>Assumeutxo data not found for the given blockhash '%s'.</source>
-        <translation>주어진 블록 해시 '%s'에 대한 assumeutxo 데이터를 찾을 수 없습니다.</translation>
-    </message>
-    <message>
-        <source>Corrupt block found indicating potential hardware failure.</source>
-        <translation>손상된 블록이 발견되었습니다. 하드웨어 고장일 수 있습니다.</translation>
-    </message>
-    <message>
         <source>Could not derive the asset lock funding key</source>
         <translation>에셋 락 자금 키를 파생할 수 없습니다</translation>
-    </message>
-    <message>
-        <source>Elliptic curve cryptography sanity check failure. %s is shutting down.</source>
-        <translation>타원 곡선 암호 정상 여부 검사에 실패하였습니다. %s가 종료됩니다.</translation>
     </message>
     <message>
         <source>Error: Could not add watchonly tx %s to watchonly wallet</source>
@@ -11859,20 +11837,8 @@ Please try running the latest software version.
         <translation>지갑 초기화 중 재스캔 예약을 확보하지 못했습니다</translation>
     </message>
     <message>
-        <source>Failed to connect best block (%s).</source>
-        <translation>최적 블록을 연결하지 못했습니다(%s).</translation>
-    </message>
-    <message>
-        <source>Failed to disconnect block.</source>
-        <translation>블록 연결을 해제하지 못했습니다.</translation>
-    </message>
-    <message>
         <source>Failed to finish the promotion of the snapshot Evo state.</source>
         <translation>스냅샷 Evo 상태의 승격을 완료하지 못했습니다.</translation>
-    </message>
-    <message>
-        <source>Failed to read block.</source>
-        <translation>블록을 읽지 못했습니다.</translation>
     </message>
     <message>
         <source>Failed to start indexes, shutting down..</source>
@@ -11881,26 +11847,6 @@ Please try running the latest software version.
     <message>
         <source>Failed to upgrade Evo database</source>
         <translation>Evo 데이터베이스 업그레이드 실패</translation>
-    </message>
-    <message>
-        <source>Failed to write block.</source>
-        <translation>블록을 기록하지 못했습니다.</translation>
-    </message>
-    <message>
-        <source>Failed to write to block index database.</source>
-        <translation>블록 인덱스 데이터베이스에 기록하지 못했습니다.</translation>
-    </message>
-    <message>
-        <source>Failed to write to coin database.</source>
-        <translation>코인 데이터베이스에 기록하지 못했습니다.</translation>
-    </message>
-    <message>
-        <source>Failed to write undo data.</source>
-        <translation>실행 취소 데이터를 기록하지 못했습니다.</translation>
-    </message>
-    <message>
-        <source>Failed to write witness data.</source>
-        <translation>증인 데이터를 기록하지 못했습니다.</translation>
     </message>
     <message>
         <source>Failure removing transaction: %s</source>
@@ -11943,10 +11889,6 @@ Please try running the latest software version.
         <translation>스킴 구분 기호 앞에 텍스트 없음, 잘못된 형식의 URL</translation>
     </message>
     <message>
-        <source>Not enough file descriptors available. %d available, %d required.</source>
-        <translation>사용 가능한 파일 설명자가 부족합니다. 사용 가능 %d개, 필요 %d개.</translation>
-    </message>
-    <message>
         <source>Only direction was set, no permissions: '%s'</source>
         <translation>방향만 설정되고 허용이 설정되지 않음: '%s'</translation>
     </message>
@@ -11955,28 +11897,12 @@ Please try running the latest software version.
         <translation>포트는 %d와 %d 사이여야 하며, %d가 제공됨</translation>
     </message>
     <message>
-        <source>Post-quantum outputs are not active on this chain</source>
-        <translation>이 체인에서는 양자 내성 출력이 활성화되어 있지 않습니다</translation>
-    </message>
-    <message>
         <source>Snapshot chainstate Evo state is missing. Reindex is required.</source>
         <translation>스냅샷 체인스테이트의 Evo 상태가 없습니다. 인덱스 재구축이 필요합니다.</translation>
     </message>
     <message>
         <source>Socket not initialized, cannot send message</source>
         <translation>소켓이 초기화되지 않음, 메시지를 보낼 수 없습니다</translation>
-    </message>
-    <message>
-        <source>System error while flushing: %s</source>
-        <translation>디스크에 기록하는 중 시스템 오류 발생: %s</translation>
-    </message>
-    <message>
-        <source>System error while loading external block file: %s</source>
-        <translation>외부 블록 파일을 불러오는 중 시스템 오류 발생: %s</translation>
-    </message>
-    <message>
-        <source>System error while saving block to disk: %s</source>
-        <translation>블록을 디스크에 저장하는 중 시스템 오류 발생: %s</translation>
     </message>
     <message>
         <source>The source code is available from %s.</source>
