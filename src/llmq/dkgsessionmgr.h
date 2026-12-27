@@ -31,12 +31,21 @@ class CDeterministicMNManager;
 class ChainstateManager;
 class SporkReader;
 
+struct BLS12_381;
 namespace llmq
 {
-class CDKGComplaint;
-class CDKGContribution;
-class CDKGJustification;
-class CDKGPrematureCommitment;
+template <typename Curve>
+class DKGContribution;
+template <typename Curve>
+class DKGComplaint;
+template <typename Curve>
+class DKGJustification;
+template <typename Curve>
+class DKGPrematureCommitment;
+using CDKGContribution = DKGContribution<BLS12_381>;
+using CDKGComplaint = DKGComplaint<BLS12_381>;
+using CDKGJustification = DKGJustification<BLS12_381>;
+using CDKGPrematureCommitment = DKGPrematureCommitment<BLS12_381>;
 class CDKGSessionHandler;
 class CQuorumSnapshotManager;
 

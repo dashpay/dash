@@ -27,13 +27,22 @@ class CDeterministicMNManager;
 class ChainstateManager;
 class CMasternodeMetaMan;
 class CSporkManager;
+struct BLS12_381;
 namespace llmq {
 class ActiveDKGSessionHandler;
-class CDKGComplaint;
-class CDKGContribution;
+template <typename Curve>
+class DKGContribution;
+template <typename Curve>
+class DKGComplaint;
+template <typename Curve>
+class DKGJustification;
+template <typename Curve>
+class DKGPrematureCommitment;
+using CDKGContribution = DKGContribution<BLS12_381>;
+using CDKGComplaint = DKGComplaint<BLS12_381>;
+using CDKGJustification = DKGJustification<BLS12_381>;
+using CDKGPrematureCommitment = DKGPrematureCommitment<BLS12_381>;
 class CDKGDebugManager;
-class CDKGJustification;
-class CDKGPrematureCommitment;
 class CDKGSessionManager;
 class CQuorumBlockProcessor;
 class CQuorumManager;

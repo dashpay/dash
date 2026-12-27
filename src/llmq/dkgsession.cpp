@@ -51,13 +51,15 @@
 #include <utility>
 
 namespace llmq {
-CDKGLogger::CDKGLogger(const CDKGSession& _quorumDkg, std::string_view _func, int source_line) :
+template <typename Curve>
+CDKGLogger::CDKGLogger(const DKGSession<Curve>& _quorumDkg, std::string_view _func, int source_line) :
     CBatchedLogger(BCLog::LLMQ_DKG, BCLog::Level::Debug,
                    strprintf("QuorumDKG(type=%s, qIndex=%d, h=%d, member=%d)", _quorumDkg.params.name, _quorumDkg.quorumIndex,
                              _quorumDkg.m_quorum_base_block_index->nHeight, _quorumDkg.AreWeMember()),
                    __FILE__, source_line)
 {
 }
+template CDKGLogger::CDKGLogger(const DKGSession<BLS12_381>&, std::string_view, int);
 
 static std::array<std::atomic<double>, std23::to_underlying(DKGError::type::_COUNT)> simDkgErrorMap{};
 
@@ -73,7 +75,8 @@ double GetSimulatedErrorRate(DKGError::type type)
     return simDkgErrorMap[std23::to_underlying(type)];
 }
 
-bool CDKGSession::ShouldSimulateError(DKGError::type type) const
+template <typename Curve>
+bool DKGSession<Curve>::ShouldSimulateError(DKGError::type type) const
 {
     // Simulated errors act on LLMQ_TEST only, except the one that makes a member omit its commitments in every DKG.
     const bool allowed{type == DKGError::type::COMMIT_OMIT_ALL_TYPES ? m_chainman.GetParams().IsMockableChain()
@@ -92,12 +95,13 @@ CDKGMember::CDKGMember(const CDeterministicMNCPtr& _dmn, size_t _idx) :
 {
 }
 
-CDKGSession::CDKGSession(CBLSWorker& _blsWorker, CDeterministicMNManager& dmnman, CDKGDebugManager& _dkgDebugManager,
-                         CDKGSessionManager& _dkgManager, CQuorumSnapshotManager& qsnapman,
-                         const ChainstateManager& chainman, const CBlockIndex* pQuorumBaseBlockIndex,
-                         const Consensus::LLMQParams& _params, const uint256& _myProTxHash, int _quorumIndex) :
-    blsWorker{_blsWorker},
-    cache{_blsWorker},
+template <typename Curve>
+DKGSession<Curve>::DKGSession(CBLSWorker& _blsWorker, CDeterministicMNManager& dmnman, CDKGDebugManager& _dkgDebugManager,
+                              CDKGSessionManager& _dkgManager, CQuorumSnapshotManager& qsnapman,
+                              const ChainstateManager& chainman, const CBlockIndex* pQuorumBaseBlockIndex,
+                              const Consensus::LLMQParams& _params, const uint256& _myProTxHash, int _quorumIndex) :
+    blsWorker{_blsWorker.ForCurve<Curve>()},
+    cache{blsWorker},
     m_dmnman{dmnman},
     dkgDebugManager{_dkgDebugManager},
     dkgManager{_dkgManager},
@@ -170,10 +174,12 @@ CDKGSession::CDKGSession(CBLSWorker& _blsWorker, CDeterministicMNManager& dmnman
     }
 }
 
-CDKGSession::~CDKGSession() = default;
+template <typename Curve>
+DKGSession<Curve>::~DKGSession() = default;
 
 // only performs cheap verifications, but not the signature of the message. this is checked with batched verification
-bool CDKGSession::PreVerifyMessage(const CDKGContribution& qc, bool& retBan) const
+template <typename Curve>
+bool DKGSession<Curve>::PreVerifyMessage(const Contribution& qc, bool& retBan) const
 {
     CDKGLogger logger(*this, __func__, __LINE__);
 
@@ -211,7 +217,7 @@ bool CDKGSession::PreVerifyMessage(const CDKGContribution& qc, bool& retBan) con
         return false;
     }
 
-    if (!CBLSWorker::VerifyVerificationVector(*qc.vvec)) {
+    if (!BLSCurveWorker<Curve>::VerifyVerificationVector(*qc.vvec)) {
         logger.Batch("invalid verification vector");
         retBan = true;
         return false;
@@ -228,7 +234,8 @@ bool CDKGSession::PreVerifyMessage(const CDKGContribution& qc, bool& retBan) con
     return true;
 }
 
-std::optional<CInv> CDKGSession::ReceiveMessage(const CDKGContribution& qc)
+template <typename Curve>
+std::optional<CInv> DKGSession<Curve>::ReceiveMessage(const Contribution& qc)
 {
     CDKGLogger logger(*this, __func__, __LINE__);
     cxxtimer::Timer t1(true);
@@ -252,7 +259,7 @@ std::optional<CInv> CDKGSession::ReceiveMessage(const CDKGContribution& qc)
     dkgManager.WriteVerifiedVvecContribution(params.type, m_quorum_base_block_index, qc.proTxHash, qc.vvec);
 
     bool complain = false;
-    CBLSSecretKey skContribution;
+    SecretKey skContribution;
     if (!MaybeDecrypt(*qc.contributions, *myIdx, skContribution)) {
         logger.Batch("contribution from %s could not be decrypted", member->dmn->proTxHash.ToString());
         complain = true;
@@ -290,7 +297,8 @@ std::optional<CInv> CDKGSession::ReceiveMessage(const CDKGContribution& qc)
 }
 
 // only performs cheap verifications, but not the signature of the message. this is checked with batched verification
-bool CDKGSession::PreVerifyMessage(const CDKGComplaint& qc, bool& retBan) const
+template <typename Curve>
+bool DKGSession<Curve>::PreVerifyMessage(const Complaint& qc, bool& retBan) const
 {
     CDKGLogger logger(*this, __func__, __LINE__);
 
@@ -340,7 +348,8 @@ bool CDKGSession::PreVerifyMessage(const CDKGComplaint& qc, bool& retBan) const
     return true;
 }
 
-std::optional<CInv> CDKGSession::ReceiveMessage(const CDKGComplaint& qc)
+template <typename Curve>
+std::optional<CInv> DKGSession<Curve>::ReceiveMessage(const Complaint& qc)
 {
     CDKGLogger logger(*this, __func__, __LINE__);
 
@@ -379,7 +388,8 @@ std::optional<CInv> CDKGSession::ReceiveMessage(const CDKGComplaint& qc)
 }
 
 // only performs cheap verifications, but not the signature of the message. this is checked with batched verification
-bool CDKGSession::PreVerifyMessage(const CDKGJustification& qj, bool& retBan) const
+template <typename Curve>
+bool DKGSession<Curve>::PreVerifyMessage(const Justification& qj, bool& retBan) const
 {
     CDKGLogger logger(*this, __func__, __LINE__);
 
@@ -444,7 +454,8 @@ bool CDKGSession::PreVerifyMessage(const CDKGJustification& qj, bool& retBan) co
     return true;
 }
 
-std::optional<CInv> CDKGSession::ReceiveMessage(const CDKGJustification& qj)
+template <typename Curve>
+std::optional<CInv> DKGSession<Curve>::ReceiveMessage(const Justification& qj)
 {
     CDKGLogger logger(*this, __func__, __LINE__);
 
@@ -516,7 +527,8 @@ std::optional<CInv> CDKGSession::ReceiveMessage(const CDKGJustification& qj)
 }
 
 // only performs cheap verifications, but not the signature of the message. this is checked with batched verification
-bool CDKGSession::PreVerifyMessage(const CDKGPrematureCommitment& qc, bool& retBan) const
+template <typename Curve>
+bool DKGSession<Curve>::PreVerifyMessage(const PrematureCommitment& qc, bool& retBan) const
 {
     CDKGLogger logger(*this, __func__, __LINE__);
 
@@ -577,7 +589,8 @@ bool CDKGSession::PreVerifyMessage(const CDKGPrematureCommitment& qc, bool& retB
     return true;
 }
 
-std::optional<CInv> CDKGSession::ReceiveMessage(const CDKGPrematureCommitment& qc)
+template <typename Curve>
+std::optional<CInv> DKGSession<Curve>::ReceiveMessage(const PrematureCommitment& qc)
 {
     CDKGLogger logger(*this, __func__, __LINE__);
 
@@ -598,9 +611,9 @@ std::optional<CInv> CDKGSession::ReceiveMessage(const CDKGPrematureCommitment& q
     }
 
     std::vector<uint16_t> memberIndexes;
-    std::vector<BLSVerificationVectorPtr> vvecs;
-    std::vector<CBLSSecretKey> skContributions;
-    BLSVerificationVectorPtr quorumVvec;
+    std::vector<VerificationVectorPtr> vvecs;
+    std::vector<SecretKey> skContributions;
+    VerificationVectorPtr quorumVvec;
     if (dkgManager.GetVerifiedContributions(params.type, m_quorum_base_block_index, qc.validMembers, memberIndexes, vvecs, skContributions)) {
         quorumVvec = cache.BuildQuorumVerificationVector(::SerializeHash(memberIndexes), vvecs);
     }
@@ -625,7 +638,8 @@ std::optional<CInv> CDKGSession::ReceiveMessage(const CDKGPrematureCommitment& q
             return std::nullopt;
         }
 
-        CBLSPublicKey pubKeyShare = cache.BuildPubKeyShare(::SerializeHash(std::make_pair(memberIndexes, member->id)), quorumVvec, member->id);
+        PublicKey pubKeyShare = cache.BuildPubKeyShare(::SerializeHash(std::make_pair(memberIndexes, member->id)),
+                                                       quorumVvec, member->id);
         if (!pubKeyShare.IsValid()) {
             logger.Batch("failed to calculate public key share");
             return std::nullopt;
@@ -654,7 +668,8 @@ std::optional<CInv> CDKGSession::ReceiveMessage(const CDKGPrematureCommitment& q
     return inv;
 }
 
-CDKGMember* CDKGSession::GetMember(const uint256& proTxHash) const
+template <typename Curve>
+CDKGMember* DKGSession<Curve>::GetMember(const uint256& proTxHash) const
 {
     auto it = membersMap.find(proTxHash);
     if (it == membersMap.end()) {
@@ -663,17 +678,27 @@ CDKGMember* CDKGSession::GetMember(const uint256& proTxHash) const
     return members[it->second].get();
 }
 
-CDKGMember* CDKGSession::GetMemberAtIndex(size_t index) const
+template <typename Curve>
+CDKGMember* DKGSession<Curve>::GetMemberAtIndex(size_t index) const
 {
     if (index >= members.size()) return nullptr;
     return members[index].get();
 }
 
-std::vector<CFinalCommitment> CDKGSession::FinalizeCommitments() { return {}; }
+template <typename Curve>
+std::vector<CFinalCommitment> DKGSession<Curve>::FinalizeCommitments()
+{
+    return {};
+}
 
-CFinalCommitment CDKGSession::FinalizeSingleCommitment() { return {}; }
+template <typename Curve>
+CFinalCommitment DKGSession<Curve>::FinalizeSingleCommitment()
+{
+    return {};
+}
 
-bool CDKGSession::GetContribution(const uint256& hash, CDKGContribution& ret) const
+template <typename Curve>
+bool DKGSession<Curve>::GetContribution(const uint256& hash, Contribution& ret) const
 {
     LOCK(invCs);
     auto it = contributions.find(hash);
@@ -682,7 +707,8 @@ bool CDKGSession::GetContribution(const uint256& hash, CDKGContribution& ret) co
     return true;
 }
 
-bool CDKGSession::GetComplaint(const uint256& hash, CDKGComplaint& ret) const
+template <typename Curve>
+bool DKGSession<Curve>::GetComplaint(const uint256& hash, Complaint& ret) const
 {
     LOCK(invCs);
     auto it = complaints.find(hash);
@@ -691,7 +717,8 @@ bool CDKGSession::GetComplaint(const uint256& hash, CDKGComplaint& ret) const
     return true;
 }
 
-bool CDKGSession::GetJustification(const uint256& hash, CDKGJustification& ret) const
+template <typename Curve>
+bool DKGSession<Curve>::GetJustification(const uint256& hash, Justification& ret) const
 {
     LOCK(invCs);
     auto it = justifications.find(hash);
@@ -700,7 +727,8 @@ bool CDKGSession::GetJustification(const uint256& hash, CDKGJustification& ret) 
     return true;
 }
 
-bool CDKGSession::GetPrematureCommitment(const uint256& hash, CDKGPrematureCommitment& ret) const
+template <typename Curve>
+bool DKGSession<Curve>::GetPrematureCommitment(const uint256& hash, PrematureCommitment& ret) const
 {
     LOCK(invCs);
     auto it = prematureCommitments.find(hash);
@@ -709,8 +737,10 @@ bool CDKGSession::GetPrematureCommitment(const uint256& hash, CDKGPrematureCommi
     return true;
 }
 
+template <typename Curve>
 template <typename MsgType>
-std::optional<CDKGSession::ReceiveMessageState> CDKGSession::ReceiveMessagePreamble(const MsgType& msg, MsgPhase phase, CDKGLogger& logger)
+std::optional<typename DKGSession<Curve>::ReceiveMessageState> DKGSession<Curve>::ReceiveMessagePreamble(
+    const MsgType& msg, MsgPhase phase, CDKGLogger& logger)
 {
     auto* member = GetMember(msg.proTxHash);
     if (member == nullptr) {
@@ -749,11 +779,11 @@ std::optional<CDKGSession::ReceiveMessageState> CDKGSession::ReceiveMessagePream
 
     const uint256 hash = ::SerializeHash(msg);
     member_set.emplace(hash);
-    if constexpr (std::is_same_v<MsgType, CDKGContribution>) {
+    if constexpr (std::is_same_v<MsgType, Contribution>) {
         contributions.emplace(hash, msg);
-    } else if constexpr (std::is_same_v<MsgType, CDKGComplaint>) {
+    } else if constexpr (std::is_same_v<MsgType, Complaint>) {
         complaints.emplace(hash, msg);
-    } else if constexpr (std::is_same_v<MsgType, CDKGJustification>) {
+    } else if constexpr (std::is_same_v<MsgType, Justification>) {
         justifications.emplace(hash, msg);
     }
 
@@ -779,11 +809,9 @@ std::optional<CDKGSession::ReceiveMessageState> CDKGSession::ReceiveMessagePream
     return ReceiveMessageState{member, hash, CInv{inv_type, hash}, should_process};
 }
 
-template std::optional<CDKGSession::ReceiveMessageState> CDKGSession::ReceiveMessagePreamble<CDKGContribution>(const CDKGContribution&, MsgPhase, CDKGLogger&);
-template std::optional<CDKGSession::ReceiveMessageState> CDKGSession::ReceiveMessagePreamble<CDKGComplaint>(const CDKGComplaint&, MsgPhase, CDKGLogger&);
-template std::optional<CDKGSession::ReceiveMessageState> CDKGSession::ReceiveMessagePreamble<CDKGJustification>(const CDKGJustification&, MsgPhase, CDKGLogger&);
 
-void CDKGSession::MarkBadMember(size_t idx)
+template <typename Curve>
+void DKGSession<Curve>::MarkBadMember(size_t idx)
 {
     auto* member = members.at(idx).get();
     if (member->bad) {
@@ -795,4 +823,5 @@ void CDKGSession::MarkBadMember(size_t idx)
     });
     member->bad = true;
 }
+template class DKGSession<BLS12_381>;
 } // namespace llmq

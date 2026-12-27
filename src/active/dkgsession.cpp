@@ -187,15 +187,16 @@ int SigningHistoryExpiringUntil(int gathering_height)
     return gathering_height - SIGNING_HISTORY_WINDOW + SIGNING_HISTORY_EXPIRY_LOOKAHEAD;
 }
 
-ActiveDKGSession::ActiveDKGSession(CBLSWorker& bls_worker, CDeterministicMNManager& dmnman, CDKGDebugManager& dkgdbgman,
-                                   CDKGSessionManager& qdkgsman, CMasternodeMetaMan& mn_metaman,
-                                   const CQuorumBlockProcessor& qblockman, CQuorumSnapshotManager& qsnapman,
-                                   const CActiveMasternodeManager& mn_activeman,
-                                   const ChainstateManager& chainman, const CSporkManager& sporkman,
-                                   const CBlockIndex* base_block_index, const Consensus::LLMQParams& llmq_params,
-                                   const uint256& pro_tx_hash, int quorum_index) :
-    CDKGSession(bls_worker, dmnman, dkgdbgman, qdkgsman, qsnapman, chainman, base_block_index, llmq_params, pro_tx_hash,
-                quorum_index),
+template <typename Curve>
+ActiveDKGSession<Curve>::ActiveDKGSession(CBLSWorker& bls_worker, CDeterministicMNManager& dmnman,
+                                          CDKGDebugManager& dkgdbgman, CDKGSessionManager& qdkgsman,
+                                          CMasternodeMetaMan& mn_metaman, const CQuorumBlockProcessor& qblockman,
+                                          CQuorumSnapshotManager& qsnapman, const CActiveMasternodeManager& mn_activeman,
+                                          const ChainstateManager& chainman, const CSporkManager& sporkman,
+                                          const CBlockIndex* base_block_index, const Consensus::LLMQParams& llmq_params,
+                                          const uint256& pro_tx_hash, int quorum_index) :
+    Base(bls_worker, dmnman, dkgdbgman, qdkgsman, qsnapman, chainman, base_block_index, llmq_params, pro_tx_hash,
+         quorum_index),
     m_mn_metaman{mn_metaman},
     m_qblockman{qblockman},
     m_mn_activeman{mn_activeman},
@@ -203,9 +204,11 @@ ActiveDKGSession::ActiveDKGSession(CBLSWorker& bls_worker, CDeterministicMNManag
 {
 }
 
-ActiveDKGSession::~ActiveDKGSession() = default;
+template <typename Curve>
+ActiveDKGSession<Curve>::~ActiveDKGSession() = default;
 
-std::optional<CDKGContribution> ActiveDKGSession::Contribute()
+template <typename Curve>
+std::optional<typename ActiveDKGSession<Curve>::Contribution> ActiveDKGSession<Curve>::Contribute()
 {
     if (!AreWeMember()) {
         return std::nullopt;
@@ -221,12 +224,12 @@ std::optional<CDKGContribution> ActiveDKGSession::Contribute()
         // Derive the contribution from the quorum alone, so every member simulating this deals the same
         // contribution, as if it had copied another member's
         logger.Batch("dealing a cloned contribution");
-        std::vector<CBLSSecretKey> svec(params.threshold);
-        vvecContribution = std::make_shared<std::vector<CBLSPublicKey>>();
+        std::vector<SecretKey> svec(params.threshold);
+        vvecContribution = std::make_shared<std::vector<PublicKey>>();
         for (const auto i : util::irange(svec.size())) {
             uint256 seed{::SerializeHash(std::make_pair(m_quorum_base_block_index->GetBlockHash(), static_cast<uint32_t>(i)))};
             *seed.begin() = 0; // keep it below the group order
-            svec[i] = CBLSSecretKey{Span{seed}};
+            svec[i] = SecretKey{Span{seed}};
             vvecContribution->emplace_back(svec[i].GetPublicKey());
         }
         m_sk_contributions.resize(memberIds.size());
@@ -244,7 +247,8 @@ std::optional<CDKGContribution> ActiveDKGSession::Contribute()
     return SendContributions();
 }
 
-std::optional<CDKGContribution> ActiveDKGSession::SendContributions()
+template <typename Curve>
+std::optional<typename ActiveDKGSession<Curve>::Contribution> ActiveDKGSession<Curve>::SendContributions()
 {
     CDKGLogger logger(*this, __func__, __LINE__);
 
@@ -257,19 +261,19 @@ std::optional<CDKGContribution> ActiveDKGSession::SendContributions()
         return std::nullopt;
     }
 
-    CDKGContribution qc;
+    Contribution qc;
     qc.llmqType = params.type;
     qc.quorumHash = m_quorum_base_block_index->GetBlockHash();
     qc.proTxHash = myProTxHash;
     qc.vvec = vvecContribution;
 
     cxxtimer::Timer t1(true);
-    qc.contributions = std::make_shared<CBLSIESMultiRecipientObjects<CBLSSecretKey>>();
+    qc.contributions = std::make_shared<CBLSIESMultiRecipientObjects<SecretKey>>();
     qc.contributions->InitEncrypt(members.size());
 
     for (const auto i : util::irange(members.size())) {
         const auto& m = members[i];
-        CBLSSecretKey skContrib = m_sk_contributions[i];
+        SecretKey skContrib = m_sk_contributions[i];
 
         if (i != myIdx && ShouldSimulateError(DKGError::type::CONTRIBUTION_LIE)) {
             logger.Batch("lying for %s", m->dmn->proTxHash.ToString());
@@ -281,7 +285,7 @@ std::optional<CDKGContribution> ActiveDKGSession::SendContributions()
             // CBLSSecretKey on the recipient. Used to exercise the DKG intake's
             // handling of a peer-supplied invalid contribution share.
             logger.Batch("sending invalid (zero) share to %s", m->dmn->proTxHash.ToString());
-            skContrib = CBLSSecretKey{};
+            skContrib = SecretKey{};
         }
 
         if (!qc.contributions->Encrypt(i, m->dmn->pdmnState->pubKeyOperator.Get(), skContrib)) {
@@ -306,7 +310,8 @@ std::optional<CDKGContribution> ActiveDKGSession::SendContributions()
 
 // Verifies all pending secret key contributions in batches, each checked against its verification vector
 // See CBLSWorker::VerifyContributionShares for more details.
-void ActiveDKGSession::VerifyPendingContributions()
+template <typename Curve>
+void ActiveDKGSession<Curve>::VerifyPendingContributions()
 {
     AssertLockHeld(cs_pending);
 
@@ -319,8 +324,8 @@ void ActiveDKGSession::VerifyPendingContributions()
     }
 
     std::vector<size_t> memberIndexes;
-    std::vector<BLSVerificationVectorPtr> vvecs;
-    std::vector<CBLSSecretKey> skContributions;
+    std::vector<VerificationVectorPtr> vvecs;
+    std::vector<SecretKey> skContributions;
 
     for (const auto& idx : pendingContributionVerifications) {
         const auto& m = members[idx];
@@ -372,7 +377,8 @@ void ActiveDKGSession::VerifyPendingContributions()
     pendingContributionVerifications.clear();
 }
 
-std::optional<CDKGComplaint> ActiveDKGSession::VerifyAndComplain(CConnman& connman)
+template <typename Curve>
+std::optional<typename ActiveDKGSession<Curve>::Complaint> ActiveDKGSession<Curve>::VerifyAndComplain(CConnman& connman)
 {
     if (!AreWeMember()) {
         return std::nullopt;
@@ -413,7 +419,8 @@ std::optional<CDKGComplaint> ActiveDKGSession::VerifyAndComplain(CConnman& connm
     return SendComplaint();
 }
 
-void ActiveDKGSession::VerifyConnectionAndMinProtoVersions(CConnman& connman) const
+template <typename Curve>
+void ActiveDKGSession<Curve>::VerifyConnectionAndMinProtoVersions(CConnman& connman) const
 {
     assert(m_mn_metaman.IsValid());
 
@@ -527,13 +534,14 @@ void ActiveDKGSession::VerifyConnectionAndMinProtoVersions(CConnman& connman) co
     }
 }
 
-std::optional<CDKGComplaint> ActiveDKGSession::SendComplaint()
+template <typename Curve>
+std::optional<typename ActiveDKGSession<Curve>::Complaint> ActiveDKGSession<Curve>::SendComplaint()
 {
     CDKGLogger logger(*this, __func__, __LINE__);
 
     assert(AreWeMember());
 
-    CDKGComplaint qc(params);
+    Complaint qc(params);
     qc.llmqType = params.type;
     qc.quorumHash = m_quorum_base_block_index->GetBlockHash();
     qc.proTxHash = myProTxHash;
@@ -575,7 +583,8 @@ std::optional<CDKGComplaint> ActiveDKGSession::SendComplaint()
     return qc;
 }
 
-std::optional<CDKGJustification> ActiveDKGSession::VerifyAndJustify()
+template <typename Curve>
+std::optional<typename ActiveDKGSession<Curve>::Justification> ActiveDKGSession<Curve>::VerifyAndJustify()
 {
     if (!AreWeMember()) {
         return std::nullopt;
@@ -617,7 +626,9 @@ std::optional<CDKGJustification> ActiveDKGSession::VerifyAndJustify()
     return SendJustification(justifyFor);
 }
 
-std::optional<CDKGJustification> ActiveDKGSession::SendJustification(const Uint256HashSet& forMembers)
+template <typename Curve>
+std::optional<typename ActiveDKGSession<Curve>::Justification> ActiveDKGSession<Curve>::SendJustification(
+    const Uint256HashSet& forMembers)
 {
     CDKGLogger logger(*this, __func__, __LINE__);
 
@@ -625,7 +636,7 @@ std::optional<CDKGJustification> ActiveDKGSession::SendJustification(const Uint2
 
     logger.Batch("sending justification for %d members", forMembers.size());
 
-    CDKGJustification qj;
+    Justification qj;
     qj.llmqType = params.type;
     qj.quorumHash = m_quorum_base_block_index->GetBlockHash();
     qj.proTxHash = myProTxHash;
@@ -638,14 +649,14 @@ std::optional<CDKGJustification> ActiveDKGSession::SendJustification(const Uint2
         }
         logger.Batch("justifying for %s", m->dmn->proTxHash.ToString());
 
-        CBLSSecretKey skContribution = m_sk_contributions[i];
+        SecretKey skContribution = m_sk_contributions[i];
 
         if (i != myIdx && ShouldSimulateError(DKGError::type::JUSTIFY_LIE)) {
             logger.Batch("lying for %s", m->dmn->proTxHash.ToString());
             skContribution.MakeNewKey();
         }
 
-        qj.contributions.emplace_back(CDKGJustification::Contribution{i, skContribution});
+        qj.contributions.emplace_back(typename Justification::Contribution{i, skContribution});
     }
 
     if (ShouldSimulateError(DKGError::type::JUSTIFY_OMIT)) {
@@ -665,7 +676,8 @@ std::optional<CDKGJustification> ActiveDKGSession::SendJustification(const Uint2
     return qj;
 }
 
-std::optional<CDKGPrematureCommitment> ActiveDKGSession::VerifyAndCommit()
+template <typename Curve>
+std::optional<typename ActiveDKGSession<Curve>::PrematureCommitment> ActiveDKGSession<Curve>::VerifyAndCommit()
 {
     if (!AreWeMember()) {
         return std::nullopt;
@@ -701,7 +713,7 @@ std::optional<CDKGPrematureCommitment> ActiveDKGSession::VerifyAndCommit()
     // The copy can't be told from the original, so drop both; members that agree on the remaining members
     // and hold the same contributions drop the same ones and still agree on the commitment.
     std::vector<size_t> remainingMembers;
-    std::vector<BLSVerificationVectorPtr> remainingVvecs;
+    std::vector<VerificationVectorPtr> remainingVvecs;
     for (const auto& m : members) {
         if (!m->bad) {
             remainingMembers.emplace_back(m->idx);
@@ -709,7 +721,7 @@ std::optional<CDKGPrematureCommitment> ActiveDKGSession::VerifyAndCommit()
         }
     }
     std::vector<size_t> sharedCoefficientMembers;
-    for (const auto i : CBLSWorker::FindVerificationVectorsWithSharedCoefficients(remainingVvecs)) {
+    for (const auto i : BLSCurveWorker<Curve>::FindVerificationVectorsWithSharedCoefficients(remainingVvecs)) {
         MarkBadMember(remainingMembers[i]);
         sharedCoefficientMembers.emplace_back(remainingMembers[i]);
     }
@@ -741,7 +753,8 @@ std::optional<CDKGPrematureCommitment> ActiveDKGSession::VerifyAndCommit()
     return SendCommitment();
 }
 
-std::optional<CDKGPrematureCommitment> ActiveDKGSession::SendCommitment()
+template <typename Curve>
+std::optional<typename ActiveDKGSession<Curve>::PrematureCommitment> ActiveDKGSession<Curve>::SendCommitment()
 {
     CDKGLogger logger(*this, __func__, __LINE__);
 
@@ -749,7 +762,7 @@ std::optional<CDKGPrematureCommitment> ActiveDKGSession::SendCommitment()
 
     logger.Batch("sending commitment");
 
-    CDKGPrematureCommitment qc(params);
+    PrematureCommitment qc(params);
     qc.llmqType = params.type;
     qc.quorumHash = m_quorum_base_block_index->GetBlockHash();
     qc.proTxHash = myProTxHash;
@@ -775,14 +788,14 @@ std::optional<CDKGPrematureCommitment> ActiveDKGSession::SendCommitment()
 
     cxxtimer::Timer t1(true);
     std::vector<uint16_t> memberIndexes;
-    std::vector<BLSVerificationVectorPtr> vvecs;
-    std::vector<CBLSSecretKey> skContributions;
+    std::vector<VerificationVectorPtr> vvecs;
+    std::vector<SecretKey> skContributions;
     if (!dkgManager.GetVerifiedContributions(params.type, m_quorum_base_block_index, qc.validMembers, memberIndexes, vvecs, skContributions)) {
         logger.Batch("failed to get valid contributions");
         return std::nullopt;
     }
 
-    BLSVerificationVectorPtr vvec = cache.BuildQuorumVerificationVector(::SerializeHash(memberIndexes), vvecs);
+    VerificationVectorPtr vvec = cache.BuildQuorumVerificationVector(::SerializeHash(memberIndexes), vvecs);
     if (vvec == nullptr) {
         logger.Batch("failed to build quorum verification vector");
         return std::nullopt;
@@ -790,7 +803,7 @@ std::optional<CDKGPrematureCommitment> ActiveDKGSession::SendCommitment()
     t1.stop();
 
     cxxtimer::Timer t2(true);
-    CBLSSecretKey skShare = cache.AggregateSecretKeys(::SerializeHash(memberIndexes), skContributions);
+    SecretKey skShare = cache.AggregateSecretKeys(::SerializeHash(memberIndexes), skContributions);
     if (!skShare.IsValid()) {
         logger.Batch("failed to build own secret share");
         return std::nullopt;
@@ -810,7 +823,7 @@ std::optional<CDKGPrematureCommitment> ActiveDKGSession::SendCommitment()
     }
 
     if (lieType == 0) {
-        CBLSSecretKey k;
+        SecretKey k;
         k.MakeNewKey();
         qc.quorumPublicKey = k.GetPublicKey();
     } else if (lieType == 1) {
@@ -854,7 +867,8 @@ std::optional<CDKGPrematureCommitment> ActiveDKGSession::SendCommitment()
     return qc;
 }
 
-std::vector<CFinalCommitment> ActiveDKGSession::FinalizeCommitments()
+template <typename Curve>
+std::vector<CFinalCommitment> ActiveDKGSession<Curve>::FinalizeCommitments()
 {
     if (!AreWeMember()) {
         return {};
@@ -863,7 +877,7 @@ std::vector<CFinalCommitment> ActiveDKGSession::FinalizeCommitments()
     CDKGLogger logger(*this, __func__, __LINE__);
 
     using Key = std::vector<bool>;
-    std::map<Key, std::vector<CDKGPrematureCommitment>> commitmentsMap;
+    std::map<Key, std::vector<PrematureCommitment>> commitmentsMap;
 
     {
         LOCK(invCs);
@@ -879,7 +893,7 @@ std::vector<CFinalCommitment> ActiveDKGSession::FinalizeCommitments()
 
             auto it = commitmentsMap.find(qc.validMembers);
             if (it == commitmentsMap.end()) {
-                it = commitmentsMap.emplace(qc.validMembers, std::vector<CDKGPrematureCommitment>()).first;
+                it = commitmentsMap.emplace(qc.validMembers, std::vector<PrematureCommitment>()).first;
             }
 
             it->second.emplace_back(qc);
@@ -895,7 +909,7 @@ std::vector<CFinalCommitment> ActiveDKGSession::FinalizeCommitments()
         }
 
         std::vector<CBLSId> signerIds;
-        std::vector<CBLSSignature> thresholdSigs;
+        std::vector<Signature> thresholdSigs;
 
         const auto& first = cvec[0];
 
@@ -913,8 +927,8 @@ std::vector<CFinalCommitment> ActiveDKGSession::FinalizeCommitments()
         uint256 commitmentHash = BuildCommitmentHash(fqc.llmqType, fqc.quorumHash, fqc.validMembers,
                                                      fqc.quorumPublicKey, fqc.quorumVvecHash, BLSScheme::Basic);
 
-        std::vector<CBLSSignature> aggSigs;
-        std::vector<CBLSPublicKey> aggPks;
+        std::vector<Signature> aggSigs;
+        std::vector<PublicKey> aggPks;
         aggSigs.reserve(cvec.size());
         aggPks.reserve(cvec.size());
 
@@ -936,7 +950,7 @@ std::vector<CFinalCommitment> ActiveDKGSession::FinalizeCommitments()
         }
 
         cxxtimer::Timer t1(true);
-        fqc.membersSig = CBLSSignature::AggregateSecure(aggSigs, aggPks, commitmentHash);
+        fqc.membersSig = Signature::AggregateSecure(aggSigs, aggPks, commitmentHash);
         t1.stop();
 
         cxxtimer::Timer t2(true);
@@ -965,7 +979,8 @@ std::vector<CFinalCommitment> ActiveDKGSession::FinalizeCommitments()
     return finalCommitments;
 }
 
-CFinalCommitment ActiveDKGSession::FinalizeSingleCommitment()
+template <typename Curve>
+CFinalCommitment ActiveDKGSession<Curve>::FinalizeSingleCommitment()
 {
     if (!AreWeMember()) {
         return {};
@@ -1012,9 +1027,11 @@ CFinalCommitment ActiveDKGSession::FinalizeSingleCommitment()
     return fqc;
 }
 
-bool ActiveDKGSession::MaybeDecrypt(const CBLSIESMultiRecipientObjects<CBLSSecretKey>& obj, size_t idx,
-                                    CBLSSecretKey& ret_obj)
+template <typename Curve>
+bool ActiveDKGSession<Curve>::MaybeDecrypt(const CBLSIESMultiRecipientObjects<SecretKey>& obj, size_t idx, SecretKey& ret_obj)
 {
     return m_mn_activeman.Decrypt(obj, idx, ret_obj);
 }
+
+template class ActiveDKGSession<BLS12_381>;
 } // namespace llmq
