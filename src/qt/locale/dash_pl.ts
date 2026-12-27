@@ -790,6 +790,42 @@
         <translation>Ctrl+Shift+D</translation>
     </message>
     <message>
+        <source>Zoom &amp;In</source>
+        <translation>Po&amp;większ</translation>
+    </message>
+    <message>
+        <source>Increase the font size</source>
+        <translation>Zwiększ rozmiar czcionki</translation>
+    </message>
+    <message>
+        <source>Zoom &amp;Out</source>
+        <translation>Po&amp;mniejsz</translation>
+    </message>
+    <message>
+        <source>Decrease the font size</source>
+        <translation>Zmniejsz rozmiar czcionki</translation>
+    </message>
+    <message>
+        <source>Ctrl+=</source>
+        <translation>Ctrl+=</translation>
+    </message>
+    <message>
+        <source>Ctrl+_</source>
+        <translation>Ctrl+_</translation>
+    </message>
+    <message>
+        <source>Reset &amp;Zoom</source>
+        <translation>&amp;Zresetuj powiększenie</translation>
+    </message>
+    <message>
+        <source>Ctrl+0</source>
+        <translation>Ctrl+0</translation>
+    </message>
+    <message>
+        <source>Reset the font size to default</source>
+        <translation>Przywróć domyślny rozmiar czcionki</translation>
+    </message>
+    <message>
         <source>Ctrl+M</source>
         <translation>Ctrl+M</translation>
     </message>
@@ -1426,6 +1462,10 @@
         <translation>Najpierw przygotuj lub wklej żądanie.</translation>
     </message>
     <message>
+        <source>This dissolution cannot be approved.</source>
+        <translation>Tego rozwiązania nie można zatwierdzić.</translation>
+    </message>
+    <message>
         <source>Every share must approve first (%1 of %2 so far).</source>
         <translation>Najpierw każdy udział musi je zatwierdzić (dotąd %1 z %2).</translation>
     </message>
@@ -1879,6 +1919,17 @@
     </message>
 </context>
 <context>
+    <name>MasternodeDetailsDialog</name>
+    <message>
+        <source>Copy %1</source>
+        <translation>Kopiuj: %1</translation>
+    </message>
+    <message>
+        <source>Copy all details</source>
+        <translation>Kopiuj wszystkie szczegóły</translation>
+    </message>
+</context>
+<context>
     <name>MasternodeList</name>
     <message>
         <source>Form</source>
@@ -2025,10 +2076,6 @@
         <translation>Zarządzanie współdzielonymi masternodami jest niedostępne, dopóki węzeł nie będzie gotowy.</translation>
     </message>
     <message>
-        <source>Shared masternodes require the v24 hard fork, which is not active on this network yet.</source>
-        <translation>Współdzielone masternody wymagają twardego forka v24, który nie jest jeszcze aktywny w tej sieci.</translation>
-    </message>
-    <message>
         <source>Create or continue a multi-party shared masternode registration session</source>
         <translation>Utwórz lub kontynuuj wielostronną sesję rejestracji współdzielonego masternoda</translation>
     </message>
@@ -2107,6 +2154,10 @@
     <message>
         <source>Standby dissolution sent</source>
         <translation>Rozwiązanie rezerwowe zostało wysłane</translation>
+    </message>
+    <message>
+        <source>These approvals carry no transaction of their own. Paste them into the window that is collecting approvals for it.</source>
+        <translation>Te zatwierdzenia nie zawierają samej transakcji. Wklej je w oknie, w którym zbierane są dla niej zatwierdzenia.</translation>
     </message>
     <message>
         <source>Masternode not found</source>
@@ -2247,12 +2298,16 @@
         <translation>Sieć nie akceptuje jeszcze tej wersji transakcji. Poczekaj na aktywację aktualizacji sieci, która ją wprowadza.</translation>
     </message>
     <message>
-        <source>This feature is not active on the network yet. Wait for the network upgrade that introduces it to activate.</source>
-        <translation>Ta funkcja nie jest jeszcze aktywna w sieci. Poczekaj na aktywację aktualizacji sieci, która ją wprowadza.</translation>
-    </message>
-    <message>
         <source>A dissolution for this masternode is already pending.</source>
         <translation>Rozwiązanie tego masternoda jest już w toku.</translation>
+    </message>
+    <message>
+        <source>This transaction carries a lock time or a relative lock, which would delay when it can confirm, so this wallet does not approve it. Ask whoever prepared it for a transaction without one.</source>
+        <translation>Ta transakcja zawiera czas blokady lub blokadę względną, co opóźniłoby jej potwierdzenie, dlatego ten portfel jej nie zatwierdza. Poproś osobę, która ją przygotowała, o transakcję bez takiej blokady.</translation>
+    </message>
+    <message>
+        <source>This dissolution pays a share less than the network requires: its full principal plus its part of any early-exit penalty. A dissolution that pays no penalty is accepted only once the early period has ended; if it has already ended, prepare a new dissolution.</source>
+        <translation>To rozwiązanie wypłaca jednemu z udziałów mniej, niż wymaga sieć, czyli mniej niż jego pełny wpłacony kapitał i jego część ewentualnej kary za wcześniejsze wyjście. Rozwiązanie bez kary jest akceptowane dopiero po zakończeniu okresu początkowego; jeśli już się on zakończył, przygotuj nowe rozwiązanie.</translation>
     </message>
     <message>
         <source>The transaction could not be funded.</source>
@@ -2290,12 +2345,12 @@ Odrzucenie przez sieć: %1</translation>
 If this wallet contains any watchonly scripts, a new wallet will be created which contains those watchonly scripts.
 If this wallet contains any solvable but not watched scripts, a different and new wallet will be created which contains those scripts.
 
-The migration process will create a backup of the wallet before migrating. This backup file will be named &lt;wallet name&gt;-&lt;timestamp&gt;.legacy.bak and can be found in the directory for this wallet. In the event of an incorrect migration, the backup can be restored with the "Restore Wallet" functionality.</source>
+The migration process will create a backup of the wallet before migrating. This backup file will be named &lt;wallet name&gt;_&lt;timestamp&gt;.legacy.bak and can be found in the directory for this wallet. In the event of an incorrect migration, the backup can be restored with the "Restore Wallet" functionality.</source>
         <translation>Migracja portfela przekonwertuje ten portfel na jeden lub więcej portfeli deskryptorowych. Konieczne będzie wykonanie nowej kopii zapasowej portfela.
 Jeśli ten portfel zawiera jakiekolwiek skrypty tylko do podglądu (watchonly), zostanie utworzony nowy portfel zawierający te skrypty.
 Jeśli ten portfel zawiera jakiekolwiek skrypty rozwiązywalne (solvable), ale nieobserwowane, zostanie utworzony inny, nowy portfel zawierający te skrypty.
 
-Proces migracji utworzy kopię zapasową portfela przed migracją. Plik kopii zapasowej będzie nazywał się &lt;wallet name&gt;-&lt;timestamp&gt;.legacy.bak i znajdziesz go w katalogu tego portfela. W razie nieprawidłowej migracji kopię zapasową można przywrócić za pomocą funkcji "Przywróć portfel".</translation>
+Proces migracji utworzy kopię zapasową portfela przed migracją. Plik kopii zapasowej będzie nazywał się &lt;wallet name&gt;_&lt;timestamp&gt;.legacy.bak i znajdziesz go w katalogu tego portfela. W razie nieprawidłowej migracji kopię zapasową można przywrócić za pomocą funkcji "Przywróć portfel".</translation>
     </message>
     <message>
         <source>Migrate Wallet</source>
@@ -2477,10 +2532,6 @@ Proces migracji utworzy kopię zapasową portfela przed migracją. Plik kopii za
         <translation>Nie udało się przetworzyć pliku sesji: %1</translation>
     </message>
     <message>
-        <source>A shared masternode needs between %1 and %2 shares (currently %3).</source>
-        <translation>Współdzielony masternod wymaga od %1 do %2 udziałów (obecnie %3).</translation>
-    </message>
-    <message>
         <source>The voting address must be a valid P2PKH address.</source>
         <translation>Adres głosowania musi być prawidłowym adresem P2PKH.</translation>
     </message>
@@ -2491,14 +2542,6 @@ Proces migracji utworzy kopię zapasową portfela przed migracją. Plik kopii za
     <message>
         <source>the owner address must be a valid P2PKH address.</source>
         <translation>adres właściciela musi być prawidłowym adresem P2PKH.</translation>
-    </message>
-    <message>
-        <source>the owner address is already used by share %1. Every owner key must be unique.</source>
-        <translation>adres właściciela jest już używany przez udział %1. Każdy klucz właściciela musi być unikalny.</translation>
-    </message>
-    <message>
-        <source>the amount must be between %1 and %2.</source>
-        <translation>kwota musi mieścić się między %1 a %2.</translation>
     </message>
     <message>
         <source>refund</source>
@@ -2513,32 +2556,48 @@ Proces migracji utworzy kopię zapasową portfela przed migracją. Plik kopii za
         <translation>adres %1 musi być prawidłowym adresem P2PKH lub P2SH.</translation>
     </message>
     <message>
-        <source>the refund address is already used by share %1. Every refund address must be unique.</source>
-        <translation>adres zwrotu jest już używany przez udział %1. Każdy adres zwrotu musi być unikalny.</translation>
-    </message>
-    <message>
-        <source>the %1 address must not be the voting address.</source>
-        <translation>adres %1 nie może być adresem głosowania.</translation>
-    </message>
-    <message>
-        <source>the %1 address must not be share %2's owner address.</source>
-        <translation>adres %1 nie może być adresem właściciela udziału %2.</translation>
-    </message>
-    <message>
-        <source>The share amounts must sum to exactly %1 (currently %2).</source>
-        <translation>Kwoty udziałów muszą sumować się dokładnie do %1 (obecnie %2).</translation>
-    </message>
-    <message>
         <source>The early period must be at most %1 blocks (about two years).</source>
         <translation>Okres początkowy może trwać co najwyżej %1 bloków (około dwóch lat).</translation>
     </message>
     <message>
-        <source>The early penalty cannot be negative.</source>
-        <translation>Kara za wcześniejsze wyjście nie może być ujemna.</translation>
+        <source>A shared masternode needs between %1 and %2 shares.</source>
+        <translation>Współdzielony masternod wymaga od %1 do %2 udziałów.</translation>
+    </message>
+    <message>
+        <source>Every share amount must be between %1 and %2.</source>
+        <translation>Kwota każdego udziału musi mieścić się między %1 a %2.</translation>
+    </message>
+    <message>
+        <source>The share amounts must sum to exactly %1.</source>
+        <translation>Kwoty udziałów muszą sumować się dokładnie do %1.</translation>
+    </message>
+    <message>
+        <source>Every share needs its own, non-empty owner address.</source>
+        <translation>Każdy udział wymaga własnego, niepustego adresu właściciela.</translation>
+    </message>
+    <message>
+        <source>Every refund address must be unique.</source>
+        <translation>Każdy adres zwrotu musi być unikalny.</translation>
+    </message>
+    <message>
+        <source>Every refund and reward address must be a valid P2PKH or P2SH address.</source>
+        <translation>Każdy adres zwrotu i nagrody musi być prawidłowym adresem P2PKH lub P2SH.</translation>
+    </message>
+    <message>
+        <source>A refund or reward address must not be the voting address or any share's owner address.</source>
+        <translation>Adres zwrotu lub nagrody nie może być adresem głosowania ani adresem właściciela żadnego udziału.</translation>
+    </message>
+    <message>
+        <source>Set the early penalty to 0 when there is no early period.</source>
+        <translation>Ustaw karę za wcześniejsze wyjście na 0, gdy nie ma okresu początkowego.</translation>
     </message>
     <message>
         <source>The early penalty must be below the smallest share amount (%1).</source>
         <translation>Kara za wcześniejsze wyjście musi być niższa niż najmniejsza kwota udziału (%1).</translation>
+    </message>
+    <message>
+        <source>The share table is not valid (%1).</source>
+        <translation>Tabela udziałów jest nieprawidłowa (%1).</translation>
     </message>
     <message>
         <source>Funding can only be changed while the session is editable. Unlock the terms first (this discards all collected approvals).</source>
@@ -3268,10 +3327,6 @@ Proces migracji utworzy kopię zapasową portfela przed migracją. Plik kopii za
         <translation>Zachowaj określony &amp;adres zmiany</translation>
     </message>
     <message>
-        <source>Show additional tab listing all your masternodes in first sub-tab&lt;br/&gt;and all masternodes on the network in second sub-tab.</source>
-        <translation>Pokaż dodatkową zakładkę z listą Twoich wszystkich masternodów w pierwszej podzakładce &lt;br/&gt; oraz listą wszystkich masternodów sieci w drugiej podzakładce .</translation>
-    </message>
-    <message>
         <source>Show Masternodes Tab</source>
         <translation>Pokaż Zakładkę Mastenodów</translation>
     </message>
@@ -3408,14 +3463,6 @@ Proces migracji utworzy kopię zapasową portfela przed migracją. Plik kopii za
         <translation>Maksimum</translation>
     </message>
     <message>
-        <source>Automatically open the Dash Core client port on the router. This only works when your router supports UPnP and it is enabled.</source>
-        <translation>Automatycznie otwórz port klienta Dash Core na ruterze. Opcja działa jedynie, jeżeli router obsługuje UPnP i funkcja UPnP jest włączona.</translation>
-    </message>
-    <message>
-        <source>Map port using NA&amp;T-PMP</source>
-        <translation>Mapuj port za pomocą NA&amp;T-PMP</translation>
-    </message>
-    <message>
         <source>Accept connections from outside.</source>
         <translation>Akceptuj połączenia z zewnątrz.</translation>
     </message>
@@ -3486,14 +3533,6 @@ https://explore.transifex.com/dash/dash/</translation>
         <translation>Włączenie przycinania znacznie zmniejsza ilość wymaganego miejsca do przechowywania transakcji. Wszystkie bloki są nadal w pełni potwierdzone. Zmienienie tego ustawienia wymaga ponownego pobrania całego łańcucha bloków.</translation>
     </message>
     <message>
-        <source>Map port using &amp;UPnP</source>
-        <translation>Mapuj port używając &amp;UPnP</translation>
-    </message>
-    <message>
-        <source>Automatically open the Dash Core client port on the router. This only works when your router supports NAT-PMP and it is enabled. The external port could be random.</source>
-        <translation>Automatycznie otwórz port klienta Dash Core na routerze. Działa to tylko wtedy, gdy router obsługuje NAT-PMP i jest włączony. Port zewnętrzny może być losowy.</translation>
-    </message>
-    <message>
         <source>Proxy &amp;IP:</source>
         <translation>Proxy &amp;IP: </translation>
     </message>
@@ -3542,6 +3581,14 @@ https://explore.transifex.com/dash/dash/</translation>
         <translation>&amp;Wyświetlanie</translation>
     </message>
     <message>
+        <source>Automatically open the Dash Core client port on the router. This only works when your router supports PCP or NAT-PMP and it is enabled. The external port could be random.</source>
+        <translation>Automatycznie otwórz port klienta Dash Core na routerze. Działa to tylko wtedy, gdy router obsługuje PCP lub NAT-PMP i funkcja ta jest włączona. Port zewnętrzny może być losowy.</translation>
+    </message>
+    <message>
+        <source>Map port using PCP or NA&amp;T-PMP</source>
+        <translation>Mapuj port używając PCP lub NA&amp;T-PMP</translation>
+    </message>
+    <message>
         <source>Connect to the Dash network through a separate SOCKS5 proxy for Tor onion services.</source>
         <translation>Połącz się z siecią Dash za pomocą oddzielnego proxy SOCKS5 dla usług Tor onion.</translation>
     </message>
@@ -3556,6 +3603,10 @@ https://explore.transifex.com/dash/dash/</translation>
     <message>
         <source>The user interface language can be set here. This setting will take effect after restarting %1.</source>
         <translation>Tu możesz ustawić język interfejsu. Zmiana stanie się aktywna po ponownym uruchomieniu %1.</translation>
+    </message>
+    <message>
+        <source>Show an additional tab listing all masternodes on the network. Use the Owned checkbox to show only masternodes this wallet has keys for.</source>
+        <translation>Pokaż dodatkową kartę z listą wszystkich masternodów w sieci. Użyj pola wyboru "Posiadane", aby pokazać tylko masternody, do których ten portfel ma klucze.</translation>
     </message>
     <message>
         <source>&amp;Unit to show amounts in:</source>
@@ -3941,6 +3992,10 @@ https://explore.transifex.com/dash/dash/</translation>
         <translation>Transakcja podpisana częściowo (binarna)</translation>
     </message>
     <message>
+        <source>Failed to save PSBT to disk.</source>
+        <translation>Nie udało się zapisać PSBT na dysku.</translation>
+    </message>
+    <message>
         <source>PSBT saved to disk.</source>
         <translation>PSBT zapisane na dysku.</translation>
     </message>
@@ -4146,6 +4201,10 @@ Z powodu zaniechania obsługi należy poprosić sprzedawcę o dostarczenie adres
     <message>
         <source>Create Proposal</source>
         <translation>Utwórz propozycję</translation>
+    </message>
+    <message>
+        <source>Voting deadline has passed for this date</source>
+        <translation>Termin głosowania dla tej daty minął</translation>
     </message>
     <message>
         <source>All fields are mandatory</source>
@@ -4585,6 +4644,10 @@ Czy chcesz kontynuować?</translation>
         <translation>Gotowe do rozgłoszenia, sprawdź okno dialogowe "Wznów propozycję"</translation>
     </message>
     <message>
+        <source>Estimated superblocks left in the proposal's payment window</source>
+        <translation>Szacowana liczba superbloków pozostałych w okresie wypłat propozycji</translation>
+    </message>
+    <message>
         <source>%1 Yes, %2 No, %3 Abstain, %4</source>
         <translation>%1 Tak, %2 Nie, %3 Wstrzymanie, %4</translation>
     </message>
@@ -4615,6 +4678,10 @@ Czy chcesz kontynuować?</translation>
     <message>
         <source>End</source>
         <translation>Koniec</translation>
+    </message>
+    <message>
+        <source>Payments Left</source>
+        <translation>Pozostałe płatności</translation>
     </message>
     <message>
         <source>Amount</source>
@@ -4845,26 +4912,31 @@ Czy chcesz kontynuować?</translation>
     </message>
     <message>
         <source>IPv4</source>
+        <comment>network name</comment>
         <extracomment>Name of IPv4 network in peer info</extracomment>
         <translation>IPv4</translation>
     </message>
     <message>
         <source>IPv6</source>
+        <comment>network name</comment>
         <extracomment>Name of IPv6 network in peer info</extracomment>
         <translation>IPv6</translation>
     </message>
     <message>
         <source>Onion</source>
+        <comment>network name</comment>
         <extracomment>Name of Tor network in peer info</extracomment>
         <translation>Onion</translation>
     </message>
     <message>
         <source>I2P</source>
+        <comment>network name</comment>
         <extracomment>Name of I2P network in peer info</extracomment>
         <translation>I2P</translation>
     </message>
     <message>
         <source>CJDNS</source>
+        <comment>network name</comment>
         <extracomment>Name of CJDNS network in peer info</extracomment>
         <translation>CJDNS</translation>
     </message>
@@ -4902,6 +4974,11 @@ Czy chcesz kontynuować?</translation>
         <source>Address Fetch</source>
         <extracomment>Short-lived peer connection type that solicits known addresses from a peer.</extracomment>
         <translation>Wczytaj Adres</translation>
+    </message>
+    <message>
+        <source>Private Broadcast</source>
+        <extracomment>Short-lived peer connection type that is used for broadcasting privacy-sensitive data.</extracomment>
+        <translation>Prywatne rozgłaszanie</translation>
     </message>
     <message>
         <source>%1 d</source>
@@ -5036,8 +5113,16 @@ Czy chcesz kontynuować?</translation>
         <translation>BRAK</translation>
     </message>
     <message>
+        <source>Masternode</source>
+        <translation>Masternod</translation>
+    </message>
+    <message>
         <source>ProTx Hash</source>
         <translation>Hash ProTx</translation>
+    </message>
+    <message>
+        <source>Keys and Addresses</source>
+        <translation>Klucze i adresy</translation>
     </message>
     <message>
         <source>Public Key Operator</source>
@@ -5054,6 +5139,10 @@ Czy chcesz kontynuować?</translation>
     <message>
         <source>Voting Address</source>
         <translation>Adres głosowania</translation>
+    </message>
+    <message>
+        <source>Collateral</source>
+        <translation>Zabezpieczenie</translation>
     </message>
     <message>
         <source>Collateral Address</source>
@@ -5088,40 +5177,12 @@ Czy chcesz kontynuować?</translation>
         <translation>Nagroda operatora</translation>
     </message>
     <message>
-        <source>Shares</source>
-        <translation>Udziały</translation>
-    </message>
-    <message>
-        <source>Participant</source>
-        <translation>Uczestnik</translation>
-    </message>
-    <message>
-        <source>Addresses</source>
-        <translation>Adresy</translation>
-    </message>
-    <message>
         <source>Share %1</source>
         <translation>Udział %1</translation>
     </message>
     <message>
-        <source>you</source>
-        <translation>Ty</translation>
-    </message>
-    <message>
         <source>same as refund</source>
         <translation>jak adres zwrotu</translation>
-    </message>
-    <message>
-        <source>Owner</source>
-        <translation>Właściciel</translation>
-    </message>
-    <message>
-        <source>Reward</source>
-        <translation>Nagroda</translation>
-    </message>
-    <message>
-        <source>Refund</source>
-        <translation>Zwrot</translation>
     </message>
     <message>
         <source>Early period</source>
@@ -5130,18 +5191,6 @@ Czy chcesz kontynuować?</translation>
     <message>
         <source>none</source>
         <translation>brak</translation>
-    </message>
-    <message>
-        <source>ends block %1</source>
-        <translation>kończy się w bloku %1</translation>
-    </message>
-    <message>
-        <source>ends block %1 (about %2 from now)</source>
-        <translation>kończy się w bloku %1 (za około %2)</translation>
-    </message>
-    <message>
-        <source>ended (block %1)</source>
-        <translation>zakończony (blok %1)</translation>
     </message>
     <message>
         <source>Early-exit penalty</source>
@@ -5160,6 +5209,38 @@ Czy chcesz kontynuować?</translation>
         <translation>Rozwiązanie rezerwowe</translation>
     </message>
     <message>
+        <source>Share %1 (you)</source>
+        <translation>Udział %1 (Ty)</translation>
+    </message>
+    <message>
+        <source>Reward Address</source>
+        <translation>Adres nagrody</translation>
+    </message>
+    <message>
+        <source>Refund Address</source>
+        <translation>Adres zwrotu</translation>
+    </message>
+    <message>
+        <source>Shared Masternode Terms</source>
+        <translation>Warunki współdzielonego masternoda</translation>
+    </message>
+    <message>
+        <source>ended</source>
+        <translation>zakończony</translation>
+    </message>
+    <message>
+        <source>about %1 from now</source>
+        <translation>za około %1</translation>
+    </message>
+    <message>
+        <source>Early Period Ends</source>
+        <translation>Koniec okresu początkowego</translation>
+    </message>
+    <message>
+        <source>Network</source>
+        <translation>Sieć</translation>
+    </message>
+    <message>
         <source>Network Addresses</source>
         <translation>Adresy sieciowe</translation>
     </message>
@@ -5174,6 +5255,10 @@ Czy chcesz kontynuować?</translation>
     <message>
         <source>Platform Node ID</source>
         <translation>ID węzła platformy</translation>
+    </message>
+    <message>
+        <source>Proof of Service</source>
+        <translation>Dowód usługi</translation>
     </message>
     <message>
         <source>PoSe Penalty</source>
@@ -5747,6 +5832,11 @@ Czy chcesz kontynuować?</translation>
         <translation>Wykonywanie polecenia używając portfel "%1"</translation>
     </message>
     <message>
+        <source>Private broadcast: short-lived, for broadcasting privacy-sensitive transactions</source>
+        <extracomment>Explanatory text for a short-lived outbound peer connection that is used to broadcast privacy-sensitive data (like our transactions).</extracomment>
+        <translation>Prywatne rozgłaszanie: krótkotrwałe połączenie do rozgłaszania transakcji wymagających prywatności</translation>
+    </message>
+    <message>
         <source>detecting: peer could be v1 or v2</source>
         <extracomment>Explanatory text for "detecting" transport type.</extracomment>
         <translation>wykrywanie: peer może być w wersji v1 lub v2</translation>
@@ -5819,6 +5909,10 @@ Aby uzyskać więcej informacji na temat korzystania z tej konsoli, wpisz %6.
     <message>
         <source>Verified Masternode</source>
         <translation>Zweryfikowany Masternode</translation>
+    </message>
+    <message>
+        <source>Node window - [%1]</source>
+        <translation>Okno węzła - [%1]</translation>
     </message>
     <message>
         <source>Yes</source>
@@ -6783,6 +6877,10 @@ Aby uzyskać więcej informacji na temat korzystania z tej konsoli, wpisz %6.
         <translation>Klucz operatora:</translation>
     </message>
     <message>
+        <source>The fee is paid from this address of your wallet.</source>
+        <translation>Opłata jest pobierana z tego adresu Twojego portfela.</translation>
+    </message>
+    <message>
         <source>Automatic uses the current operator payout, then the masternode payout. Select an address only to override that choice.</source>
         <translation>Automatyczny wybór używa bieżącej wypłaty operatora, a następnie wypłaty masternoda. Wybierz adres tylko po to, aby zastąpić ten wybór.</translation>
     </message>
@@ -6797,6 +6895,10 @@ Aby uzyskać więcej informacji na temat korzystania z tej konsoli, wpisz %6.
     <message>
         <source>Revoke</source>
         <translation>Unieważnij</translation>
+    </message>
+    <message>
+        <source>Select a wallet address with funds to pay the transaction fee.</source>
+        <translation>Wybierz adres portfela ze środkami na pokrycie opłaty transakcyjnej.</translation>
     </message>
 </context>
 <context>
@@ -7158,12 +7260,21 @@ Aby uzyskać więcej informacji na temat korzystania z tej konsoli, wpisz %6.
     </message>
     <message>
         <source>Unsigned Transaction</source>
+        <comment>PSBT copied</comment>
         <extracomment>Caption of "PSBT has been copied" messagebox</extracomment>
         <translation>Niepodpisana transakcja</translation>
     </message>
     <message>
         <source>The PSBT has been copied to the clipboard. You can also save it.</source>
         <translation>PSBT został skopiowany do schowka. Możesz go także zapisać.</translation>
+    </message>
+    <message>
+        <source>PSBT save failed</source>
+        <translation>Zapis PSBT nie powiódł się</translation>
+    </message>
+    <message>
+        <source>Failed to save PSBT to disk</source>
+        <translation>Nie udało się zapisać PSBT na dysku</translation>
     </message>
     <message>
         <source>PSBT saved to disk</source>
@@ -7286,6 +7397,10 @@ Aby uzyskać więcej informacji na temat korzystania z tej konsoli, wpisz %6.
     <message>
         <source>Transaction creation failed!</source>
         <translation>Utworzenie transakcji nie powiodło się!</translation>
+    </message>
+    <message>
+        <source>The transaction was not sent: %1</source>
+        <translation>Transakcja nie została wysłana: %1</translation>
     </message>
     <message>
         <source>A fee higher than %1 is considered an absurdly high fee.</source>
@@ -7531,6 +7646,10 @@ Aby uzyskać więcej informacji na temat korzystania z tej konsoli, wpisz %6.
     <message>
         <source>Remove</source>
         <translation>Usuń</translation>
+    </message>
+    <message>
+        <source>Your coins are reserved for this row. Release them on the contribution page before removing it.</source>
+        <translation>Twoje monety są zarezerwowane dla tego wiersza. Zanim go usuniesz, zwolnij je na stronie wkładu.</translation>
     </message>
     <message>
         <source>Masternode settings</source>
@@ -7805,6 +7924,14 @@ Aby uzyskać więcej informacji na temat korzystania z tej konsoli, wpisz %6.
         <translation>Zwolnij moje monety</translation>
     </message>
     <message>
+        <source>%1 is already the service address of a registered masternode. Every service address must be unique on the network.</source>
+        <translation>%1 to już adres usługi zarejestrowanego masternoda. Każdy adres usługi musi być unikalny w sieci.</translation>
+    </message>
+    <message>
+        <source>Copy My Reply</source>
+        <translation>Kopiuj moją odpowiedź</translation>
+    </message>
+    <message>
         <source>Shared masternode registered</source>
         <translation>Współdzielony masternod zarejestrowany</translation>
     </message>
@@ -7889,24 +8016,12 @@ Aby uzyskać więcej informacji na temat korzystania z tej konsoli, wpisz %6.
         <translation>Ten portfel nie może podpisywać. Możesz przeglądać, ale nie możesz brać udziału.</translation>
     </message>
     <message>
-        <source>A shared masternode needs between %1 and %2 participants.</source>
-        <translation>Współdzielony masternod wymaga od %1 do %2 uczestników.</translation>
-    </message>
-    <message>
         <source>Enter a name for participant %1.</source>
         <translation>Wpisz nazwę uczestnika %1.</translation>
     </message>
     <message>
         <source>The name "%1" is used twice.</source>
         <translation>Nazwa "%1" została użyta dwa razy.</translation>
-    </message>
-    <message>
-        <source>Each share is at least %1.</source>
-        <translation>Każdy udział wynosi co najmniej %1.</translation>
-    </message>
-    <message>
-        <source>The amounts add up to %1; they must be exactly %2.</source>
-        <translation>Kwoty sumują się do %1; muszą dawać dokładnie %2.</translation>
     </message>
     <message>
         <source>Select the participant that is you.</source>
@@ -7921,14 +8036,6 @@ Aby uzyskać więcej informacji na temat korzystania z tej konsoli, wpisz %6.
         <translation>Wpisz prawidłowy adres głosowania (P2PKH).</translation>
     </message>
     <message>
-        <source>Set the early-exit penalty to 0 when there is no early period.</source>
-        <translation>Ustaw karę za wcześniejsze wyjście na 0, gdy nie ma okresu początkowego.</translation>
-    </message>
-    <message>
-        <source>The early-exit penalty must be less than the smallest share (%1).</source>
-        <translation>Kara za wcześniejsze wyjście musi być mniejsza niż najmniejszy udział (%1).</translation>
-    </message>
-    <message>
         <source>Enter a valid owner address (P2PKH).</source>
         <translation>Wpisz prawidłowy adres właściciela (P2PKH).</translation>
     </message>
@@ -7939,6 +8046,18 @@ Aby uzyskać więcej informacji na temat korzystania z tej konsoli, wpisz %6.
     <message>
         <source>Enter a valid reward address (P2PKH or P2SH), or leave it empty.</source>
         <translation>Wpisz prawidłowy adres nagrody (P2PKH lub P2SH) albo zostaw puste.</translation>
+    </message>
+    <message>
+        <source>%1 already pays a refund or reward to this owner address. The owner address must differ from every refund and reward address.</source>
+        <translation>%1 już używa tego adresu właściciela do zwrotu lub nagrody. Adres właściciela musi różnić się od każdego adresu zwrotu i nagrody.</translation>
+    </message>
+    <message>
+        <source>The refund address must differ from the voting address and every owner address.</source>
+        <translation>Adres zwrotu musi różnić się od adresu głosowania i każdego adresu właściciela.</translation>
+    </message>
+    <message>
+        <source>%1 already uses this refund address. Every refund address must be unique.</source>
+        <translation>%1 już używa tego adresu zwrotu. Każdy adres zwrotu musi być unikalny.</translation>
     </message>
     <message>
         <source>The reward address must differ from the voting address and every owner address.</source>
@@ -7979,6 +8098,10 @@ Aby uzyskać więcej informacji na temat korzystania z tej konsoli, wpisz %6.
     <message>
         <source>Retry</source>
         <translation>Ponów</translation>
+    </message>
+    <message>
+        <source>Reserve and Sign</source>
+        <translation>Zarezerwuj i podpisz</translation>
     </message>
     <message>
         <source>Sign and Copy Reply</source>
@@ -8049,8 +8172,16 @@ Aby uzyskać więcej informacji na temat korzystania z tej konsoli, wpisz %6.
         <translation>Przy zerowej karze okres początkowy nie ma znaczenia: każdy może samodzielnie rozwiązać masternod w dowolnym momencie i nic nie płaci.</translation>
     </message>
     <message>
+        <source>Choose your share…</source>
+        <translation>Wybierz swój udział…</translation>
+    </message>
+    <message>
         <source>Share %1 of %2 — %3 — %4</source>
         <translation>Udział %1 z %2 — %3 — %4</translation>
+    </message>
+    <message>
+        <source>%1 (taken)</source>
+        <translation>%1 (zajęty)</translation>
     </message>
     <message>
         <source>Share %1 of %2 — %3 (you)</source>
@@ -8071,6 +8202,26 @@ Aby uzyskać więcej informacji na temat korzystania z tej konsoli, wpisz %6.
     <message>
         <source>Uses %1 (%2), with no change left over.</source>
         <translation>Używa %1 (%2), bez reszty.</translation>
+    </message>
+    <message>
+        <source>These coins pay %1 beyond your share, not the %2 Network fee shown below.</source>
+        <translation>Te monety pokrywają %1 ponad Twój udział, a nie opłatę sieciową %2 pokazaną poniżej.</translation>
+    </message>
+    <message>
+        <source>To change your addresses or the network fee, release the coins first.</source>
+        <translation>Aby zmienić swoje adresy lub opłatę sieciową, najpierw zwolnij monety.</translation>
+    </message>
+    <message>
+        <source>To change your addresses, release the coins first.</source>
+        <translation>Aby zmienić swoje adresy, najpierw zwolnij monety.</translation>
+    </message>
+    <message>
+        <source>Uses %1 (%2) as reserved before; change %3 returns to the same address of yours.</source>
+        <translation>Używa %1 (%2) zgodnie z wcześniejszą rezerwacją; reszta %3 wraca na ten sam Twój adres.</translation>
+    </message>
+    <message>
+        <source>Uses %1 (%2) as reserved before, with no change left over.</source>
+        <translation>Używa %1 (%2) zgodnie z wcześniejszą rezerwacją, bez reszty.</translation>
     </message>
     <message>
         <source>Everyone reviews these exact terms and approves once. Send the same message to all.</source>
@@ -8095,6 +8246,10 @@ Aby uzyskać więcej informacji na temat korzystania z tej konsoli, wpisz %6.
     <message>
         <source>Signs your %1 share. Nothing is broadcast by you.</source>
         <translation>Podpisuje Twój udział %1. Nic nie jest rozgłaszane przez Ciebie.</translation>
+    </message>
+    <message>
+        <source>✓ Your approval covers every amount, address, key and exit term below, and none of them has changed since. Participant names, "Node run by" and the Identity section are notes it does not cover.</source>
+        <translation>✓ Twoje zatwierdzenie obejmuje wszystkie poniższe kwoty, adresy, klucze i warunki wyjścia, a żaden z tych elementów nie zmienił się od tego czasu. Nazwy uczestników, pole "Węzeł obsługuje" i sekcja "Tożsamość" to notatki, których ono nie obejmuje.</translation>
     </message>
     <message>
         <source>You sent: %1 · Code %2 · %3</source>
@@ -8249,6 +8404,10 @@ Aby uzyskać więcej informacji na temat korzystania z tej konsoli, wpisz %6.
         <translation>Podpisany wkład</translation>
     </message>
     <message>
+        <source>All participants approved. Your coins were released, so nothing was signed. Press "Reserve and Sign" to reserve them again and continue.</source>
+        <translation>Wszyscy uczestnicy zatwierdzili. Twoje monety zostały zwolnione, więc niczego nie podpisano. Naciśnij "Zarezerwuj i podpisz", aby zarezerwować je ponownie i kontynuować.</translation>
+    </message>
+    <message>
         <source>Unlock the terms?</source>
         <translation>Odblokować warunki?</translation>
     </message>
@@ -8265,16 +8424,16 @@ Aby uzyskać więcej informacji na temat korzystania z tej konsoli, wpisz %6.
         <translation>Uczestnicy: %1</translation>
     </message>
     <message>
+        <source>Transaction ID: %1</source>
+        <translation>ID transakcji: %1</translation>
+    </message>
+    <message>
         <source>Confirm shared masternode registration</source>
         <translation>Potwierdź rejestrację współdzielonego masternoda</translation>
     </message>
     <message>
         <source>Broadcast this shared masternode registration?</source>
         <translation>Rozgłosić tę rejestrację współdzielonego masternoda?</translation>
-    </message>
-    <message>
-        <source>Session %1 · Code %2</source>
-        <translation>Sesja %1 · Kod %2</translation>
     </message>
     <message>
         <source>Broadcast failed: %1</source>
@@ -8321,8 +8480,32 @@ Aby uzyskać więcej informacji na temat korzystania z tej konsoli, wpisz %6.
         <translation>Nie można otworzyć %1 do odczytu.</translation>
     </message>
     <message>
+        <source>These approvals carry no transaction of their own. Paste them into the window that is collecting approvals for it.</source>
+        <translation>Te zatwierdzenia nie zawierają samej transakcji. Wklej je w oknie, w którym zbierane są dla niej zatwierdzenia.</translation>
+    </message>
+    <message>
         <source>This message is about an existing masternode. Open it from the Masternodes list.</source>
         <translation>Ta wiadomość dotyczy istniejącego masternoda. Otwórz ją z listy Masternody.</translation>
+    </message>
+    <message>
+        <source>These approvals are for a registration whose terms are locked. Open the session that collects its approvals first.</source>
+        <translation>Te zatwierdzenia dotyczą rejestracji, której warunki są zablokowane. Najpierw otwórz sesję, która zbiera jej zatwierdzenia.</translation>
+    </message>
+    <message>
+        <source>This registration already has every approval.</source>
+        <translation>Ta rejestracja ma już wszystkie zatwierdzenia.</translation>
+    </message>
+    <message>
+        <source>An approval is missing its share number or its signature.</source>
+        <translation>W zatwierdzeniu brakuje numeru udziału lub podpisu.</translation>
+    </message>
+    <message>
+        <source>An approval has an unreadable share number.</source>
+        <translation>Zatwierdzenie ma nieczytelny numer udziału.</translation>
+    </message>
+    <message>
+        <source>Received %1 from the console</source>
+        <translation>Otrzymano z konsoli: %1</translation>
     </message>
     <message>
         <source>Signatures not counted</source>
@@ -8333,8 +8516,32 @@ Aby uzyskać więcej informacji na temat korzystania z tej konsoli, wpisz %6.
         <translation>Otrzymano %1 · Kod %2</translation>
     </message>
     <message>
+        <source>This newer invitation changes your share (%1), so it was not loaded. If you agreed to that change, close this window and open the new invitation to review it. Otherwise ask %2 to send an invitation with your share unchanged.</source>
+        <translation>To nowsze zaproszenie zmienia Twój udział (%1), dlatego nie zostało wczytane. Jeśli zgodziłeś się na tę zmianę, zamknij to okno i otwórz nowe zaproszenie, aby je sprawdzić. W przeciwnym razie poproś o zaproszenie z niezmienionym Twoim udziałem (%2).</translation>
+    </message>
+    <message>
+        <source>This newer invitation gives %1's share an owner address from this wallet, so it was not loaded. Ask %2 to send an invitation in which only your own share uses this wallet's addresses.</source>
+        <translation>To nowsze zaproszenie nadaje udziałowi uczestnika %1 adres właściciela z tego portfela, dlatego nie zostało wczytane. Poproś o zaproszenie, w którym tylko Twój własny udział używa adresów tego portfela (%2).</translation>
+    </message>
+    <message>
+        <source>Loaded the newer invitation; your share is unchanged. Review it, then send your details again.</source>
+        <translation>Wczytano nowsze zaproszenie; Twój udział się nie zmienił. Sprawdź je, a następnie ponownie wyślij swoje dane.</translation>
+    </message>
+    <message>
+        <source>This invitation is older than the one you already have, so it was not loaded. Ask %1 for the latest invitation.</source>
+        <translation>To zaproszenie jest starsze niż to, które już masz, dlatego nie zostało wczytane. Poproś o najnowsze zaproszenie (%1).</translation>
+    </message>
+    <message>
         <source>This reply is older than your current terms (Code %1; yours is %2). Ask the sender to paste your latest message and reply again.</source>
         <translation>Ta odpowiedź jest starsza niż Twoje bieżące warunki (kod %1; Twój to %2). Poproś nadawcę o wklejenie Twojej najnowszej wiadomości i odpowiedz ponownie.</translation>
+    </message>
+    <message>
+        <source>This newer copy changes your share (%1), so it was not loaded. If you agreed to that change, close this window and open the copy again to review it. Otherwise ask %2 to send a copy with your share unchanged.</source>
+        <translation>Ta nowsza kopia zmienia Twój udział (%1), dlatego nie została wczytana. Jeśli zgodziłeś się na tę zmianę, zamknij to okno i ponownie otwórz kopię, aby ją sprawdzić. W przeciwnym razie poproś o kopię z niezmienionym Twoim udziałem (%2).</translation>
+    </message>
+    <message>
+        <source>whoever sent it</source>
+        <translation>osoba, która ją przysłała</translation>
     </message>
     <message>
         <source>Received %1's %2 · Code %3</source>
@@ -8343,6 +8550,14 @@ Aby uzyskać więcej informacji na temat korzystania z tej konsoli, wpisz %6.
     <message>
         <source>This wallet needs at least %1 spendable to fund your %2 share.</source>
         <translation>Do sfinansowania Twojego udziału %2 ten portfel potrzebuje co najmniej %1 dostępnych do wydania.</translation>
+    </message>
+    <message>
+        <source>%1 has already been taken by another participant.</source>
+        <translation>%1: ten udział zajął już inny uczestnik.</translation>
+    </message>
+    <message>
+        <source>The owner address must belong to this wallet.</source>
+        <translation>Adres właściciela musi należeć do tego portfela.</translation>
     </message>
     <message>
         <source>Release your coins?</source>
@@ -8475,9 +8690,408 @@ Aby uzyskać więcej informacji na temat korzystania z tej konsoli, wpisz %6.
         <source>Approved %1 with this wallet.</source>
         <translation>Zatwierdzono %1 tym portfelem.</translation>
     </message>
+</context>
+<context>
+    <name>SharedMnRegistrationTxDialog</name>
     <message>
-        <source>Shared masternodes need the v24 upgrade, which is not active on this network yet.</source>
-        <translation>Współdzielone masternody wymagają aktualizacji v24, która nie jest jeszcze aktywna w tej sieci.</translation>
+        <source>Shared Masternode Registration</source>
+        <translation>Rejestracja współdzielonego masternoda</translation>
+    </message>
+    <message>
+        <source>Shared masternode registration</source>
+        <translation>Rejestracja współdzielonego masternoda</translation>
+    </message>
+    <message>
+        <source>A registration prepared with "protx shared_register_prepare". Check every term below before you approve it: your approval and your funding commit to exactly this transaction.</source>
+        <translation>Rejestracja przygotowana za pomocą "protx shared_register_prepare". Sprawdź każdy z poniższych warunków, zanim ją zatwierdzisz: Twoje zatwierdzenie i Twoje finansowanie wiążą się dokładnie z tą transakcją.</translation>
+    </message>
+    <message>
+        <source>Approvals</source>
+        <translation>Zatwierdzenia</translation>
+    </message>
+    <message>
+        <source>Paste</source>
+        <translation>Wklej</translation>
+    </message>
+    <message>
+        <source>Paste approvals from "protx shared_sign", or a copy of this registration that has come further</source>
+        <translation>Wklej zatwierdzenia z "protx shared_sign" lub bardziej zaawansowaną kopię tej rejestracji</translation>
+    </message>
+    <message>
+        <source>Copy Approval</source>
+        <translation>Kopiuj zatwierdzenie</translation>
+    </message>
+    <message>
+        <source>Copy this wallet's approval in the form "protx shared_sign" returns; its signatures go into "protx shared_combine"</source>
+        <translation>Skopiuj zatwierdzenie tego portfela w postaci, którą zwraca "protx shared_sign"; zawarte w nim podpisy przekazuje się do "protx shared_combine"</translation>
+    </message>
+    <message>
+        <source>Copy Transaction</source>
+        <translation>Kopiuj transakcję</translation>
+    </message>
+    <message>
+        <source>Copy the registration as it stands, to pass it on</source>
+        <translation>Skopiuj rejestrację w jej obecnym stanie, aby przekazać ją dalej</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Zamknij</translation>
+    </message>
+    <message>
+        <source>That message is too large to be a shared masternode message.</source>
+        <translation>Ta wiadomość jest zbyt duża, aby być wiadomością współdzielonego masternoda.</translation>
+    </message>
+    <message>
+        <source>These approvals are for a change to a registered masternode. Open them from the Masternodes list.</source>
+        <translation>Te zatwierdzenia dotyczą zmiany zarejestrowanego masternoda. Otwórz je z listy Masternody.</translation>
+    </message>
+    <message>
+        <source>This message is not about this registration.</source>
+        <translation>Ta wiadomość nie dotyczy tej rejestracji.</translation>
+    </message>
+    <message>
+        <source>This is not a valid transaction.</source>
+        <translation>To nie jest prawidłowa transakcja.</translation>
+    </message>
+    <message>
+        <source>This transaction is not a shared masternode registration.</source>
+        <translation>Ta transakcja nie jest rejestracją współdzielonego masternoda.</translation>
+    </message>
+    <message>
+        <source>The network would reject this registration (%1). Ask whoever prepared it for a new one.</source>
+        <translation>Sieć odrzuciłaby tę rejestrację (%1). Poproś osobę, która ją przygotowała, o nową.</translation>
+    </message>
+    <message>
+        <source>This registration does not pay the shared collateral to exactly the output its terms name. Ask whoever prepared it for a new one.</source>
+        <translation>Ta rejestracja nie wpłaca współdzielonego zabezpieczenia dokładnie na wyjście wskazane w jej warunkach. Poproś osobę, która ją przygotowała, o nową.</translation>
+    </message>
+    <message>
+        <source>This is a different registration, or one whose terms or funding changed. Approvals given for one never apply to the other; open it in a window of its own.</source>
+        <translation>To jest inna rejestracja albo taka, której warunki lub finansowanie się zmieniły. Zatwierdzenia udzielone dla jednej nigdy nie obowiązują dla drugiej; otwórz ją w osobnym oknie.</translation>
+    </message>
+    <message>
+        <source>This copy differs from the registration here in details its approvals do not cover. Keep the one here and ask whoever sent it for a fresh copy.</source>
+        <translation>Ta kopia różni się od otwartej tutaj rejestracji szczegółami, których jej zatwierdzenia nie obejmują. Zachowaj tę, która jest tutaj, i poproś osobę, która przysłała kopię, o nową.</translation>
+    </message>
+    <message>
+        <source>Received the registration · %1 of %2 approved</source>
+        <translation>Otrzymano rejestrację · zatwierdziło %1 z %2</translation>
+    </message>
+    <message>
+        <source>Paste the registration itself before pasting approvals.</source>
+        <translation>Przed wklejeniem zatwierdzeń wklej samą rejestrację.</translation>
+    </message>
+    <message>
+        <source>An approval is missing its share number or its signature.</source>
+        <translation>W zatwierdzeniu brakuje numeru udziału lub podpisu.</translation>
+    </message>
+    <message>
+        <source>An approval has an unreadable share number.</source>
+        <translation>Zatwierdzenie ma nieczytelny numer udziału.</translation>
+    </message>
+    <message>
+        <source>An approval names share index %1, which this registration does not have.</source>
+        <translation>Zatwierdzenie wskazuje indeks udziału %1, którego nie ma w tej rejestracji.</translation>
+    </message>
+    <message>
+        <source>The approval for share %1 does not match this registration. It was made for different terms; ask its owner to approve this one.</source>
+        <translation>Zatwierdzenie udziału %1 nie pasuje do tej rejestracji. Zostało udzielone dla innych warunków; poproś właściciela udziału o zatwierdzenie tej rejestracji.</translation>
+    </message>
+    <message>
+        <source>Share %1 already has a different approval.</source>
+        <translation>Udział %1 ma już inne zatwierdzenie.</translation>
+    </message>
+    <message>
+        <source>Received %1 · %2 of %3 approved</source>
+        <translation>Otrzymano %1 · zatwierdziło %2 z %3</translation>
+    </message>
+    <message>
+        <source>Already received · %1 of %2 approved</source>
+        <translation>Już otrzymano · zatwierdziło %1 z %2</translation>
+    </message>
+    <message>
+        <source>Share %1 carries your owner key, but its refund goes to %2, which is not in this wallet.</source>
+        <translation>Udział %1 zawiera Twój klucz właściciela, ale jego zwrot trafia na adres %2, którego nie ma w tym portfelu.</translation>
+    </message>
+    <message>
+        <source>Share %1 carries your owner key, but its rewards go to %2, which is not in this wallet.</source>
+        <translation>Udział %1 zawiera Twój klucz właściciela, ale jego nagrody trafiają na adres %2, którego nie ma w tym portfelu.</translation>
+    </message>
+    <message>
+        <source>None of the shares in this registration has its owner key in this wallet, so nothing here says what this wallet's coins pay for. Do not fund it: ask whoever prepared it to put your share in the table.</source>
+        <translation>Klucz właściciela żadnego z udziałów w tej rejestracji nie znajduje się w tym portfelu, więc nic tutaj nie wskazuje, za co płacą monety tego portfela. Nie finansuj jej: poproś osobę, która ją przygotowała, o umieszczenie Twojego udziału w tabeli.</translation>
+    </message>
+    <message>
+        <source>This wallet counts more coins going into this transaction than can exist, so its records of these coins conflict and what it spends cannot be checked. Do not sign it.</source>
+        <translation>Według tego portfela do tej transakcji trafia więcej monet, niż może istnieć, więc jego zapisy o tych monetach są sprzeczne i nie można sprawdzić, co ona wydaje. Nie podpisuj jej.</translation>
+    </message>
+    <message>
+        <source>This transaction spends %1 of this wallet's coins for %2 of shares, but returns only %3 of change to this wallet. Do not sign it; ask whoever prepared it for a new transaction.</source>
+        <translation>Ta transakcja wydaje %1 monet z tego portfela na udziały o wartości %2, ale zwraca temu portfelowi tylko %3 reszty. Nie podpisuj jej; poproś osobę, która ją przygotowała, o nową transakcję.</translation>
+    </message>
+    <message>
+        <source>This wallet is watch-only and cannot sign.</source>
+        <translation>Ten portfel jest tylko do podglądu i nie może podpisywać.</translation>
+    </message>
+    <message>
+        <source>%1
+
+Approve only if that address is yours, for example on a hardware wallet. Approve anyway?</source>
+        <translation>%1
+
+Zatwierdź tylko wtedy, gdy ten adres należy do Ciebie, na przykład w portfelu sprzętowym. Zatwierdzić mimo to?</translation>
+    </message>
+    <message>
+        <source>Approve</source>
+        <translation>Zatwierdź</translation>
+    </message>
+    <message>
+        <source>Approving failed: %1</source>
+        <translation>Zatwierdzanie nie powiodło się: %1</translation>
+    </message>
+    <message>
+        <source>the wallet stayed locked.</source>
+        <translation>portfel pozostał zablokowany.</translation>
+    </message>
+    <message>
+        <source>Approved. Press "Copy Approval" and send it to whoever collects the approvals.</source>
+        <translation>Zatwierdzono. Naciśnij "Kopiuj zatwierdzenie" i wyślij je osobie, która zbiera zatwierdzenia.</translation>
+    </message>
+    <message>
+        <source>another operation is still running.</source>
+        <translation>inna operacja jest nadal w toku.</translation>
+    </message>
+    <message>
+        <source>Sign %1 of this wallet's coins into this registration? %2 goes in and %3 comes back as change.</source>
+        <translation>Podpisać monety tego portfela (%1) na potrzeby tej rejestracji? Wchodzi %2, a %3 wraca jako reszta.</translation>
+    </message>
+    <message>
+        <source>Sign funding</source>
+        <translation>Podpisz finansowanie</translation>
+    </message>
+    <message>
+        <source>Signing failed: %1</source>
+        <translation>Podpisywanie nie powiodło się: %1</translation>
+    </message>
+    <message>
+        <source>The signed transaction is not the one you reviewed. Do not use it.</source>
+        <translation>Podpisana transakcja nie jest tą, którą sprawdzałeś. Nie używaj jej.</translation>
+    </message>
+    <message>
+        <source>The wallet signed an input this review did not count. Close this window and review the registration again.</source>
+        <translation>Portfel podpisał wejście, którego nie uwzględniono w tym przeglądzie. Zamknij to okno i sprawdź rejestrację ponownie.</translation>
+    </message>
+    <message>
+        <source>the wallet could not sign any of its inputs; they may already be spent.</source>
+        <translation>portfel nie mógł podpisać żadnego ze swoich wejść; mogły już zostać wydane.</translation>
+    </message>
+    <message>
+        <source>Every funding input is signed. Press "Broadcast" to send the registration.</source>
+        <translation>Wszystkie wejścia finansujące są podpisane. Naciśnij "Rozgłoś", aby wysłać rejestrację.</translation>
+    </message>
+    <message>
+        <source>Signed. Press "Copy Transaction" and pass it on to whoever signs the next inputs.</source>
+        <translation>Podpisano. Naciśnij "Kopiuj transakcję" i przekaż ją osobie, która podpisuje następne wejścia.</translation>
+    </message>
+    <message>
+        <source>Broadcast failed: %1</source>
+        <translation>Rozgłoszenie nie powiodło się: %1</translation>
+    </message>
+    <message>
+        <source>The registration was sent. Transaction: %1</source>
+        <translation>Rejestracja została wysłana. Transakcja: %1</translation>
+    </message>
+    <message>
+        <source>Copied this wallet's approval.</source>
+        <translation>Skopiowano zatwierdzenie tego portfela.</translation>
+    </message>
+    <message>
+        <source>Copied the registration transaction.</source>
+        <translation>Skopiowano transakcję rejestracji.</translation>
+    </message>
+    <message>
+        <source>✓ in this wallet</source>
+        <translation>✓ w tym portfelu</translation>
+    </message>
+    <message>
+        <source>Share %1 — %2 (%3%)</source>
+        <translation>Udział %1 — %2 (%3%)</translation>
+    </message>
+    <message>
+        <source>(you)</source>
+        <translation>(Ty)</translation>
+    </message>
+    <message>
+        <source>Owner:</source>
+        <translation>Właściciel:</translation>
+    </message>
+    <message>
+        <source>Refund:</source>
+        <translation>Zwrot:</translation>
+    </message>
+    <message>
+        <source>Reward:</source>
+        <translation>Nagroda:</translation>
+    </message>
+    <message>
+        <source>same as refund</source>
+        <translation>jak adres zwrotu</translation>
+    </message>
+    <message>
+        <source>Participants</source>
+        <translation>Uczestnicy</translation>
+    </message>
+    <message>
+        <source>Not set — set later with a service update</source>
+        <translation>Nie ustawiono — ustaw później za pomocą aktualizacji usługi</translation>
+    </message>
+    <message>
+        <source>Type:</source>
+        <translation>Typ:</translation>
+    </message>
+    <message>
+        <source>Evolution masternode</source>
+        <translation>Masternod Evolution</translation>
+    </message>
+    <message>
+        <source>Regular</source>
+        <translation>Zwykły</translation>
+    </message>
+    <message>
+        <source>Core P2P:</source>
+        <translation>Core P2P:</translation>
+    </message>
+    <message>
+        <source>Platform P2P:</source>
+        <translation>Platform P2P:</translation>
+    </message>
+    <message>
+        <source>Platform HTTPS:</source>
+        <translation>HTTPS platformy:</translation>
+    </message>
+    <message>
+        <source>Platform node ID:</source>
+        <translation>ID węzła platformy:</translation>
+    </message>
+    <message>
+        <source>Service:</source>
+        <translation>Usługa:</translation>
+    </message>
+    <message>
+        <source>Operator key:</source>
+        <translation>Klucz operatora:</translation>
+    </message>
+    <message>
+        <source>Voting address:</source>
+        <translation>Adres głosowania:</translation>
+    </message>
+    <message>
+        <source>Operator reward:</source>
+        <translation>Nagroda operatora:</translation>
+    </message>
+    <message>
+        <source>Masternode</source>
+        <translation>Masternod</translation>
+    </message>
+    <message>
+        <source>Early period:</source>
+        <translation>Okres początkowy:</translation>
+    </message>
+    <message>
+        <source>%1 blocks (%2)</source>
+        <translation>%1 bloków (%2)</translation>
+    </message>
+    <message>
+        <source>Early-exit penalty:</source>
+        <translation>Kara za wcześniejsze wyjście:</translation>
+    </message>
+    <message>
+        <source>⚠ There is no early-exit penalty: any participant can force an early exit at no cost beyond the transaction fee.</source>
+        <translation>⚠ Nie ma kary za wcześniejsze wyjście: każdy uczestnik może wymusić wcześniejsze wyjście bez kosztów innych niż opłata transakcyjna.</translation>
+    </message>
+    <message>
+        <source>Exit terms</source>
+        <translation>Warunki wyjścia</translation>
+    </message>
+    <message>
+        <source>This wallet pays:</source>
+        <translation>Ten portfel płaci:</translation>
+    </message>
+    <message>
+        <source>nothing</source>
+        <translation>nic</translation>
+    </message>
+    <message>
+        <source>%1 (%2 in, %3 change back)</source>
+        <translation>%1 (wchodzi %2, reszta %3)</translation>
+    </message>
+    <message>
+        <source>Inputs:</source>
+        <translation>Wejścia:</translation>
+    </message>
+    <message>
+        <source>%1, %2 signed</source>
+        <translation>%1, podpisano: %2</translation>
+    </message>
+    <message>
+        <source>shared collateral</source>
+        <translation>współdzielone zabezpieczenie</translation>
+    </message>
+    <message>
+        <source>Outputs:</source>
+        <translation>Wyjścia:</translation>
+    </message>
+    <message>
+        <source>⚠ This transaction carries a lock time (%1); it cannot confirm before that block height or time.</source>
+        <translation>⚠ Ta transakcja zawiera czas blokady (%1); nie może zostać potwierdzona przed tą wysokością bloku lub tym czasem.</translation>
+    </message>
+    <message>
+        <source>⚠ An input carries a relative lock; the transaction cannot confirm until that input's coin is old enough.</source>
+        <translation>⚠ Jedno z wejść zawiera blokadę względną; transakcja nie może zostać potwierdzona, dopóki moneta tego wejścia nie będzie wystarczająco stara.</translation>
+    </message>
+    <message>
+        <source>Funding</source>
+        <translation>Finansowanie</translation>
+    </message>
+    <message>
+        <source>Share %1</source>
+        <translation>Udział %1</translation>
+    </message>
+    <message>
+        <source>Approved</source>
+        <translation>Zatwierdzono</translation>
+    </message>
+    <message>
+        <source>%1 of %2 approved</source>
+        <translation>zatwierdziło %1 z %2</translation>
+    </message>
+    <message>
+        <source>Waiting for Approvals</source>
+        <translation>Oczekiwanie na zatwierdzenia</translation>
+    </message>
+    <message>
+        <source>Paste the other participants' approvals, or send yours to whoever collects them.</source>
+        <translation>Wklej zatwierdzenia pozostałych uczestników lub wyślij swoje osobie, która je zbiera.</translation>
+    </message>
+    <message>
+        <source>Sign Funding</source>
+        <translation>Podpisz finansowanie</translation>
+    </message>
+    <message>
+        <source>Waiting for Funding</source>
+        <translation>Oczekiwanie na finansowanie</translation>
+    </message>
+    <message>
+        <source>Pass the transaction on to the participants whose inputs are still unsigned.</source>
+        <translation>Przekaż transakcję uczestnikom, których wejścia nie są jeszcze podpisane.</translation>
+    </message>
+    <message>
+        <source>Broadcast</source>
+        <translation>Rozgłoś</translation>
+    </message>
+    <message>
+        <source>Sent</source>
+        <translation>Wysłano</translation>
     </message>
 </context>
 <context>
@@ -8526,8 +9140,12 @@ Aby uzyskać więcej informacji na temat korzystania z tej konsoli, wpisz %6.
         <translation>Ta wiadomość nie jest wiadomością współdzielonego masternoda.</translation>
     </message>
     <message>
-        <source>This transaction is not a shared masternode dissolution.</source>
-        <translation>Ta transakcja nie jest rozwiązaniem współdzielonego masternoda.</translation>
+        <source>This transaction is not a shared masternode registration or dissolution.</source>
+        <translation>Ta transakcja nie jest rejestracją ani rozwiązaniem współdzielonego masternoda.</translation>
+    </message>
+    <message>
+        <source>✓ in this wallet</source>
+        <translation>✓ w tym portfelu</translation>
     </message>
     <message>
         <source>unnamed</source>
@@ -8624,6 +9242,26 @@ Aby uzyskać więcej informacji na temat korzystania z tej konsoli, wpisz %6.
     <message>
         <source>Exit terms</source>
         <translation>Warunki wyjścia</translation>
+    </message>
+    <message>
+        <source>cannot be valued on this node yet</source>
+        <translation>na tym węźle nie można jeszcze określić wartości</translation>
+    </message>
+    <message>
+        <source>no coins reserved yet</source>
+        <translation>nie zarezerwowano jeszcze monet</translation>
+    </message>
+    <message>
+        <source>%1 (%2 in, %3 change back)</source>
+        <translation>%1 (wchodzi %2, reszta %3)</translation>
+    </message>
+    <message>
+        <source>⚠ That is at least %1 more than your %2 share. Do not approve unless you meant to pay it.</source>
+        <translation>⚠ To co najmniej o %1 więcej niż Twój udział %2. Nie zatwierdzaj, chyba że zamierzałeś tyle zapłacić.</translation>
+    </message>
+    <message>
+        <source>Your contribution:</source>
+        <translation>Twój wkład:</translation>
     </message>
     <message>
         <source>Contributions:</source>
@@ -9283,10 +9921,6 @@ Aby uzyskać więcej informacji na temat korzystania z tej konsoli, wpisz %6.
         <translation>Wysłano do</translation>
     </message>
     <message>
-        <source>Payment to yourself</source>
-        <translation>Płatność do siebie</translation>
-    </message>
-    <message>
         <source>Mined</source>
         <translation>Wydobyto</translation>
     </message>
@@ -9444,10 +10078,6 @@ Aby uzyskać więcej informacji na temat korzystania z tej konsoli, wpisz %6.
     <message>
         <source>%1 Collateral Payment</source>
         <translation>Płatność zabezpieczająca %1</translation>
-    </message>
-    <message>
-        <source>To yourself</source>
-        <translation>Do siebie</translation>
     </message>
     <message>
         <source>Mined</source>
@@ -9725,6 +10355,10 @@ Aby uzyskać więcej informacji na temat korzystania z tej konsoli, wpisz %6.
         <translation>Adres wypłaty operatora:</translation>
     </message>
     <message>
+        <source>The fee is paid from this address of your wallet.</source>
+        <translation>Opłata jest pobierana z tego adresu Twojego portfela.</translation>
+    </message>
+    <message>
         <source>Automatic uses the current operator payout, then the masternode payout. Select an address only to override that choice.</source>
         <translation>Automatyczny wybór używa bieżącej wypłaty operatora, a następnie wypłaty masternoda. Wybierz adres tylko po to, aby zastąpić ten wybór.</translation>
     </message>
@@ -9743,6 +10377,10 @@ Aby uzyskać więcej informacji na temat korzystania z tej konsoli, wpisz %6.
     <message>
         <source>Send Update</source>
         <translation>Wyślij aktualizację</translation>
+    </message>
+    <message>
+        <source>Select a wallet address with funds to pay the transaction fee.</source>
+        <translation>Wybierz adres portfela ze środkami na pokrycie opłaty transakcyjnej.</translation>
     </message>
     <message>
         <source>Enter a valid Platform node ID (40 hexadecimal characters).</source>
@@ -10296,14 +10934,6 @@ Nie można przywrócić kopii zapasowej portfela.</translation>
         <translation>Błąd: Nie można wyodrębnić adresu docelowego z wygenerowanego scriptpubkey</translation>
     </message>
     <message>
-        <source>Error: Could not add watchonly tx to watchonly wallet</source>
-        <translation>Błąd: Nie można dodać transakcji tylko do podglądu do portfela tylko do podglądu</translation>
-    </message>
-    <message>
-        <source>Error: Could not delete watchonly transactions</source>
-        <translation>Błąd: Nie można usunąć transakcji tylko do podglądu</translation>
-    </message>
-    <message>
         <source>Error: Couldn't create cursor into database</source>
         <translation>Błąd: Nie można utworzyć kursora do bazy danych</translation>
     </message>
@@ -10334,10 +10964,6 @@ Nie można przywrócić kopii zapasowej portfela.</translation>
     <message>
         <source>Error: No addresses available.</source>
         <translation>Błąd: Brak dostępnych adresów.</translation>
-    </message>
-    <message>
-        <source>Error: Not all watchonly txs could be deleted</source>
-        <translation>Błąd: Nie wszystkie transakcje tylko do podglądu mogły zostać usunięte</translation>
     </message>
     <message>
         <source>Error: This wallet already uses SQLite</source>
@@ -10376,18 +11002,6 @@ Nie można przywrócić kopii zapasowej portfela.</translation>
         <translation>Skasowanie kopii zapasowej nie powiodło się, błąd: %s</translation>
     </message>
     <message>
-        <source>Failed to finish interrupted invalid snapshot cleanup.</source>
-        <translation>Nie udało się dokończyć przerwanego czyszczenia nieprawidłowej migawki.</translation>
-    </message>
-    <message>
-        <source>Failed to finish interrupted snapshot marker promotion.</source>
-        <translation>Nie udało się dokończyć przerwanej promocji znacznika migawki.</translation>
-    </message>
-    <message>
-        <source>Failed to inspect interrupted snapshot cleanup: %s</source>
-        <translation>Nie udało się sprawdzić przerwanego czyszczenia migawki: %s</translation>
-    </message>
-    <message>
         <source>Failed to recover interrupted snapshot cleanup: %s</source>
         <translation>Nie udało się odzyskać przerwanego czyszczenia migawki: %s</translation>
     </message>
@@ -10418,14 +11032,6 @@ Nie można przywrócić kopii zapasowej portfela.</translation>
     <message>
         <source>Insufficient dbcache for block verification</source>
         <translation>Niewystarczający dbcache do weryfikacji bloków</translation>
-    </message>
-    <message>
-        <source>Interrupted snapshot cleanup has inconsistent coins and EvoDB tips.</source>
-        <translation>Przerwane czyszczenie migawki ma niespójne końcówki coins i EvoDB.</translation>
-    </message>
-    <message>
-        <source>Interrupted snapshot cleanup is missing its snapshot EvoDB marker.</source>
-        <translation>W przerwanym czyszczeniu migawki brakuje znacznika EvoDB migawki.</translation>
     </message>
     <message>
         <source>Invalid P2P permission: '%s'</source>
@@ -10484,10 +11090,6 @@ Nie można przywrócić kopii zapasowej portfela.</translation>
         <translation>Nie kompatybilny z istniejącymi transakcjami.</translation>
     </message>
     <message>
-        <source>Not enough file descriptors available.</source>
-        <translation>Dostępny niewystarczający opis pliku.</translation>
-    </message>
-    <message>
         <source>Not found pre-selected input %s</source>
         <translation>Nie znaleziono wstępnie wybranego wejścia %s</translation>
     </message>
@@ -10510,10 +11112,6 @@ Nie można przywrócić kopii zapasowej portfela.</translation>
     <message>
         <source>Prune mode is incompatible with -addressindex.</source>
         <translation>Tryb przycinania jest niezgodny z -addressindex.</translation>
-    </message>
-    <message>
-        <source>Prune mode is incompatible with -disablegovernance=false.</source>
-        <translation>Tryb obcinania jest niekompatybilny z -disablegovernance=false.</translation>
     </message>
     <message>
         <source>Prune mode is incompatible with -spentindex.</source>
@@ -10560,10 +11158,6 @@ Nie można przywrócić kopii zapasowej portfela.</translation>
         <translation>Sygnatariusz zwrócił błąd: %s</translation>
     </message>
     <message>
-        <source>Snapshot chainstate EvoDB marker is missing. Reindex is required.</source>
-        <translation>Brakuje znacznika EvoDB stanu łańcucha migawki. Wymagane jest ponowne indeksowanie.</translation>
-    </message>
-    <message>
         <source>Specified -walletdir "%s" does not exist</source>
         <translation>Wyznaczona komenda -walletdir "%s" nie istnieje</translation>
     </message>
@@ -10586,10 +11180,6 @@ Nie można przywrócić kopii zapasowej portfela.</translation>
     <message>
         <source>There is no ScriptPubKeyManager for this address</source>
         <translation>Brak ScriptPubKeyManager dla tego adresu</translation>
-    </message>
-    <message>
-        <source>This is expected because you are running a pruned node.</source>
-        <translation>Nie jest to niespodzianką ponieważ pracujesz na przykrojonym węźle. </translation>
     </message>
     <message>
         <source>This is the minimum transaction fee you pay on every transaction.</source>
@@ -10700,10 +11290,6 @@ Nie można przywrócić kopii zapasowej portfela.</translation>
         <translation>Błąd podczas ładowania portfela. Portfel wymaga pobrania bloków, a oprogramowanie nie obsługuje wgrania portfela podczas pobierania bloków w nieprawidłowej kolejności przy użyciu migawek assumeutxo. Portfel powinien być w stanie załadować się pomyślnie po synchronizacji węzła do poziomu %s.</translation>
     </message>
     <message>
-        <source>Error reading %s! All keys read correctly, but transaction data or address book entries might be missing or incorrect.</source>
-        <translation>Błąd odczytu %s! Wszystkie klucze zostały odczytane poprawnie, ale może brakować  danych transakcji lub wpisów w książce adresowej, lub mogą one być nieprawidłowe.</translation>
-    </message>
-    <message>
         <source>Error reading %s! Transaction data may be missing or incorrect. Rescanning wallet.</source>
         <translation>Błąd odczytu %s! Dane transakcji mogą być brakujące lub nieprawidłowe. Ponowne skanowanie portfela.</translation>
     </message>
@@ -10800,10 +11386,6 @@ Nie można przywrócić kopii zapasowej portfela.</translation>
         <translation>Odbiorców Platform nie można łączyć z innym ładunkiem transakcji specjalnej</translation>
     </message>
     <message>
-        <source>Please check that your computer's date and time are correct! If your clock is wrong, %s will not work properly.</source>
-        <translation>Proszę sprawdzić czy data i czas na Twoim komputerze są poprawne! Jeżeli ustawienia zegara będą złe, %s nie będzie działał prawidłowo.</translation>
-    </message>
-    <message>
         <source>Please contribute if you find %s useful. Visit %s for further information about the software.</source>
         <translation>Jeśli %s przydatne dla ciebie, wesprzyj nas. Odwiedź %s po więcej informacj na temat tego programu. </translation>
     </message>
@@ -10818,10 +11400,6 @@ Nie można przywrócić kopii zapasowej portfela.</translation>
     <message>
         <source>The automatic Tor onion service cannot use a wildcard onion bind because the Tor daemon wouldn't be able to forward incoming connections to us. Use a specific address such as -bind=127.0.0.1:&lt;port&gt;=onion, or disable the service with -listenonion=0.</source>
         <translation>Automatyczna usługa Tor onion nie może używać wildcardowego powiązania onion, ponieważ demon Tor nie mógłby przekazywać do nas połączeń przychodzących. Użyj konkretnego adresu, takiego jak -bind=127.0.0.1:&lt;port&gt;=onion, lub wyłącz usługę za pomocą -listenonion=0.</translation>
-    </message>
-    <message>
-        <source>The automatic Tor onion service requires a dedicated onion bind. Use a specific address such as -bind=127.0.0.1:&lt;port&gt;=onion, or disable the service with -listenonion=0.</source>
-        <translation>Automatyczna usługa Tor onion wymaga dedykowanego powiązania onion. Użyj konkretnego adresu, takiego jak -bind=127.0.0.1:&lt;port&gt;=onion, lub wyłącz usługę za pomocą -listenonion=0.</translation>
     </message>
     <message>
         <source>The inputs size exceeds the maximum weight. Please try sending a smaller amount or manually consolidating your wallet's UTXOs</source>
@@ -10842,10 +11420,6 @@ Nie można przywrócić kopii zapasowej portfela.</translation>
     <message>
         <source>This is the transaction fee you may pay when fee estimates are not available.</source>
         <translation>To jest prawdopodobny koszt transakcj jeśli szacunki opłat są niedostępne. </translation>
-    </message>
-    <message>
-        <source>Transaction index can't be disabled with governance validation enabled. Either start with -disablegovernance command line switch or enable transaction index.</source>
-        <translation>Indeksu transakcji nie można wyłączyć przy włączonej walidacji zarządzania. Uruchom z przełącznikiem wiersza poleceń -disablegovernance lub włącz indeks transakcji.</translation>
     </message>
     <message>
         <source>Transaction is non-standard (%s) and would not relay; sending to Platform addresses currently requires a node started with -acceptnonstdtxn=1</source>
@@ -10940,10 +11514,6 @@ Spróbuj uruchomić najnowszą wersję oprogramowania.
     <message>
         <source>-statsduration cannot be configured with a negative value.</source>
         <translation>-statsduration nie może być skonfigurowany z wartością ujemną.</translation>
-    </message>
-    <message>
-        <source>A fatal internal error occurred, see debug.log for details</source>
-        <translation>Błąd: Wystąpił wewnętrzny błąd krytyczny, szczegóły znajdziesz w pliku debug.log</translation>
     </message>
     <message>
         <source>Block verification was interrupted</source>
@@ -11122,12 +11692,218 @@ Spróbuj uruchomić najnowszą wersję oprogramowania.
         <translation>%s jest ustawiony bardzo wysoko! Opłaty tej wielkości mogą zostać zapłacone w jednej transakcji.</translation>
     </message>
     <message>
+        <source>-blockcompression=%d: levels above %d cost much more CPU per block for no measurable gain.</source>
+        <translation>-blockcompression=%d: poziomy powyżej %d zużywają znacznie więcej czasu procesora na blok bez mierzalnych korzyści.</translation>
+    </message>
+    <message>
+        <source>An assumeutxo snapshot chainstate is in use, which a masternode cannot run on. Restart without -masternodeblsprivkey until the snapshot has been validated and a restart has promoted it.</source>
+        <translation>Używany jest stan łańcucha migawki assumeutxo, na którym masternod nie może działać. Uruchom ponownie bez -masternodeblsprivkey do czasu, aż migawka zostanie zweryfikowana, a ponowne uruchomienie awansuje ją na stan główny.</translation>
+    </message>
+    <message>
+        <source>An assumeutxo snapshot chainstate is in use, which a node watching quorums cannot run on. Restart without -watchquorums until the snapshot has been validated and a restart has promoted it.</source>
+        <translation>Używany jest stan łańcucha migawki assumeutxo, na którym węzeł obserwujący kwora nie może działać. Uruchom ponownie bez -watchquorums do czasu, aż migawka zostanie zweryfikowana, a ponowne uruchomienie awansuje ją na stan główny.</translation>
+    </message>
+    <message>
+        <source>An assumeutxo snapshot chainstate is in use, which pruning would break. Restart without -prune until the snapshot has been validated and a restart has promoted it.</source>
+        <translation>Używany jest stan łańcucha migawki assumeutxo, który zostałby uszkodzony przez przycinanie. Uruchom ponownie bez -prune do czasu, aż migawka zostanie zweryfikowana, a ponowne uruchomienie awansuje ją na stan główny.</translation>
+    </message>
+    <message>
         <source>Cannot provide specific connections and have addrman find outgoing connections at the same time.</source>
         <translation>Nie można zapewnić określonych połączeń i jednocześnie obsługiwać połączenia wychodzące za pomocą addrman.</translation>
     </message>
     <message>
+        <source>Error reading %s! All keys read correctly, but transaction data or address metadata may be missing or incorrect.</source>
+        <translation>Błąd odczytu %s! Wszystkie klucze zostały odczytane poprawnie, ale dane transakcji lub metadane adresów mogą być brakujące lub nieprawidłowe.</translation>
+    </message>
+    <message>
+        <source>Error starting/committing db txn for wallet transactions removal process</source>
+        <translation>Błąd podczas rozpoczynania/zatwierdzania transakcji bazy danych dla procesu usuwania transakcji portfela</translation>
+    </message>
+    <message>
+        <source>Failed to calculate bump fees, because unconfirmed UTXOs depend on enormous cluster of unconfirmed transactions.</source>
+        <translation>Nie udało się obliczyć opłat za przyspieszenie, ponieważ niepotwierdzone UTXO zależą od ogromnej grupy niepotwierdzonych transakcji.</translation>
+    </message>
+    <message>
+        <source>Failed to remove snapshot chainstate dir (%s). Manually remove it before restarting.
+</source>
+        <translation>Nie udało się usunąć katalogu stanu łańcucha migawki (%s). Usuń go ręcznie przed ponownym uruchomieniem.
+</translation>
+    </message>
+    <message>
+        <source>Failed to remove the snapshot Evo state directory. Remove it manually before restarting.</source>
+        <translation>Nie udało się usunąć katalogu stanu Evo migawki. Usuń go ręcznie przed ponownym uruchomieniem.</translation>
+    </message>
+    <message>
+        <source>Flushing block file to disk failed. This is likely the result of an I/O error.</source>
+        <translation>Zapis pliku bloków na dysk nie powiódł się. Prawdopodobną przyczyną jest błąd wejścia/wyjścia.</translation>
+    </message>
+    <message>
+        <source>Flushing undo file to disk failed. This is likely the result of an I/O error.</source>
+        <translation>Zapis pliku wycofywania na dysk nie powiódł się. Prawdopodobną przyczyną jest błąd wejścia/wyjścia.</translation>
+    </message>
+    <message>
+        <source>Governance is disabled because this node has already pruned the old blocks it needs to build the governance collateral index. Restart once with -reindex to enable governance; the blockchain will be downloaded again but the node stays pruned.</source>
+        <translation>Zarządzanie jest wyłączone, ponieważ ten węzeł usunął już stare bloki potrzebne do zbudowania indeksu zabezpieczeń zarządzania. Uruchom ponownie jeden raz z -reindex, aby włączyć zarządzanie; łańcuch bloków zostanie pobrany ponownie, ale węzeł pozostanie przycięty.</translation>
+    </message>
+    <message>
+        <source>Rename of '%s' -&gt; '%s' failed. Cannot clean up the background chainstate leveldb directory.</source>
+        <translation>Zmiana nazwy '%s' -&gt; '%s' nie powiodła się. Nie można wyczyścić katalogu leveldb stanu łańcucha działającego w tle.</translation>
+    </message>
+    <message>
+        <source>Snapshot chainstate Evo state does not match its coins. Reindex is required.</source>
+        <translation>Stan Evo stanu łańcucha migawki nie pasuje do jego monet. Wymagane jest ponowne indeksowanie.</translation>
+    </message>
+    <message>
+        <source>The Evo state of a snapshot chainstate was merged, but its coins were not promoted. Restart with -reindex-chainstate.</source>
+        <translation>Stan Evo stanu łańcucha migawki został scalony, ale jego monety nie zostały awansowane na stan główny. Uruchom ponownie z -reindex-chainstate.</translation>
+    </message>
+    <message>
+        <source>The block files contain zstd-compressed records, but this build has no zstd support. Use a build with zstd support, or restart with -reindex to re-download the blocks.</source>
+        <translation>Pliki bloków zawierają rekordy skompresowane za pomocą zstd, ale ta kompilacja nie obsługuje zstd. Użyj kompilacji z obsługą zstd lub uruchom ponownie z -reindex, aby ponownie pobrać bloki.</translation>
+    </message>
+    <message>
+        <source>The combination of the pre-selected inputs and the wallet automatic inputs selection exceeds the transaction maximum weight. Please try sending a smaller amount or manually consolidating your wallet's UTXOs</source>
+        <translation>Połączenie wstępnie wybranych wejść i wejść wybranych automatycznie przez portfel przekracza maksymalną wagę transakcji. Spróbuj wysłać mniejszą kwotę lub ręcznie skonsoliduj UTXO portfela</translation>
+    </message>
+    <message>
+        <source>Unconfirmed UTXOs are available, but spending them creates a chain of transactions that will be rejected by the mempool</source>
+        <translation>Dostępne są niepotwierdzone UTXO, ale ich wydanie tworzy łańcuch transakcji, który zostanie odrzucony przez mempool</translation>
+    </message>
+    <message>
+        <source>Validating the -assumeutxo snapshot failed on this node's own data, which is unreadable or inconsistent (%s). The snapshot was not rejected. Restarting with -reindex-chainstate discards it and rebuilds the chainstate from blocks; restart with -reindex instead if block data is damaged.</source>
+        <translation>Weryfikacja migawki -assumeutxo nie powiodła się z powodu własnych danych tego węzła, które są nieczytelne lub niespójne (%s). Migawka nie została odrzucona. Ponowne uruchomienie z -reindex-chainstate usuwa ją i odbudowuje stan łańcucha z bloków; jeśli uszkodzone są dane bloków, uruchom zamiast tego ponownie z -reindex.</translation>
+    </message>
+    <message>
+        <source>Validating the -assumeutxo snapshot failed with an internal error (%s). The snapshot was not rejected. Please report this to %s. Restart with -reindex-chainstate to stop using the snapshot.</source>
+        <translation>Weryfikacja migawki -assumeutxo nie powiodła się z powodu błędu wewnętrznego (%s). Migawka nie została odrzucona. Zgłoś to do %s. Uruchom ponownie z -reindex-chainstate, aby przestać używać migawki.</translation>
+    </message>
+    <message>
+        <source>Your computer's date and time appear to be more than %d minutes out of sync with the network, this may lead to consensus failure. After you've confirmed your computer's clock, this message should no longer appear when you restart your node. Without a restart, it should stop showing automatically after you've connected to a sufficient number of new outbound peers, which may take some time. You can inspect the `timeoffset` field of the `getpeerinfo` and `getnetworkinfo` RPC methods to get more info.</source>
+        <translation>Wygląda na to, że data i godzina Twojego komputera różnią się od sieci o więcej niż %d minut, co może prowadzić do błędu konsensusu. Po sprawdzeniu zegara komputera ten komunikat nie powinien się już pojawiać przy ponownym uruchomieniu węzła. Bez ponownego uruchomienia powinien przestać się pokazywać automatycznie po połączeniu z wystarczającą liczbą nowych wychodzących peerów, co może zająć trochę czasu. Więcej informacji znajdziesz w polu `timeoffset` metod RPC `getpeerinfo` i `getnetworkinfo`.</translation>
+    </message>
+    <message>
+        <source>whitebind may only be used for incoming connections ("out" was passed)</source>
+        <translation>whitebind może być używane tylko dla połączeń przychodzących (podano "out")</translation>
+    </message>
+    <message>
+        <source>-assumeutxodata is only available on regtest.</source>
+        <translation>-assumeutxodata jest dostępne tylko w regtest.</translation>
+    </message>
+    <message>
+        <source>-blockcompression must be between 0 and %d.</source>
+        <translation>-blockcompression musi być pomiędzy 0 a %d.</translation>
+    </message>
+    <message>
+        <source>-blockcompression requires a build with zstd support.</source>
+        <translation>-blockcompression wymaga kompilacji z obsługą zstd.</translation>
+    </message>
+    <message>
+        <source>A fatal internal error occurred, see debug.log for details: </source>
+        <translation>Wystąpił wewnętrzny błąd krytyczny, szczegóły znajdziesz w pliku debug.log: </translation>
+    </message>
+    <message>
+        <source>Amount for a Platform address must be at least %s</source>
+        <translation>Kwota dla adresu Platform musi wynosić co najmniej %s</translation>
+    </message>
+    <message>
+        <source>Assumeutxo data not found for the given blockhash '%s'.</source>
+        <translation>Nie znaleziono danych assumeutxo dla podanego hasha bloku '%s'.</translation>
+    </message>
+    <message>
+        <source>Corrupt block found indicating potential hardware failure.</source>
+        <translation>Znaleziono uszkodzony blok, co wskazuje na możliwą awarię sprzętu.</translation>
+    </message>
+    <message>
+        <source>Could not derive the asset lock funding key</source>
+        <translation>Nie udało się wyprowadzić klucza finansującego blokadę aktywów</translation>
+    </message>
+    <message>
+        <source>Elliptic curve cryptography sanity check failure. %s is shutting down.</source>
+        <translation>Kontrola poprawności kryptografii krzywych eliptycznych nie powiodła się. %s wyłącza się.</translation>
+    </message>
+    <message>
+        <source>Error: Could not add watchonly tx %s to watchonly wallet</source>
+        <translation>Błąd: Nie można dodać transakcji tylko do podglądu %s do portfela tylko do podglądu</translation>
+    </message>
+    <message>
+        <source>Error: Could not delete watchonly transactions. </source>
+        <translation>Błąd: Nie można usunąć transakcji tylko do podglądu. </translation>
+    </message>
+    <message>
+        <source>Error: Unable to read wallet's best block locator record</source>
+        <translation>Błąd: Nie można odczytać rekordu lokalizatora najlepszego bloku portfela</translation>
+    </message>
+    <message>
+        <source>Error: Unable to write data to disk for wallet %s</source>
+        <translation>Błąd: Nie można zapisać danych na dysku dla portfela %s</translation>
+    </message>
+    <message>
+        <source>Error: Unable to write solvable wallet best block locator record</source>
+        <translation>Błąd: Nie można zapisać rekordu lokalizatora najlepszego bloku portfela ze skryptami rozwiązywalnymi</translation>
+    </message>
+    <message>
+        <source>Error: Unable to write watchonly wallet best block locator record</source>
+        <translation>Błąd: Nie można zapisać rekordu lokalizatora najlepszego bloku portfela tylko do podglądu</translation>
+    </message>
+    <message>
+        <source>Error: cannot remove legacy wallet records</source>
+        <translation>Błąd: nie można usunąć starszych rekordów portfela</translation>
+    </message>
+    <message>
+        <source>Error: database transaction cannot be executed for wallet %s</source>
+        <translation>Błąd: nie można wykonać transakcji bazy danych dla portfela %s</translation>
+    </message>
+    <message>
+        <source>Failed to acquire rescan reserver during wallet initialization</source>
+        <translation>Nie udało się zarezerwować ponownego skanowania podczas inicjalizacji portfela</translation>
+    </message>
+    <message>
+        <source>Failed to connect best block (%s).</source>
+        <translation>Nie udało się podłączyć najlepszego bloku (%s).</translation>
+    </message>
+    <message>
+        <source>Failed to disconnect block.</source>
+        <translation>Nie udało się odłączyć bloku.</translation>
+    </message>
+    <message>
+        <source>Failed to finish the promotion of the snapshot Evo state.</source>
+        <translation>Nie udało się dokończyć promocji stanu Evo migawki.</translation>
+    </message>
+    <message>
+        <source>Failed to read block.</source>
+        <translation>Nie udało się odczytać bloku.</translation>
+    </message>
+    <message>
+        <source>Failed to start indexes, shutting down..</source>
+        <translation>Nie udało się uruchomić indeksów, następuje zamknięcie..</translation>
+    </message>
+    <message>
         <source>Failed to upgrade Evo database</source>
         <translation>Nie udało się zaktualizować bazy danych Evo</translation>
+    </message>
+    <message>
+        <source>Failed to write block.</source>
+        <translation>Nie udało się zapisać bloku.</translation>
+    </message>
+    <message>
+        <source>Failed to write to block index database.</source>
+        <translation>Nie udało się zapisać do bazy danych indeksu bloków.</translation>
+    </message>
+    <message>
+        <source>Failed to write to coin database.</source>
+        <translation>Nie udało się zapisać do bazy danych monet.</translation>
+    </message>
+    <message>
+        <source>Failed to write undo data.</source>
+        <translation>Nie udało się zapisać danych wycofywania.</translation>
+    </message>
+    <message>
+        <source>Failed to write witness data.</source>
+        <translation>Nie udało się zapisać danych świadka.</translation>
+    </message>
+    <message>
+        <source>Failure removing transaction: %s</source>
+        <translation>Nie udało się usunąć transakcji: %s</translation>
     </message>
     <message>
         <source>Host %s on unsupported network</source>
@@ -11140,6 +11916,10 @@ Spróbuj uruchomić najnowszą wersję oprogramowania.
     <message>
         <source>Invalid amount for %s=&lt;amount&gt;: '%s'</source>
         <translation>Nieprawidłowa kwota dla %s=&lt;amount&gt;: '%s'</translation>
+    </message>
+    <message>
+        <source>Invalid amount</source>
+        <translation>Nieprawidłowa kwota</translation>
     </message>
     <message>
         <source>Invalid port specified in %s: '%s'</source>
@@ -11162,12 +11942,40 @@ Spróbuj uruchomić najnowszą wersję oprogramowania.
         <translation>Brak tekstu przed ogranicznikiem schematu, nieprawidłowy URL</translation>
     </message>
     <message>
+        <source>Not enough file descriptors available. %d available, %d required.</source>
+        <translation>Za mało dostępnych deskryptorów plików. Dostępne: %d, wymagane: %d.</translation>
+    </message>
+    <message>
+        <source>Only direction was set, no permissions: '%s'</source>
+        <translation>Ustawiono tylko kierunek, brak uprawnień: '%s'</translation>
+    </message>
+    <message>
         <source>Port must be between %d and %d, supplied %d</source>
         <translation>Port musi być pomiędzy %d a %d, podano %d</translation>
     </message>
     <message>
+        <source>Post-quantum outputs are not active on this chain</source>
+        <translation>Wyjścia postkwantowe nie są aktywne w tym łańcuchu</translation>
+    </message>
+    <message>
+        <source>Snapshot chainstate Evo state is missing. Reindex is required.</source>
+        <translation>Brakuje stanu Evo stanu łańcucha migawki. Wymagane jest ponowne indeksowanie.</translation>
+    </message>
+    <message>
         <source>Socket not initialized, cannot send message</source>
         <translation>Gniazdo nie zainicjowane, nie można wysłać wiadomości</translation>
+    </message>
+    <message>
+        <source>System error while flushing: %s</source>
+        <translation>Błąd systemu podczas zapisu na dysk: %s</translation>
+    </message>
+    <message>
+        <source>System error while loading external block file: %s</source>
+        <translation>Błąd systemu podczas wczytywania zewnętrznego pliku bloków: %s</translation>
+    </message>
+    <message>
+        <source>System error while saving block to disk: %s</source>
+        <translation>Błąd systemu podczas zapisywania bloku na dysku: %s</translation>
     </message>
     <message>
         <source>The source code is available from %s.</source>
@@ -11182,12 +11990,24 @@ Spróbuj uruchomić najnowszą wersję oprogramowania.
         <translation>Kwota transakcji jest za niska by pokryć opłatę</translation>
     </message>
     <message>
+        <source>The transactions removal process can only be executed within a db txn</source>
+        <translation>Proces usuwania transakcji można wykonać tylko w ramach transakcji bazy danych</translation>
+    </message>
+    <message>
         <source>This is experimental software.</source>
         <translation>Jest to oprogramowanie testowe.</translation>
     </message>
     <message>
+        <source>Transaction %s does not belong to this wallet</source>
+        <translation>Transakcja %s nie należy do tego portfela</translation>
+    </message>
+    <message>
         <source>Transaction amount too small</source>
         <translation>Zbyt mała kwota</translation>
+    </message>
+    <message>
+        <source>Transaction could not be broadcast</source>
+        <translation>Nie udało się rozgłosić transakcji</translation>
     </message>
     <message>
         <source>Transaction created successfully.</source>
@@ -11196,6 +12016,10 @@ Spróbuj uruchomić najnowszą wersję oprogramowania.
     <message>
         <source>Transaction fees are too high.</source>
         <translation>Opłaty za transakcję są zbyt wysokie.</translation>
+    </message>
+    <message>
+        <source>Transaction is non-standard (%s) and would not relay</source>
+        <translation>Transakcja jest niestandardowa (%s) i nie zostałaby przekazana</translation>
     </message>
     <message>
         <source>Transaction needs a change address, but we can't generate it.</source>
@@ -11242,6 +12066,10 @@ Spróbuj uruchomić najnowszą wersję oprogramowania.
         <translation>Niemożliwe podpisanie wiadomości spork, nieprawidłowy klucz?</translation>
     </message>
     <message>
+        <source>Unable to store the operator public keys</source>
+        <translation>Nie można zapisać kluczy publicznych operatora</translation>
+    </message>
+    <message>
         <source>Unable to unload the wallet before migrating</source>
         <translation>Nie można wyładować portfela przed migracją</translation>
     </message>
@@ -11264,6 +12092,10 @@ Spróbuj uruchomić najnowszą wersję oprogramowania.
     <message>
         <source>Unsupported logging category %s=%s.</source>
         <translation>Nieobsługiwana kategoria rejestrowania %s=%s.</translation>
+    </message>
+    <message>
+        <source>Wallet file creation failed: %s</source>
+        <translation>Utworzenie pliku portfela nie powiodło się: %s</translation>
     </message>
     <message>
         <source>Wallet is locked.</source>
