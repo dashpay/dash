@@ -457,6 +457,25 @@ void TestGUI(interfaces::Node& node, const std::shared_ptr<CWallet>& wallet, Tes
         qApp->processEvents();
     }
 
+    // A fee rate that changed with a block while the send dialog was hidden is
+    // up to date once the dialog is shown.
+    {
+        QVERIFY(!sendCoinsDialog.isVisible());
+        sendCoinsDialog.setClientModel(&clientModel);
+        const QLabel* fee_label{sendCoinsDialog.findChild<QLabel*>("labelSmartFee")};
+        const QString old_fee{fee_label->text()};
+        const CFeeRate min_fee{wallet->m_min_fee};
+        wallet->m_min_fee = CFeeRate{COIN / 1000};
+        Q_EMIT clientModel.numBlocksChanged(clientModel.getNumBlocks(), QDateTime::currentDateTime(), QString{}, 1.0,
+                                            SyncType::BLOCK_SYNC, SynchronizationState::POST_INIT);
+        QCOMPARE(fee_label->text(), old_fee);
+        sendCoinsDialog.show();
+        const BitcoinUnit unit{walletModel.getOptionsModel()->getDisplayUnit()};
+        QCOMPARE(fee_label->text(), BitcoinUnits::formatWithUnit(unit, COIN / 1000) + "/kB");
+        sendCoinsDialog.hide();
+        wallet->m_min_fee = min_fee;
+    }
+
     // Check current balance on OverviewPage
     OverviewPage overviewPage;
     overviewPage.setClientModel(&clientModel);
@@ -615,6 +634,18 @@ void TestGUI(interfaces::Node& node, const std::shared_ptr<CWallet>& wallet, Tes
             }
         }
     }
+
+    // The button is disabled when the dialog is shown after the wallet ran out of addresses
+    QVERIFY(!receiveCoinsDialog.isVisible());
+    {
+        LOCK(wallet->cs_wallet);
+        wallet->DeactivateScriptPubKeyMan(Assert(wallet->GetScriptPubKeyMan(/*internal=*/false))->GetID(), /*internal=*/false);
+    }
+    Q_EMIT walletModel.canGetAddressesChanged();
+    QVERIFY(requestPaymentButton->isEnabled());
+    receiveCoinsDialog.show();
+    QVERIFY(!requestPaymentButton->isEnabled());
+    receiveCoinsDialog.hide();
 
     RemoveWallet(context, wallet, /*load_on_start=*/std::nullopt);
 

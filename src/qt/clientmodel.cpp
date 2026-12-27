@@ -175,7 +175,9 @@ std::map<CNetAddr, LocalServiceInfo> ClientModel::getNetLocalAddresses() const
 int ClientModel::getNumBlocks() const
 {
     if (m_cached_num_blocks == -1) {
-        m_cached_num_blocks = m_node.getNumBlocks();
+        // A new tip may have set the height in the meantime
+        int unset{-1};
+        m_cached_num_blocks.compare_exchange_strong(unset, m_node.getNumBlocks());
     }
     return m_cached_num_blocks;
 }

@@ -623,7 +623,7 @@ void OverviewPage::coinJoinStatus(bool fForce)
         m_cj_last_show_advanced = fShowAdvancedCJUI;
     };
 
-    int nBestHeight = clientModel->node().getNumBlocks();
+    int nBestHeight = clientModel->getNumBlocks();
 
     // We are processing more than 1 block per second, we'll just leave
     if (nBestHeight > nCachedNumBlocks && GetTime() - m_last_ds_progress_block_time <= 1) return;

@@ -64,6 +64,9 @@ public Q_SLOTS:
 Q_SIGNALS:
     void coinsSent(const uint256& txid);
 
+protected:
+    void showEvent(QShowEvent* event) override;
+
 private:
     Ui::SendCoinsDialog *ui;
     ClientModel* clientModel{nullptr};
@@ -73,6 +76,8 @@ private:
     bool fNewRecipientAllowed{true};
     bool send(const QList<SendCoinsRecipient>& recipients, QString& question_string, QString& informative_text, QString& detailed_text);
     bool fFeeMinimized{true};
+    //! A block arrived while this dialog was hidden
+    bool m_smart_fee_outdated{false};
     bool fKeepChangeAddress;
 
     // Copy PSBT to clipboard and offer to save it.

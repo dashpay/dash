@@ -12,6 +12,8 @@
 #include <qt/recentrequeststablemodel.h>
 #include <qt/walletmodel.h>
 
+#include <utility>
+
 #include <QCursor>
 #include <QMessageBox>
 
@@ -70,13 +72,28 @@ void ReceiveCoinsDialog::setModel(WalletModel *_model)
             &ReceiveCoinsDialog::recentRequestsView_selectionChanged);
 
         // Set the button to be enabled or disabled based on whether the wallet can give out new addresses.
-        ui->receiveButton->setEnabled(model->wallet().canGetAddresses());
+        updateReceiveButton();
 
         // Enable/disable the receive button if the wallet is now able/unable to give out new addresses.
         connect(model, &WalletModel::canGetAddressesChanged, [this] {
-            ui->receiveButton->setEnabled(model->wallet().canGetAddresses());
+            if (isVisible()) {
+                updateReceiveButton();
+            } else {
+                m_receive_button_outdated = true;
+            }
         });
     }
+}
+
+void ReceiveCoinsDialog::updateReceiveButton()
+{
+    ui->receiveButton->setEnabled(model->wallet().canGetAddresses());
+}
+
+void ReceiveCoinsDialog::showEvent(QShowEvent* event)
+{
+    QDialog::showEvent(event);
+    if (std::exchange(m_receive_button_outdated, false)) updateReceiveButton();
 }
 
 ReceiveCoinsDialog::~ReceiveCoinsDialog()

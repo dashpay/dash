@@ -36,6 +36,7 @@ using wallet::DEFAULT_PAY_TX_FEE;
 #include <array>
 #include <fstream>
 #include <memory>
+#include <utility>
 
 #include <QScrollBar>
 #include <QSettings>
@@ -974,8 +975,18 @@ void SendCoinsDialog::updateNumberOfBlocks(int count, const QDateTime& blockDate
     if (!clientModel) return;
     // Process event
     if (sync_state == SynchronizationState::POST_INIT) {
-        updateSmartFeeLabel();
+        if (isVisible()) {
+            updateSmartFeeLabel();
+        } else {
+            m_smart_fee_outdated = true;
+        }
     }
+}
+
+void SendCoinsDialog::showEvent(QShowEvent* event)
+{
+    QDialog::showEvent(event);
+    if (std::exchange(m_smart_fee_outdated, false)) updateSmartFeeLabel();
 }
 
 void SendCoinsDialog::updateSmartFeeLabel()

@@ -45,9 +45,14 @@ public Q_SLOTS:
     void reject() override;
     void accept() override;
 
+protected:
+    void showEvent(QShowEvent* event) override;
+
 private:
     Ui::ReceiveCoinsDialog *ui;
     WalletModel* model{nullptr};
+    //! Whether the wallet can give out addresses may have changed while this dialog was hidden
+    bool m_receive_button_outdated{false};
     QMenu *contextMenu;
     QAction* copyLabelAction;
     QAction* copyMessageAction;
@@ -55,6 +60,7 @@ private:
 
     QModelIndex selectedRow();
     void copyColumnToClipboard(int column);
+    void updateReceiveButton();
 
 private Q_SLOTS:
     void on_receiveButton_clicked();
