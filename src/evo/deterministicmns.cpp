@@ -922,8 +922,6 @@ bool CDeterministicMNManager::ProcessBlock(gsl::not_null<const CBlockIndex*> pin
     int nHeight = pindex->nHeight;
 
     try {
-        newList.to_sml(); // to populate the SML cache
-
         LOCK(cs);
 
         diff = oldList.BuildDiff(newList);

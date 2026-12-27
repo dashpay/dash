@@ -1193,6 +1193,12 @@ bool CSpecialTxProcessor::ProcessSpecialTxsInBlock(Chainstate& chainstate, const
             }
             mn_list.SetBlockHash(pindex->GetBlockHash());
 
+            if (opt_cbTx.has_value()) {
+                // Cached for the merkle root check below. ProcessBlock() stores copies of the list,
+                // which share what is cached by then.
+                mn_list.to_sml();
+            }
+
             if (!fJustCheck && !m_dmnman.ProcessBlock(pindex, state, updatesRet.old_list, mn_list, updatesRet)) {
                 // pass the state returned by the function above
                 return false;
