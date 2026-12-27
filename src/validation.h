@@ -403,6 +403,10 @@ bool IsBlockMutated(const CBlock& block);
  *  them empty): entries that do not fit count as entries that do not decode. */
 bool AttachWitnesses(CBlock& block, const std::vector<TxWitnessEntry>& entries);
 
+/** Read the block of `index` with the witnesses that the node stored for it, or without any where it stored none. */
+[[nodiscard]] bool ReadBlockWithWitnesses(const node::BlockManager& blockman, const CBlockIndex& index, CBlock& block)
+    LOCKS_EXCLUDED(::cs_main);
+
 /** The check of a set of witnesses attached to a block (dashpay/dips#203), for a block whose
  *  transactions were checked against its Merkle root, which fixes their number and order: the
  *  witness root alone does not tell a repeated run of transactions apart. The root over the wtxids
