@@ -92,6 +92,39 @@ class GetChainTipsTest (BitcoinTestFramework):
         assert_equal(len(tips), 3)
         assert_equal(tips[0]['status'], 'invalid')
 
+        self.log.info("Test getchaintips behavior when a fork branches again")
+        def tips_by_hash():
+            return {tip['hash']: tip for tip in n0.getchaintips()}
+
+        expected = tips_by_hash().keys() - {shortTip['hash']}
+        for extra_time in (1, 2):
+            header = create_block(int(shortTip['hash'], 16), create_coinbase(shortTip['height'] + 1), block_time + extra_time)
+            header.solve()
+            n0.submitheader(header.serialize().hex())
+            assert_equal(tips_by_hash()[header.hash]['branchlen'], 11)
+            expected |= {header.hash}
+        tips = tips_by_hash()
+        assert_equal(tips.keys(), expected)
+
+        self.log.info("Test getchaintips behavior when the active chain ends below the forks")
+        rolled_back = n0.getblockhash(100)
+        new_tip = n0.getblockhash(99)
+        n0.invalidateblock(rolled_back)
+        tips_below = tips_by_hash()
+        # The long chain is no tip any more, because the invalid block builds on it
+        branches = tips.keys() - {longTip['hash']}
+        assert_equal(tips_below.keys(), branches | {new_tip})
+        assert_equal(tips_below[new_tip]['status'], 'active')
+        for block_hash in branches:
+            assert_equal(tips_below[block_hash]['forkpoint'], new_tip)
+        n0.reconsiderblock(rolled_back)
+        assert_equal(n0.getbestblockhash(), longTip['hash'])
+        assert_equal(tips_by_hash().keys(), tips.keys())
+
+        self.log.info("Test that getchaintips finds the same tips after a restart")
+        self.restart_node(0)
+        assert_equal(tips_by_hash().keys(), tips.keys())
+
 
 if __name__ == '__main__':
     GetChainTipsTest ().main ()

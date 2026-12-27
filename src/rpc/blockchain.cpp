@@ -1890,29 +1890,20 @@ static RPCHelpMan getchaintips()
     LOCK(cs_main);
     CChain& active_chain = chainman.ActiveChain();
 
-    /*
-     * Idea: The set of chain tips is the active chain tip, plus orphan blocks which do not have another orphan building off of them.
-     * Algorithm:
-     *  - Make one pass through BlockIndex(), picking out the orphan blocks, and also storing a set of the orphan block's pprev pointers.
-     *  - Iterate through the orphan blocks. If the block isn't pointed to by another orphan, it is a chain tip.
-     *  - Add the active chain tip
-     */
+    // Every tip off the active chain is reached from a child of a fork point, or from the active tip
+    // when that has a single child. A branch that forks again ends at another fork point.
     std::set<const CBlockIndex*, CompareBlocksByHeight> setTips;
-    std::set<const CBlockIndex*> setOrphans;
-    std::set<const CBlockIndex*> setPrevs;
-
-    for (const auto& [_, block_index] : chainman.BlockIndex()) {
-        if (!active_chain.Contains(&block_index)) {
-            setOrphans.insert(&block_index);
-            setPrevs.insert(block_index.pprev);
+    const auto add_branch_tip = [&](const CBlockIndex* block) EXCLUSIVE_LOCKS_REQUIRED(::cs_main) {
+        while (block->m_first_child && !block->m_first_child->m_next_sibling)
+            block = block->m_first_child;
+        if (!block->m_first_child) setTips.insert(block);
+    };
+    for (const CBlockIndex* fork_point : chainman.m_blockman.ForkPoints()) {
+        for (const CBlockIndex* child{fork_point->m_first_child}; child; child = child->m_next_sibling) {
+            if (!active_chain.Contains(child)) add_branch_tip(child);
         }
     }
-
-    for (const auto& orphan : setOrphans) {
-        if (setPrevs.erase(orphan) == 0) {
-            setTips.insert(orphan);
-        }
-    }
+    add_branch_tip(active_chain.Tip());
 
     // Always report the currently active tip.
     setTips.insert(active_chain.Tip());

@@ -6630,7 +6630,9 @@ void ChainstateManager::CheckBlockIndex()
 
     std::multimap<CBlockIndex*,CBlockIndex*> forward;
     size_t linked_children{0};
+    size_t fork_points{0};
     for (auto& [_, block_index] : m_blockman.m_block_index) {
+        if (block_index.m_first_child && block_index.m_first_child->m_next_sibling) ++fork_points;
         for (const CBlockIndex* child{block_index.m_first_child}; child != nullptr; child = child->m_next_sibling) {
             assert(child->pprev == &block_index);
             ++linked_children;
@@ -6644,6 +6646,7 @@ void ChainstateManager::CheckBlockIndex()
     }
     assert(forward.size() + best_hdr_chain.Height() + 1 == m_blockman.m_block_index.size());
     assert(linked_children + 1 == m_blockman.m_block_index.size());
+    assert(fork_points == m_blockman.ForkPoints().size());
 
     CBlockIndex* pindex = best_hdr_chain[0];
     assert(pindex);

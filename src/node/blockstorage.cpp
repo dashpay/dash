@@ -530,6 +530,14 @@ const CBlockIndex* BlockManager::LookupBlockIndex(const uint256& hash) const
     return it == m_block_index.end() ? nullptr : &it->second;
 }
 
+void BlockManager::LinkToParent(CBlockIndex& index)
+{
+    AssertLockHeld(::cs_main);
+    CBlockIndex* const sibling{std::exchange(index.pprev->m_first_child, &index)};
+    index.m_next_sibling = sibling;
+    if (sibling && !sibling->m_next_sibling) m_fork_points.push_back(index.pprev);
+}
+
 CBlockIndex* BlockManager::AddToBlockIndex(const CBlockHeader& block, const uint256& hash, CBlockIndex*& best_header,
                                            enum BlockStatus nStatus)
 {
@@ -551,7 +559,7 @@ CBlockIndex* BlockManager::AddToBlockIndex(const CBlockHeader& block, const uint
     BlockMap::iterator miPrev = m_block_index.find(block.hashPrevBlock);
     if (miPrev != m_block_index.end()) {
         pindexNew->pprev = &(*miPrev).second;
-        pindexNew->m_next_sibling = std::exchange(pindexNew->pprev->m_first_child, pindexNew);
+        LinkToParent(*pindexNew);
         pindexNew->nHeight = pindexNew->pprev->nHeight + 1;
         pindexNew->BuildSkip();
     }
@@ -783,6 +791,7 @@ bool BlockManager::LoadBlockIndex(const std::optional<uint256>& snapshot_blockha
     std::sort(vSortedByHeight.begin(), vSortedByHeight.end(),
               CBlockIndexHeightOnlyComparator());
 
+    m_fork_points.clear();
     CBlockIndex* previous_index{nullptr};
     for (CBlockIndex* pindex : vSortedByHeight) {
         if (m_interrupt) return false;
@@ -794,7 +803,7 @@ bool BlockManager::LoadBlockIndex(const std::optional<uint256>& snapshot_blockha
         // Parents come first, so a repeated load drops the old child list before relinking it.
         pindex->m_first_child = nullptr;
         if (pindex->pprev) {
-            pindex->m_next_sibling = std::exchange(pindex->pprev->m_first_child, pindex);
+            LinkToParent(*pindex);
         }
         pindex->nChainWork = (pindex->pprev ? pindex->pprev->nChainWork : 0) + GetBlockProof(*pindex);
         pindex->nTimeMax = (pindex->pprev ? std::max(pindex->pprev->nTimeMax, pindex->nTime) : pindex->nTime);

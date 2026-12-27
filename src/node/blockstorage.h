@@ -270,6 +270,11 @@ private:
     /** Dirty block index entries. */
     std::set<CBlockIndex*> m_dirty_blockindex;
 
+    std::vector<const CBlockIndex*> m_fork_points GUARDED_BY(::cs_main);
+
+    //! Add a block to the children of its pprev.
+    void LinkToParent(CBlockIndex& index) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+
     /** Dirty block file entries. */
     std::set<int> m_dirty_fileinfo;
 
@@ -296,6 +301,12 @@ public:
     std::atomic<bool> m_importing{false};
 
     BlockMap m_block_index GUARDED_BY(cs_main);
+
+    //! All blocks with more than one child
+    const std::vector<const CBlockIndex*>& ForkPoints() const EXCLUSIVE_LOCKS_REQUIRED(::cs_main)
+    {
+        return m_fork_points;
+    }
 
     /**
      * The height of the base block of an assumeutxo snapshot, if one is in use.
