@@ -362,7 +362,8 @@ public:
     /** Forget the stored witnesses of a block, whose record is damaged */
     void DropWitnesses(CBlockIndex& block) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
     /** Find the witness record of each stored block by its hash in the witness files, after -reindex:
-     *  the records from the start of each file up to the first that is not whole with its checksum */
+     *  the records from the start of each file up to the first that is not whole with its checksum,
+     *  where the file is cut off */
     void FindWitnessRecords();
     /** Read the size of the witness file of each block file that is not pruned from disk */
     void LoadWitnessFileSizes();
