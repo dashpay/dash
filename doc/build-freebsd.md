@@ -1,6 +1,6 @@
 # FreeBSD Build Guide
 
-**Updated for FreeBSD [14.0](https://www.freebsd.org/releases/14.0R/announce/)**
+**Updated for FreeBSD [15.2](https://www.freebsd.org/releases/15.2R/announce/)**
 
 This guide describes how to build dashd, command-line utilities, and GUI on FreeBSD.
 
@@ -65,7 +65,7 @@ sh/bash: export BDB_PREFIX=[path displayed above]
 
 Dash Core includes a GUI built with the cross-platform Qt Framework. To compile the GUI, install the necessary parts of Qt and pass `-DBUILD_GUI=ON` to CMake. Skip if you don't intend to use the GUI.
 ```bash
-pkg install qt5-buildtools qt5-core qt5-gui qt5-linguisttools qt5-testlib qt5-widgets
+pkg install qt5-buildtools qt5-core qt5-gui qt5-linguisttools qt5-qmake qt5-testlib qt5-widgets
 ```
 
 ###### libqrencode
@@ -86,10 +86,11 @@ pkg install libzmq4
 
 #### Test Suite Dependencies
 There is an included test suite that is useful for testing code changes when developing.
-To run the test suite (recommended), you will need to have Python 3 installed:
+To run the test suite (recommended), you will need to have Python 3 installed, with the modules for its version. For
+Python 3.12:
 
 ```bash
-pkg install python3 databases/py-sqlite3 net/py-pyzmq
+pkg install python3 py312-sqlite3 py312-pyzmq
 ```
 ---
 

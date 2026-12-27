@@ -38,7 +38,7 @@ You can find installation instructions in the `build-*.md` file for your platfor
 ### Dash Platform GUI (`-DENABLE_PLATFORM_GUI=ON`, depends `PLATFORM_GUI=1` only)
 `-DENABLE_PLATFORM_GUI=ON` is an opt-in developer build. Official release binaries are built without it (Guix refuses
 `PLATFORM_GUI`), and CI builds and tests it on x86_64 Linux only. Rust and protoc are pinned prebuilt binaries verified
-by SHA256.
+by SHA256, except on FreeBSD, which builds protoc from source.
 
 | Dependency | Releases | Version used | Minimum required | Runtime |
 | --- | --- | --- | --- | --- |

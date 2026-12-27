@@ -161,6 +161,8 @@ ifneq ($(LTO),)
 $(package)_config_opts_linux += -ltcg
 endif
 $(package)_config_opts_freebsd := $$($(package)_config_opts_linux)
+# FreeBSD 15 has inotify, which Qt detects but only supports on Linux.
+$(package)_config_opts_freebsd += -no-feature-inotify
 
 ifneq (,$(findstring clang,$($(package)_cxx)))
   ifneq (,$(findstring -stdlib=libc++,$($(package)_cxx)))
