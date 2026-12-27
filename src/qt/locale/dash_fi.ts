@@ -790,6 +790,42 @@
         <translation>Ctrl+Shift+D</translation>
     </message>
     <message>
+        <source>Zoom &amp;In</source>
+        <translation>&amp;Lähennä</translation>
+    </message>
+    <message>
+        <source>Increase the font size</source>
+        <translation>Suurenna fontin kokoa</translation>
+    </message>
+    <message>
+        <source>Zoom &amp;Out</source>
+        <translation>L&amp;oitonna</translation>
+    </message>
+    <message>
+        <source>Decrease the font size</source>
+        <translation>Pienennä fontin kokoa</translation>
+    </message>
+    <message>
+        <source>Ctrl+=</source>
+        <translation>Ctrl+=</translation>
+    </message>
+    <message>
+        <source>Ctrl+_</source>
+        <translation>Ctrl+_</translation>
+    </message>
+    <message>
+        <source>Reset &amp;Zoom</source>
+        <translation>Palauta &amp;zoomaus</translation>
+    </message>
+    <message>
+        <source>Ctrl+0</source>
+        <translation>Ctrl+0</translation>
+    </message>
+    <message>
+        <source>Reset the font size to default</source>
+        <translation>Palauta fontin oletuskoko</translation>
+    </message>
+    <message>
         <source>Ctrl+M</source>
         <translation>Ctrl+M</translation>
     </message>
@@ -1426,6 +1462,10 @@
         <translation>Valmistele tai liitä ensin pyyntö.</translation>
     </message>
     <message>
+        <source>This dissolution cannot be approved.</source>
+        <translation>Tätä purkua ei voi hyväksyä.</translation>
+    </message>
+    <message>
         <source>Every share must approve first (%1 of %2 so far).</source>
         <translation>Jokaisen osuuden on ensin hyväksyttävä (%1 / %2 toistaiseksi).</translation>
     </message>
@@ -1879,6 +1919,17 @@
     </message>
 </context>
 <context>
+    <name>MasternodeDetailsDialog</name>
+    <message>
+        <source>Copy %1</source>
+        <translation>Kopioi: %1</translation>
+    </message>
+    <message>
+        <source>Copy all details</source>
+        <translation>Kopioi kaikki tiedot</translation>
+    </message>
+</context>
+<context>
     <name>MasternodeList</name>
     <message>
         <source>Form</source>
@@ -2025,10 +2076,6 @@
         <translation>Jaettujen masternodejen hallinta ei ole käytettävissä ennen kuin solmu on valmis.</translation>
     </message>
     <message>
-        <source>Shared masternodes require the v24 hard fork, which is not active on this network yet.</source>
-        <translation>Jaetut masternodet vaativat v24-hard forkin, joka ei ole vielä aktiivinen tässä verkossa.</translation>
-    </message>
-    <message>
         <source>Create or continue a multi-party shared masternode registration session</source>
         <translation>Luo tai jatka usean osapuolen jaetun masternoden rekisteröintiistuntoa</translation>
     </message>
@@ -2107,6 +2154,10 @@
     <message>
         <source>Standby dissolution sent</source>
         <translation>Varapurku lähetetty</translation>
+    </message>
+    <message>
+        <source>These approvals carry no transaction of their own. Paste them into the window that is collecting approvals for it.</source>
+        <translation>Näissä hyväksynnöissä ei ole omaa siirtotapahtumaa. Liitä ne ikkunaan, joka kerää siirtotapahtuman hyväksyntöjä.</translation>
     </message>
     <message>
         <source>Masternode not found</source>
@@ -2247,12 +2298,16 @@
         <translation>Verkko ei vielä hyväksy tätä siirtotapahtumaversiota. Odota, että sen tuova verkkopäivitys aktivoituu.</translation>
     </message>
     <message>
-        <source>This feature is not active on the network yet. Wait for the network upgrade that introduces it to activate.</source>
-        <translation>Tämä ominaisuus ei ole vielä aktiivinen verkossa. Odota, että sen tuova verkkopäivitys aktivoituu.</translation>
-    </message>
-    <message>
         <source>A dissolution for this masternode is already pending.</source>
         <translation>Tämän masternoden purku on jo vireillä.</translation>
+    </message>
+    <message>
+        <source>This transaction carries a lock time or a relative lock, which would delay when it can confirm, so this wallet does not approve it. Ask whoever prepared it for a transaction without one.</source>
+        <translation>Tässä siirtotapahtumassa on lukitusaika tai suhteellinen lukitus, joka viivästyttäisi sen vahvistumista, joten tämä lompakko ei hyväksy sitä. Pyydä sen valmistelijalta siirtotapahtuma ilman lukitusta.</translation>
+    </message>
+    <message>
+        <source>This dissolution pays a share less than the network requires: its full principal plus its part of any early-exit penalty. A dissolution that pays no penalty is accepted only once the early period has ended; if it has already ended, prepare a new dissolution.</source>
+        <translation>Tämä purku maksaa jollekin osuudelle vähemmän kuin verkko vaatii: osuuden koko pääoman ja sille kuuluvan osan mahdollisesta ennenaikaisen poistumisen sakosta. Purku, joka ei maksa sakkoa, hyväksytään vasta alkujakson päätyttyä; jos se on jo päättynyt, valmistele uusi purku.</translation>
     </message>
     <message>
         <source>The transaction could not be funded.</source>
@@ -2290,12 +2345,12 @@ Verkon hylkäys: %1</translation>
 If this wallet contains any watchonly scripts, a new wallet will be created which contains those watchonly scripts.
 If this wallet contains any solvable but not watched scripts, a different and new wallet will be created which contains those scripts.
 
-The migration process will create a backup of the wallet before migrating. This backup file will be named &lt;wallet name&gt;-&lt;timestamp&gt;.legacy.bak and can be found in the directory for this wallet. In the event of an incorrect migration, the backup can be restored with the "Restore Wallet" functionality.</source>
+The migration process will create a backup of the wallet before migrating. This backup file will be named &lt;wallet name&gt;_&lt;timestamp&gt;.legacy.bak and can be found in the directory for this wallet. In the event of an incorrect migration, the backup can be restored with the "Restore Wallet" functionality.</source>
         <translation>Lompakon siirtäminen muuntaa tämän lompakon yhdeksi tai useammaksi kuvaajalompakoksi. Uusi lompakon varmuuskopio on tehtävä.
 Jos tämä lompakko sisältää vain katseltavia skriptejä, luodaan uusi lompakko, joka sisältää nämä skriptit.
 Jos tämä lompakko sisältää ratkaistavissa olevia mutta ei katseltavia skriptejä, luodaan toinen, uusi lompakko, joka sisältää nuo skriptit.
 
-Siirtoprosessi luo lompakosta varmuuskopion ennen siirtämistä. Varmuuskopiotiedoston nimi on &lt;lompakon nimi&gt;-&lt;aikaleima&gt;.legacy.bak ja se löytyy tämän lompakon hakemistosta. Jos siirto epäonnistuu, varmuuskopio voidaan palauttaa "Palauta lompakko" -toiminnolla.</translation>
+Siirtoprosessi luo lompakosta varmuuskopion ennen siirtämistä. Varmuuskopiotiedoston nimi on &lt;lompakon nimi&gt;_&lt;aikaleima&gt;.legacy.bak ja se löytyy tämän lompakon hakemistosta. Jos siirto epäonnistuu, varmuuskopio voidaan palauttaa "Palauta lompakko" -toiminnolla.</translation>
     </message>
     <message>
         <source>Migrate Wallet</source>
@@ -2477,10 +2532,6 @@ Siirtoprosessi luo lompakosta varmuuskopion ennen siirtämistä. Varmuuskopiotie
         <translation>Istuntotiedostoa ei voitu jäsentää: %1</translation>
     </message>
     <message>
-        <source>A shared masternode needs between %1 and %2 shares (currently %3).</source>
-        <translation>Jaetulla masternodella on oltava %1–%2 osuutta (nyt %3).</translation>
-    </message>
-    <message>
         <source>The voting address must be a valid P2PKH address.</source>
         <translation>Äänestysosoitteen on oltava kelvollinen P2PKH-osoite.</translation>
     </message>
@@ -2491,14 +2542,6 @@ Siirtoprosessi luo lompakosta varmuuskopion ennen siirtämistä. Varmuuskopiotie
     <message>
         <source>the owner address must be a valid P2PKH address.</source>
         <translation>omistajan osoitteen on oltava kelvollinen P2PKH-osoite.</translation>
-    </message>
-    <message>
-        <source>the owner address is already used by share %1. Every owner key must be unique.</source>
-        <translation>omistajan osoite on jo osuuden %1 käytössä. Jokaisen omistaja-avaimen on oltava yksilöllinen.</translation>
-    </message>
-    <message>
-        <source>the amount must be between %1 and %2.</source>
-        <translation>summan on oltava välillä %1–%2.</translation>
     </message>
     <message>
         <source>refund</source>
@@ -2513,32 +2556,48 @@ Siirtoprosessi luo lompakosta varmuuskopion ennen siirtämistä. Varmuuskopiotie
         <translation>%1 osoitteen on oltava kelvollinen P2PKH- tai P2SH-osoite.</translation>
     </message>
     <message>
-        <source>the refund address is already used by share %1. Every refund address must be unique.</source>
-        <translation>palautusosoite on jo osuuden %1 käytössä. Jokaisen palautusosoitteen on oltava yksilöllinen.</translation>
-    </message>
-    <message>
-        <source>the %1 address must not be the voting address.</source>
-        <translation>%1 osoite ei saa olla äänestysosoite.</translation>
-    </message>
-    <message>
-        <source>the %1 address must not be share %2's owner address.</source>
-        <translation>%1 osoite ei saa olla osuuden %2 omistajan osoite.</translation>
-    </message>
-    <message>
-        <source>The share amounts must sum to exactly %1 (currently %2).</source>
-        <translation>Osuuksien summan on oltava täsmälleen %1 (nyt %2).</translation>
-    </message>
-    <message>
         <source>The early period must be at most %1 blocks (about two years).</source>
         <translation>Alkujakso saa olla enintään %1 lohkoa (noin kaksi vuotta).</translation>
     </message>
     <message>
-        <source>The early penalty cannot be negative.</source>
-        <translation>Ennenaikaisen poistumisen sakko ei voi olla negatiivinen.</translation>
+        <source>A shared masternode needs between %1 and %2 shares.</source>
+        <translation>Jaettu masternode tarvitsee %1–%2 osuutta.</translation>
+    </message>
+    <message>
+        <source>Every share amount must be between %1 and %2.</source>
+        <translation>Jokaisen osuuden summan on oltava välillä %1–%2.</translation>
+    </message>
+    <message>
+        <source>The share amounts must sum to exactly %1.</source>
+        <translation>Osuuksien summien on oltava yhteensä tasan %1.</translation>
+    </message>
+    <message>
+        <source>Every share needs its own, non-empty owner address.</source>
+        <translation>Jokainen osuus tarvitsee oman omistajan osoitteen, joka ei saa olla tyhjä.</translation>
+    </message>
+    <message>
+        <source>Every refund address must be unique.</source>
+        <translation>Jokaisen palautusosoitteen on oltava yksilöllinen.</translation>
+    </message>
+    <message>
+        <source>Every refund and reward address must be a valid P2PKH or P2SH address.</source>
+        <translation>Jokaisen palautus- ja palkkio-osoitteen on oltava kelvollinen P2PKH- tai P2SH-osoite.</translation>
+    </message>
+    <message>
+        <source>A refund or reward address must not be the voting address or any share's owner address.</source>
+        <translation>Palautus- tai palkkio-osoite ei saa olla äänestysosoite eikä minkään osuuden omistajan osoite.</translation>
+    </message>
+    <message>
+        <source>Set the early penalty to 0 when there is no early period.</source>
+        <translation>Aseta ennenaikaisen poistumisen sakoksi 0, kun alkujaksoa ei ole.</translation>
     </message>
     <message>
         <source>The early penalty must be below the smallest share amount (%1).</source>
         <translation>Ennenaikaisen poistumisen sakon on oltava pienempi kuin pienin osuuden summa (%1).</translation>
+    </message>
+    <message>
+        <source>The share table is not valid (%1).</source>
+        <translation>Osuustaulukko ei ole kelvollinen (%1).</translation>
     </message>
     <message>
         <source>Funding can only be changed while the session is editable. Unlock the terms first (this discards all collected approvals).</source>
@@ -3268,10 +3327,6 @@ Siirtoprosessi luo lompakosta varmuuskopion ennen siirtämistä. Varmuuskopiotie
         <translation>Säilytä mukautettu vaihto-&amp;osoite</translation>
     </message>
     <message>
-        <source>Show additional tab listing all your masternodes in first sub-tab&lt;br/&gt;and all masternodes on the network in second sub-tab.</source>
-        <translation>Näytä lisävälilehti jonka ensimmäisellä alivälilehdellä näkyvät sinun masternodet&lt;br/&gt;ja toisella alivälilehdellä näkyvät verkon kaikki masternodet.</translation>
-    </message>
-    <message>
         <source>Show Masternodes Tab</source>
         <translation>Näytä Masternodet Välilehti</translation>
     </message>
@@ -3408,14 +3463,6 @@ Siirtoprosessi luo lompakosta varmuuskopion ennen siirtämistä. Varmuuskopiotie
         <translation>Maksimi</translation>
     </message>
     <message>
-        <source>Automatically open the Dash Core client port on the router. This only works when your router supports UPnP and it is enabled.</source>
-        <translation>Avaa automaattisesti Dash Core asiakasohjelmalle portti reitittimeen. Tämä toimii vain jos reitittimesi tukee UPnP:tä ja se on käytössä.</translation>
-    </message>
-    <message>
-        <source>Map port using NA&amp;T-PMP</source>
-        <translation>Kartoita portti käyttäen NA&amp;T-PMP</translation>
-    </message>
-    <message>
         <source>Accept connections from outside.</source>
         <translation>Hyväksy yhteydet ulkopuolelta.</translation>
     </message>
@@ -3486,14 +3533,6 @@ https://explore.transifex.com/dash/dash/</translation>
         <translation>Karsinnan käyttöönotto vähentää huomattavasti levytilan tarvetta. Kaikki lohkot ovat silti täysin vahvistettu. Tämän asetuksen ottaminen pois päältä vaatii koko lohkoketjun uudelleen lataamisen.</translation>
     </message>
     <message>
-        <source>Map port using &amp;UPnP</source>
-        <translation>Kartoita portti käyttäen &amp;UPnP:tä</translation>
-    </message>
-    <message>
-        <source>Automatically open the Dash Core client port on the router. This only works when your router supports NAT-PMP and it is enabled. The external port could be random.</source>
-        <translation>Avaa Dash Core -asiakasportti reitittimessä automaattisesti. Tämä toimii vain jos reitittimesi tukee NAT-PMP:tä ja se on käytössä. Ulkoinen portti voi olla satunnainen.</translation>
-    </message>
-    <message>
         <source>Proxy &amp;IP:</source>
         <translation>Proxy &amp;IP</translation>
     </message>
@@ -3542,6 +3581,14 @@ https://explore.transifex.com/dash/dash/</translation>
         <translation>&amp;Käyttöliittymä</translation>
     </message>
     <message>
+        <source>Automatically open the Dash Core client port on the router. This only works when your router supports PCP or NAT-PMP and it is enabled. The external port could be random.</source>
+        <translation>Avaa Dash Core -asiakasportti reitittimessä automaattisesti. Tämä toimii vain, jos reitittimesi tukee PCP:tä tai NAT-PMP:tä ja se on käytössä. Ulkoinen portti voi olla satunnainen.</translation>
+    </message>
+    <message>
+        <source>Map port using PCP or NA&amp;T-PMP</source>
+        <translation>Kartoita portti käyttäen PCP:tä tai NA&amp;T-PMP:tä</translation>
+    </message>
+    <message>
         <source>Connect to the Dash network through a separate SOCKS5 proxy for Tor onion services.</source>
         <translation>Yhdistä Dash-verkkoon erillisen SOCKS5-välityspalvelimen kautta Tor onion -palveluita varten.</translation>
     </message>
@@ -3556,6 +3603,10 @@ https://explore.transifex.com/dash/dash/</translation>
     <message>
         <source>The user interface language can be set here. This setting will take effect after restarting %1.</source>
         <translation>Tässä voit määritellä käyttöliittymän kielen. Muutokset astuvat voimaan seuraavan kerran, kun %1 käynnistetään.</translation>
+    </message>
+    <message>
+        <source>Show an additional tab listing all masternodes on the network. Use the Owned checkbox to show only masternodes this wallet has keys for.</source>
+        <translation>Näytä lisävälilehti, jolla luetellaan kaikki verkon masternodet. Valitse "Omistetut"-valintaruutu, jos haluat nähdä vain masternodet, joihin tällä lompakolla on avaimet.</translation>
     </message>
     <message>
         <source>&amp;Unit to show amounts in:</source>
@@ -3941,6 +3992,10 @@ https://explore.transifex.com/dash/dash/</translation>
         <translation>Osittain allekirjoitettu tapahtuma (binääri)</translation>
     </message>
     <message>
+        <source>Failed to save PSBT to disk.</source>
+        <translation>PSBT:n tallentaminen levylle epäonnistui.</translation>
+    </message>
+    <message>
         <source>PSBT saved to disk.</source>
         <translation>PSBT tallennettu levylle.</translation>
     </message>
@@ -4146,6 +4201,10 @@ Tuen lopettamisen vuoksi sinun tulisi pyytää kauppiasta toimittamaan sinulle B
     <message>
         <source>Create Proposal</source>
         <translation>Luo ehdotus</translation>
+    </message>
+    <message>
+        <source>Voting deadline has passed for this date</source>
+        <translation>Tämän päivämäärän äänestyksen määräaika on mennyt</translation>
     </message>
     <message>
         <source>All fields are mandatory</source>
@@ -4585,6 +4644,10 @@ Haluatko jatkaa?</translation>
         <translation>Valmis lähetettäväksi, tarkista "Jatka ehdotusta" -valintaikkuna</translation>
     </message>
     <message>
+        <source>Estimated superblocks left in the proposal's payment window</source>
+        <translation>Arvio ehdotuksen maksukaudella jäljellä olevista superlohkoista</translation>
+    </message>
+    <message>
         <source>%1 Yes, %2 No, %3 Abstain, %4</source>
         <translation>%1 Kyllä, %2 Ei, %3 Tyhjä, %4</translation>
     </message>
@@ -4615,6 +4678,10 @@ Haluatko jatkaa?</translation>
     <message>
         <source>End</source>
         <translation>Lopeta</translation>
+    </message>
+    <message>
+        <source>Payments Left</source>
+        <translation>Maksuja jäljellä</translation>
     </message>
     <message>
         <source>Amount</source>
@@ -4845,26 +4912,31 @@ Haluatko jatkaa?</translation>
     </message>
     <message>
         <source>IPv4</source>
+        <comment>network name</comment>
         <extracomment>Name of IPv4 network in peer info</extracomment>
         <translation>IPv4</translation>
     </message>
     <message>
         <source>IPv6</source>
+        <comment>network name</comment>
         <extracomment>Name of IPv6 network in peer info</extracomment>
         <translation>IPv6</translation>
     </message>
     <message>
         <source>Onion</source>
+        <comment>network name</comment>
         <extracomment>Name of Tor network in peer info</extracomment>
         <translation>Onion</translation>
     </message>
     <message>
         <source>I2P</source>
+        <comment>network name</comment>
         <extracomment>Name of I2P network in peer info</extracomment>
         <translation>I2P</translation>
     </message>
     <message>
         <source>CJDNS</source>
+        <comment>network name</comment>
         <extracomment>Name of CJDNS network in peer info</extracomment>
         <translation>CJDNS</translation>
     </message>
@@ -4902,6 +4974,11 @@ Haluatko jatkaa?</translation>
         <source>Address Fetch</source>
         <extracomment>Short-lived peer connection type that solicits known addresses from a peer.</extracomment>
         <translation>Osoitehaku</translation>
+    </message>
+    <message>
+        <source>Private Broadcast</source>
+        <extracomment>Short-lived peer connection type that is used for broadcasting privacy-sensitive data.</extracomment>
+        <translation>Yksityinen lähetys</translation>
     </message>
     <message>
         <source>%1 d</source>
@@ -5036,8 +5113,16 @@ Haluatko jatkaa?</translation>
         <translation>EI MITÄÄN</translation>
     </message>
     <message>
+        <source>Masternode</source>
+        <translation>Masternode</translation>
+    </message>
+    <message>
         <source>ProTx Hash</source>
         <translation>ProTx-tiiviste</translation>
+    </message>
+    <message>
+        <source>Keys and Addresses</source>
+        <translation>Avaimet ja osoitteet</translation>
     </message>
     <message>
         <source>Public Key Operator</source>
@@ -5054,6 +5139,10 @@ Haluatko jatkaa?</translation>
     <message>
         <source>Voting Address</source>
         <translation>Äänestysosoite</translation>
+    </message>
+    <message>
+        <source>Collateral</source>
+        <translation>Vakuus</translation>
     </message>
     <message>
         <source>Collateral Address</source>
@@ -5088,40 +5177,12 @@ Haluatko jatkaa?</translation>
         <translation>Operaattorin palkkio</translation>
     </message>
     <message>
-        <source>Shares</source>
-        <translation>Osuudet</translation>
-    </message>
-    <message>
-        <source>Participant</source>
-        <translation>Osallistuja</translation>
-    </message>
-    <message>
-        <source>Addresses</source>
-        <translation>Osoitteet</translation>
-    </message>
-    <message>
         <source>Share %1</source>
         <translation>Osuus %1</translation>
     </message>
     <message>
-        <source>you</source>
-        <translation>sinä</translation>
-    </message>
-    <message>
         <source>same as refund</source>
         <translation>sama kuin palautus</translation>
-    </message>
-    <message>
-        <source>Owner</source>
-        <translation>Omistaja</translation>
-    </message>
-    <message>
-        <source>Reward</source>
-        <translation>Palkkio</translation>
-    </message>
-    <message>
-        <source>Refund</source>
-        <translation>Palautus</translation>
     </message>
     <message>
         <source>Early period</source>
@@ -5130,18 +5191,6 @@ Haluatko jatkaa?</translation>
     <message>
         <source>none</source>
         <translation>ei mitään</translation>
-    </message>
-    <message>
-        <source>ends block %1</source>
-        <translation>päättyy lohkossa %1</translation>
-    </message>
-    <message>
-        <source>ends block %1 (about %2 from now)</source>
-        <translation>päättyy lohkossa %1 (noin %2 kuluttua)</translation>
-    </message>
-    <message>
-        <source>ended (block %1)</source>
-        <translation>päättynyt (lohko %1)</translation>
     </message>
     <message>
         <source>Early-exit penalty</source>
@@ -5160,6 +5209,38 @@ Haluatko jatkaa?</translation>
         <translation>Varapurku</translation>
     </message>
     <message>
+        <source>Share %1 (you)</source>
+        <translation>Osuus %1 (sinä)</translation>
+    </message>
+    <message>
+        <source>Reward Address</source>
+        <translation>Palkkio-osoite</translation>
+    </message>
+    <message>
+        <source>Refund Address</source>
+        <translation>Palautusosoite</translation>
+    </message>
+    <message>
+        <source>Shared Masternode Terms</source>
+        <translation>Jaetun masternoden ehdot</translation>
+    </message>
+    <message>
+        <source>ended</source>
+        <translation>päättynyt</translation>
+    </message>
+    <message>
+        <source>about %1 from now</source>
+        <translation>noin %1 jäljellä</translation>
+    </message>
+    <message>
+        <source>Early Period Ends</source>
+        <translation>Alkujakso päättyy</translation>
+    </message>
+    <message>
+        <source>Network</source>
+        <translation>Verkko</translation>
+    </message>
+    <message>
         <source>Network Addresses</source>
         <translation>Verkko-osoitteet</translation>
     </message>
@@ -5174,6 +5255,10 @@ Haluatko jatkaa?</translation>
     <message>
         <source>Platform Node ID</source>
         <translation>Alustan solmun tunnus</translation>
+    </message>
+    <message>
+        <source>Proof of Service</source>
+        <translation>Palvelutodistus</translation>
     </message>
     <message>
         <source>PoSe Penalty</source>
@@ -5747,6 +5832,11 @@ Haluatko jatkaa?</translation>
         <translation>Suoritetaan komento käyttäen "%1" lompakkoa</translation>
     </message>
     <message>
+        <source>Private broadcast: short-lived, for broadcasting privacy-sensitive transactions</source>
+        <extracomment>Explanatory text for a short-lived outbound peer connection that is used to broadcast privacy-sensitive data (like our transactions).</extracomment>
+        <translation>Yksityinen lähetys: lyhytikäinen, yksityisyyden kannalta arkaluonteisten siirtotapahtumien lähettämiseen verkkoon</translation>
+    </message>
+    <message>
         <source>detecting: peer could be v1 or v2</source>
         <extracomment>Explanatory text for "detecting" transport type.</extracomment>
         <translation>tunnistamassa: vertainen voi olla v1 tai v2</translation>
@@ -5820,6 +5910,10 @@ Lisätietoja tämän konsolin käytöstä saat kirjoittamalla %6.
     <message>
         <source>Verified Masternode</source>
         <translation>Vahvistettu Masternode</translation>
+    </message>
+    <message>
+        <source>Node window - [%1]</source>
+        <translation>Solmun ikkuna - [%1]</translation>
     </message>
     <message>
         <source>Yes</source>
@@ -6784,6 +6878,10 @@ Lisätietoja tämän konsolin käytöstä saat kirjoittamalla %6.
         <translation>Operaattorin avain:</translation>
     </message>
     <message>
+        <source>The fee is paid from this address of your wallet.</source>
+        <translation>Siirtomaksu maksetaan tästä lompakkosi osoitteesta.</translation>
+    </message>
+    <message>
         <source>Automatic uses the current operator payout, then the masternode payout. Select an address only to override that choice.</source>
         <translation>Automaattinen käyttää ensin nykyistä operaattorin maksuosoitetta, sitten masternoden maksuosoitetta. Valitse osoite vain ohittaaksesi tämän valinnan.</translation>
     </message>
@@ -6798,6 +6896,10 @@ Lisätietoja tämän konsolin käytöstä saat kirjoittamalla %6.
     <message>
         <source>Revoke</source>
         <translation>Mitätöi</translation>
+    </message>
+    <message>
+        <source>Select a wallet address with funds to pay the transaction fee.</source>
+        <translation>Valitse siirtomaksun maksamiseen lompakon osoite, jossa on varoja.</translation>
     </message>
 </context>
 <context>
@@ -7159,12 +7261,21 @@ Lisätietoja tämän konsolin käytöstä saat kirjoittamalla %6.
     </message>
     <message>
         <source>Unsigned Transaction</source>
+        <comment>PSBT copied</comment>
         <extracomment>Caption of "PSBT has been copied" messagebox</extracomment>
         <translation>Allekirjoittamaton siirtotapahtuma</translation>
     </message>
     <message>
         <source>The PSBT has been copied to the clipboard. You can also save it.</source>
         <translation>PSBT on kopioitu leikepöydälle. Voit myös tallentaa sen.</translation>
+    </message>
+    <message>
+        <source>PSBT save failed</source>
+        <translation>PSBT:n tallennus epäonnistui</translation>
+    </message>
+    <message>
+        <source>Failed to save PSBT to disk</source>
+        <translation>PSBT:n tallentaminen levylle epäonnistui</translation>
     </message>
     <message>
         <source>PSBT saved to disk</source>
@@ -7287,6 +7398,10 @@ Lisätietoja tämän konsolin käytöstä saat kirjoittamalla %6.
     <message>
         <source>Transaction creation failed!</source>
         <translation>Siirtotapahtuman luonti epäonnistui!</translation>
+    </message>
+    <message>
+        <source>The transaction was not sent: %1</source>
+        <translation>Siirtotapahtumaa ei lähetetty: %1</translation>
     </message>
     <message>
         <source>A fee higher than %1 is considered an absurdly high fee.</source>
@@ -7532,6 +7647,10 @@ Lisätietoja tämän konsolin käytöstä saat kirjoittamalla %6.
     <message>
         <source>Remove</source>
         <translation>Poista</translation>
+    </message>
+    <message>
+        <source>Your coins are reserved for this row. Release them on the contribution page before removing it.</source>
+        <translation>Kolikkosi on varattu tälle riville. Vapauta ne panossivulla ennen rivin poistamista.</translation>
     </message>
     <message>
         <source>Masternode settings</source>
@@ -7806,6 +7925,14 @@ Lisätietoja tämän konsolin käytöstä saat kirjoittamalla %6.
         <translation>Vapauta kolikkoni</translation>
     </message>
     <message>
+        <source>%1 is already the service address of a registered masternode. Every service address must be unique on the network.</source>
+        <translation>%1 on jo rekisteröidyn masternoden palveluosoite. Jokaisen palveluosoitteen on oltava yksilöllinen verkossa.</translation>
+    </message>
+    <message>
+        <source>Copy My Reply</source>
+        <translation>Kopioi vastaukseni</translation>
+    </message>
+    <message>
         <source>Shared masternode registered</source>
         <translation>Jaettu masternode rekisteröity</translation>
     </message>
@@ -7890,24 +8017,12 @@ Lisätietoja tämän konsolin käytöstä saat kirjoittamalla %6.
         <translation>Tämä lompakko ei voi allekirjoittaa. Voit katsella, mutta et osallistua.</translation>
     </message>
     <message>
-        <source>A shared masternode needs between %1 and %2 participants.</source>
-        <translation>Jaettu masternode tarvitsee %1–%2 osallistujaa.</translation>
-    </message>
-    <message>
         <source>Enter a name for participant %1.</source>
         <translation>Anna nimi osallistujalle %1.</translation>
     </message>
     <message>
         <source>The name "%1" is used twice.</source>
         <translation>Nimi "%1" on käytössä kahdesti.</translation>
-    </message>
-    <message>
-        <source>Each share is at least %1.</source>
-        <translation>Jokainen osuus on vähintään %1.</translation>
-    </message>
-    <message>
-        <source>The amounts add up to %1; they must be exactly %2.</source>
-        <translation>Summat ovat yhteensä %1; niiden on oltava täsmälleen %2.</translation>
     </message>
     <message>
         <source>Select the participant that is you.</source>
@@ -7922,14 +8037,6 @@ Lisätietoja tämän konsolin käytöstä saat kirjoittamalla %6.
         <translation>Anna kelvollinen äänestysosoite (P2PKH).</translation>
     </message>
     <message>
-        <source>Set the early-exit penalty to 0 when there is no early period.</source>
-        <translation>Aseta ennenaikaisen poistumisen sakoksi 0, kun alkujaksoa ei ole.</translation>
-    </message>
-    <message>
-        <source>The early-exit penalty must be less than the smallest share (%1).</source>
-        <translation>Ennenaikaisen poistumisen sakon on oltava pienempi kuin pienin osuus (%1).</translation>
-    </message>
-    <message>
         <source>Enter a valid owner address (P2PKH).</source>
         <translation>Anna kelvollinen omistajan osoite (P2PKH).</translation>
     </message>
@@ -7940,6 +8047,18 @@ Lisätietoja tämän konsolin käytöstä saat kirjoittamalla %6.
     <message>
         <source>Enter a valid reward address (P2PKH or P2SH), or leave it empty.</source>
         <translation>Anna kelvollinen palkkio-osoite (P2PKH tai P2SH) tai jätä tyhjäksi.</translation>
+    </message>
+    <message>
+        <source>%1 already pays a refund or reward to this owner address. The owner address must differ from every refund and reward address.</source>
+        <translation>%1 maksaa jo palautuksen tai palkkion tähän omistajan osoitteeseen. Omistajan osoitteen on poikettava kaikista palautus- ja palkkio-osoitteista.</translation>
+    </message>
+    <message>
+        <source>The refund address must differ from the voting address and every owner address.</source>
+        <translation>Palautusosoitteen on poikettava äänestysosoitteesta ja kaikista omistajan osoitteista.</translation>
+    </message>
+    <message>
+        <source>%1 already uses this refund address. Every refund address must be unique.</source>
+        <translation>%1 käyttää jo tätä palautusosoitetta. Jokaisen palautusosoitteen on oltava yksilöllinen.</translation>
     </message>
     <message>
         <source>The reward address must differ from the voting address and every owner address.</source>
@@ -7980,6 +8099,10 @@ Lisätietoja tämän konsolin käytöstä saat kirjoittamalla %6.
     <message>
         <source>Retry</source>
         <translation>Yritä uudelleen</translation>
+    </message>
+    <message>
+        <source>Reserve and Sign</source>
+        <translation>Varaa ja allekirjoita</translation>
     </message>
     <message>
         <source>Sign and Copy Reply</source>
@@ -8050,8 +8173,16 @@ Lisätietoja tämän konsolin käytöstä saat kirjoittamalla %6.
         <translation>Nollasakolla alkujaksolla ei ole vaikutusta: kuka tahansa voi purkaa masternoden yksin milloin tahansa maksamatta mitään.</translation>
     </message>
     <message>
+        <source>Choose your share…</source>
+        <translation>Valitse osuutesi…</translation>
+    </message>
+    <message>
         <source>Share %1 of %2 — %3 — %4</source>
         <translation>Osuus %1/%2 — %3 — %4</translation>
+    </message>
+    <message>
+        <source>%1 (taken)</source>
+        <translation>%1 (varattu)</translation>
     </message>
     <message>
         <source>Share %1 of %2 — %3 (you)</source>
@@ -8072,6 +8203,26 @@ Lisätietoja tämän konsolin käytöstä saat kirjoittamalla %6.
     <message>
         <source>Uses %1 (%2), with no change left over.</source>
         <translation>Käyttää: %1 (%2), vaihtorahaa ei jää.</translation>
+    </message>
+    <message>
+        <source>These coins pay %1 beyond your share, not the %2 Network fee shown below.</source>
+        <translation>Nämä kolikot maksavat %1 yli osuutesi, eivät alla näkyvää verkon siirtomaksua (%2).</translation>
+    </message>
+    <message>
+        <source>To change your addresses or the network fee, release the coins first.</source>
+        <translation>Jos haluat muuttaa osoitteitasi tai verkon siirtomaksua, vapauta ensin kolikot.</translation>
+    </message>
+    <message>
+        <source>To change your addresses, release the coins first.</source>
+        <translation>Jos haluat muuttaa osoitteitasi, vapauta ensin kolikot.</translation>
+    </message>
+    <message>
+        <source>Uses %1 (%2) as reserved before; change %3 returns to the same address of yours.</source>
+        <translation>Käyttää: %1 (%2) kuten aiemmin varattiin; vaihtorahat %3 palautuvat samaan osoitteeseesi.</translation>
+    </message>
+    <message>
+        <source>Uses %1 (%2) as reserved before, with no change left over.</source>
+        <translation>Käyttää: %1 (%2) kuten aiemmin varattiin, vaihtorahaa ei jää.</translation>
     </message>
     <message>
         <source>Everyone reviews these exact terms and approves once. Send the same message to all.</source>
@@ -8096,6 +8247,10 @@ Lisätietoja tämän konsolin käytöstä saat kirjoittamalla %6.
     <message>
         <source>Signs your %1 share. Nothing is broadcast by you.</source>
         <translation>Allekirjoittaa osuutesi (%1). Et lähetä mitään verkkoon.</translation>
+    </message>
+    <message>
+        <source>✓ Your approval covers every amount, address, key and exit term below, and none of them has changed since. Participant names, "Node run by" and the Identity section are notes it does not cover.</source>
+        <translation>✓ Hyväksyntäsi kattaa jokaisen alla olevan summan, osoitteen, avaimen ja poistumisehdon, eikä mikään niistä ole muuttunut sen jälkeen. Osallistujien nimet, "Solmun ylläpitäjä" ja Tunniste-osio ovat muistiinpanoja, joita se ei kata.</translation>
     </message>
     <message>
         <source>You sent: %1 · Code %2 · %3</source>
@@ -8250,6 +8405,10 @@ Lisätietoja tämän konsolin käytöstä saat kirjoittamalla %6.
         <translation>Allekirjoitettu panos</translation>
     </message>
     <message>
+        <source>All participants approved. Your coins were released, so nothing was signed. Press "Reserve and Sign" to reserve them again and continue.</source>
+        <translation>Kaikki osallistujat hyväksyivät. Kolikkosi on vapautettu, joten mitään ei allekirjoitettu. Varaa ne uudelleen ja jatka painamalla "Varaa ja allekirjoita".</translation>
+    </message>
+    <message>
         <source>Unlock the terms?</source>
         <translation>Avataanko ehtojen lukitus?</translation>
     </message>
@@ -8266,16 +8425,16 @@ Lisätietoja tämän konsolin käytöstä saat kirjoittamalla %6.
         <translation>Osallistujat: %1</translation>
     </message>
     <message>
+        <source>Transaction ID: %1</source>
+        <translation>Siirtotapahtuman tunnus: %1</translation>
+    </message>
+    <message>
         <source>Confirm shared masternode registration</source>
         <translation>Vahvista jaetun masternoden rekisteröinti</translation>
     </message>
     <message>
         <source>Broadcast this shared masternode registration?</source>
         <translation>Lähetetäänkö tämä jaetun masternoden rekisteröinti verkkoon?</translation>
-    </message>
-    <message>
-        <source>Session %1 · Code %2</source>
-        <translation>Istunto %1 · Koodi %2</translation>
     </message>
     <message>
         <source>Broadcast failed: %1</source>
@@ -8322,8 +8481,32 @@ Lisätietoja tämän konsolin käytöstä saat kirjoittamalla %6.
         <translation>Tiedostoa %1 ei voitu avata luettavaksi.</translation>
     </message>
     <message>
+        <source>These approvals carry no transaction of their own. Paste them into the window that is collecting approvals for it.</source>
+        <translation>Näissä hyväksynnöissä ei ole omaa siirtotapahtumaa. Liitä ne ikkunaan, joka kerää siirtotapahtuman hyväksyntöjä.</translation>
+    </message>
+    <message>
         <source>This message is about an existing masternode. Open it from the Masternodes list.</source>
         <translation>Tämä viesti koskee olemassa olevaa masternodea. Avaa se Masternodet-luettelosta.</translation>
+    </message>
+    <message>
+        <source>These approvals are for a registration whose terms are locked. Open the session that collects its approvals first.</source>
+        <translation>Nämä hyväksynnät koskevat rekisteröintiä, jonka ehdot on lukittu. Avaa ensin istunto, joka kerää sen hyväksyntöjä.</translation>
+    </message>
+    <message>
+        <source>This registration already has every approval.</source>
+        <translation>Tällä rekisteröinnillä on jo kaikki hyväksynnät.</translation>
+    </message>
+    <message>
+        <source>An approval is missing its share number or its signature.</source>
+        <translation>Hyväksynnästä puuttuu osuuden numero tai allekirjoitus.</translation>
+    </message>
+    <message>
+        <source>An approval has an unreadable share number.</source>
+        <translation>Hyväksynnän osuuden numero ei ole luettavissa.</translation>
+    </message>
+    <message>
+        <source>Received %1 from the console</source>
+        <translation>Vastaanotettu konsolista: %1</translation>
     </message>
     <message>
         <source>Signatures not counted</source>
@@ -8334,8 +8517,32 @@ Lisätietoja tämän konsolin käytöstä saat kirjoittamalla %6.
         <translation>Vastaanotettu: %1 · Koodi %2</translation>
     </message>
     <message>
+        <source>This newer invitation changes your share (%1), so it was not loaded. If you agreed to that change, close this window and open the new invitation to review it. Otherwise ask %2 to send an invitation with your share unchanged.</source>
+        <translation>Tämä uudempi kutsu muuttaa osuuttasi (%1), joten sitä ei ladattu. Jos hyväksyit muutoksen, sulje tämä ikkuna ja avaa uusi kutsu tarkistaaksesi sen. Muussa tapauksessa pyydä osapuolta (%2) lähettämään kutsu, jossa osuutesi on ennallaan.</translation>
+    </message>
+    <message>
+        <source>This newer invitation gives %1's share an owner address from this wallet, so it was not loaded. Ask %2 to send an invitation in which only your own share uses this wallet's addresses.</source>
+        <translation>Tämä uudempi kutsu antaa toiselle osuudelle (%1) omistajan osoitteen tästä lompakosta, joten sitä ei ladattu. Pyydä osapuolta (%2) lähettämään kutsu, jossa vain oma osuutesi käyttää tämän lompakon osoitteita.</translation>
+    </message>
+    <message>
+        <source>Loaded the newer invitation; your share is unchanged. Review it, then send your details again.</source>
+        <translation>Uudempi kutsu ladattiin; osuutesi on ennallaan. Tarkista kutsu ja lähetä sitten tietosi uudelleen.</translation>
+    </message>
+    <message>
+        <source>This invitation is older than the one you already have, so it was not loaded. Ask %1 for the latest invitation.</source>
+        <translation>Tämä kutsu on vanhempi kuin se, joka sinulla jo on, joten sitä ei ladattu. Pyydä uusin kutsu: %1.</translation>
+    </message>
+    <message>
         <source>This reply is older than your current terms (Code %1; yours is %2). Ask the sender to paste your latest message and reply again.</source>
         <translation>Tämä vastaus on vanhempi kuin nykyiset ehtosi (koodi %1; omasi on %2). Pyydä lähettäjää liittämään uusin viestisi ja vastaamaan uudelleen.</translation>
+    </message>
+    <message>
+        <source>This newer copy changes your share (%1), so it was not loaded. If you agreed to that change, close this window and open the copy again to review it. Otherwise ask %2 to send a copy with your share unchanged.</source>
+        <translation>Tämä uudempi kopio muuttaa osuuttasi (%1), joten sitä ei ladattu. Jos hyväksyit muutoksen, sulje tämä ikkuna ja avaa kopio uudelleen tarkistaaksesi sen. Muussa tapauksessa pyydä osapuolta (%2) lähettämään kopio, jossa osuutesi on ennallaan.</translation>
+    </message>
+    <message>
+        <source>whoever sent it</source>
+        <translation>kopion lähettäjä</translation>
     </message>
     <message>
         <source>Received %1's %2 · Code %3</source>
@@ -8344,6 +8551,14 @@ Lisätietoja tämän konsolin käytöstä saat kirjoittamalla %6.
     <message>
         <source>This wallet needs at least %1 spendable to fund your %2 share.</source>
         <translation>Tässä lompakossa on oltava vähintään %1 käytettävissä osuutesi (%2) rahoittamiseen.</translation>
+    </message>
+    <message>
+        <source>%1 has already been taken by another participant.</source>
+        <translation>%1: toinen osallistuja on jo varannut tämän osuuden.</translation>
+    </message>
+    <message>
+        <source>The owner address must belong to this wallet.</source>
+        <translation>Omistajan osoitteen on kuuluttava tähän lompakkoon.</translation>
     </message>
     <message>
         <source>Release your coins?</source>
@@ -8476,9 +8691,408 @@ Lisätietoja tämän konsolin käytöstä saat kirjoittamalla %6.
         <source>Approved %1 with this wallet.</source>
         <translation>Hyväksytty: %1 tällä lompakolla.</translation>
     </message>
+</context>
+<context>
+    <name>SharedMnRegistrationTxDialog</name>
     <message>
-        <source>Shared masternodes need the v24 upgrade, which is not active on this network yet.</source>
-        <translation>Jaetut masternodet vaativat v24-päivityksen, joka ei ole vielä aktiivinen tässä verkossa.</translation>
+        <source>Shared Masternode Registration</source>
+        <translation>Jaetun masternoden rekisteröinti</translation>
+    </message>
+    <message>
+        <source>Shared masternode registration</source>
+        <translation>Jaetun masternoden rekisteröinti</translation>
+    </message>
+    <message>
+        <source>A registration prepared with "protx shared_register_prepare". Check every term below before you approve it: your approval and your funding commit to exactly this transaction.</source>
+        <translation>Rekisteröinti, joka on valmisteltu komennolla "protx shared_register_prepare". Tarkista jokainen alla oleva ehto, ennen kuin hyväksyt sen: hyväksyntäsi ja rahoituksesi sitovat sinut täsmälleen tähän siirtotapahtumaan.</translation>
+    </message>
+    <message>
+        <source>Approvals</source>
+        <translation>Hyväksynnät</translation>
+    </message>
+    <message>
+        <source>Paste</source>
+        <translation>Liitä</translation>
+    </message>
+    <message>
+        <source>Paste approvals from "protx shared_sign", or a copy of this registration that has come further</source>
+        <translation>Liitä hyväksynnät komennosta "protx shared_sign" tai tämän rekisteröinnin pidemmälle edennyt kopio</translation>
+    </message>
+    <message>
+        <source>Copy Approval</source>
+        <translation>Kopioi hyväksyntä</translation>
+    </message>
+    <message>
+        <source>Copy this wallet's approval in the form "protx shared_sign" returns; its signatures go into "protx shared_combine"</source>
+        <translation>Kopioi tämän lompakon hyväksyntä siinä muodossa, jossa "protx shared_sign" sen palauttaa; sen allekirjoitukset annetaan komennolle "protx shared_combine"</translation>
+    </message>
+    <message>
+        <source>Copy Transaction</source>
+        <translation>Kopioi siirtotapahtuma</translation>
+    </message>
+    <message>
+        <source>Copy the registration as it stands, to pass it on</source>
+        <translation>Kopioi rekisteröinti nykyisessä muodossaan eteenpäin välitettäväksi</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Sulje</translation>
+    </message>
+    <message>
+        <source>That message is too large to be a shared masternode message.</source>
+        <translation>Viesti on liian suuri ollakseen jaetun masternoden viesti.</translation>
+    </message>
+    <message>
+        <source>These approvals are for a change to a registered masternode. Open them from the Masternodes list.</source>
+        <translation>Nämä hyväksynnät koskevat rekisteröidyn masternoden muutosta. Avaa ne Masternodet-luettelosta.</translation>
+    </message>
+    <message>
+        <source>This message is not about this registration.</source>
+        <translation>Tämä viesti ei koske tätä rekisteröintiä.</translation>
+    </message>
+    <message>
+        <source>This is not a valid transaction.</source>
+        <translation>Tämä ei ole kelvollinen siirtotapahtuma.</translation>
+    </message>
+    <message>
+        <source>This transaction is not a shared masternode registration.</source>
+        <translation>Tämä siirtotapahtuma ei ole jaetun masternoden rekisteröinti.</translation>
+    </message>
+    <message>
+        <source>The network would reject this registration (%1). Ask whoever prepared it for a new one.</source>
+        <translation>Verkko hylkäisi tämän rekisteröinnin (%1). Pyydä sen valmistelijalta uusi.</translation>
+    </message>
+    <message>
+        <source>This registration does not pay the shared collateral to exactly the output its terms name. Ask whoever prepared it for a new one.</source>
+        <translation>Tämä rekisteröinti ei maksa jaettua vakuutta täsmälleen siihen ulostuloon, jonka sen ehdot nimeävät. Pyydä sen valmistelijalta uusi.</translation>
+    </message>
+    <message>
+        <source>This is a different registration, or one whose terms or funding changed. Approvals given for one never apply to the other; open it in a window of its own.</source>
+        <translation>Tämä on eri rekisteröinti tai rekisteröinti, jonka ehdot tai rahoitus ovat muuttuneet. Yhdelle annetut hyväksynnät eivät koskaan päde toiseen; avaa se omassa ikkunassaan.</translation>
+    </message>
+    <message>
+        <source>This copy differs from the registration here in details its approvals do not cover. Keep the one here and ask whoever sent it for a fresh copy.</source>
+        <translation>Tämä kopio poikkeaa tässä olevasta rekisteröinnistä tiedoissa, joita sen hyväksynnät eivät kata. Säilytä tässä oleva ja pyydä kopion lähettäjältä uusi kopio.</translation>
+    </message>
+    <message>
+        <source>Received the registration · %1 of %2 approved</source>
+        <translation>Rekisteröinti vastaanotettu · %1/%2 hyväksynyt</translation>
+    </message>
+    <message>
+        <source>Paste the registration itself before pasting approvals.</source>
+        <translation>Liitä itse rekisteröinti ennen hyväksyntöjen liittämistä.</translation>
+    </message>
+    <message>
+        <source>An approval is missing its share number or its signature.</source>
+        <translation>Hyväksynnästä puuttuu osuuden numero tai allekirjoitus.</translation>
+    </message>
+    <message>
+        <source>An approval has an unreadable share number.</source>
+        <translation>Hyväksynnän osuuden numero ei ole luettavissa.</translation>
+    </message>
+    <message>
+        <source>An approval names share index %1, which this registration does not have.</source>
+        <translation>Hyväksyntä nimeää osuuden indeksin %1, jota tässä rekisteröinnissä ei ole.</translation>
+    </message>
+    <message>
+        <source>The approval for share %1 does not match this registration. It was made for different terms; ask its owner to approve this one.</source>
+        <translation>Osuuden %1 hyväksyntä ei vastaa tätä rekisteröintiä. Se annettiin eri ehdoille; pyydä osuuden omistajaa hyväksymään tämä.</translation>
+    </message>
+    <message>
+        <source>Share %1 already has a different approval.</source>
+        <translation>Osuudella %1 on jo eri hyväksyntä.</translation>
+    </message>
+    <message>
+        <source>Received %1 · %2 of %3 approved</source>
+        <translation>Vastaanotettu: %1 · %2/%3 hyväksynyt</translation>
+    </message>
+    <message>
+        <source>Already received · %1 of %2 approved</source>
+        <translation>Jo vastaanotettu · %1/%2 hyväksynyt</translation>
+    </message>
+    <message>
+        <source>Share %1 carries your owner key, but its refund goes to %2, which is not in this wallet.</source>
+        <translation>Osuudella %1 on omistajan avaimesi, mutta sen palautus menee osoitteeseen %2, joka ei ole tässä lompakossa.</translation>
+    </message>
+    <message>
+        <source>Share %1 carries your owner key, but its rewards go to %2, which is not in this wallet.</source>
+        <translation>Osuudella %1 on omistajan avaimesi, mutta sen palkkiot menevät osoitteeseen %2, joka ei ole tässä lompakossa.</translation>
+    </message>
+    <message>
+        <source>None of the shares in this registration has its owner key in this wallet, so nothing here says what this wallet's coins pay for. Do not fund it: ask whoever prepared it to put your share in the table.</source>
+        <translation>Minkään tämän rekisteröinnin osuuden omistajan avain ei ole tässä lompakossa, joten mikään tässä ei kerro, mistä tämän lompakon kolikot maksavat. Älä rahoita sitä: pyydä sen valmistelijaa lisäämään osuutesi taulukkoon.</translation>
+    </message>
+    <message>
+        <source>This wallet counts more coins going into this transaction than can exist, so its records of these coins conflict and what it spends cannot be checked. Do not sign it.</source>
+        <translation>Tämä lompakko laskee siirtotapahtumaan menevän enemmän kolikoita kuin niitä voi olla olemassa, joten sen tiedot näistä kolikoista ovat ristiriitaiset eikä voida tarkistaa, mitä siirtotapahtuma käyttää. Älä allekirjoita sitä.</translation>
+    </message>
+    <message>
+        <source>This transaction spends %1 of this wallet's coins for %2 of shares, but returns only %3 of change to this wallet. Do not sign it; ask whoever prepared it for a new transaction.</source>
+        <translation>Tämä siirtotapahtuma käyttää %1 tämän lompakon kolikoita osuuksiin (%2), mutta palauttaa tähän lompakkoon vaihtorahaa vain %3. Älä allekirjoita sitä; pyydä sen valmistelijalta uusi siirtotapahtuma.</translation>
+    </message>
+    <message>
+        <source>This wallet is watch-only and cannot sign.</source>
+        <translation>Tämä lompakko on vain katseluun, eikä sillä voi allekirjoittaa.</translation>
+    </message>
+    <message>
+        <source>%1
+
+Approve only if that address is yours, for example on a hardware wallet. Approve anyway?</source>
+        <translation>%1
+
+Hyväksy vain, jos osoite on sinun, esimerkiksi laitteistolompakossa. Hyväksytäänkö silti?</translation>
+    </message>
+    <message>
+        <source>Approve</source>
+        <translation>Hyväksy</translation>
+    </message>
+    <message>
+        <source>Approving failed: %1</source>
+        <translation>Hyväksyminen epäonnistui: %1</translation>
+    </message>
+    <message>
+        <source>the wallet stayed locked.</source>
+        <translation>lompakko pysyi lukittuna.</translation>
+    </message>
+    <message>
+        <source>Approved. Press "Copy Approval" and send it to whoever collects the approvals.</source>
+        <translation>Hyväksytty. Paina "Kopioi hyväksyntä" ja lähetä se hyväksyntöjen kerääjälle.</translation>
+    </message>
+    <message>
+        <source>another operation is still running.</source>
+        <translation>toinen toiminto on yhä käynnissä.</translation>
+    </message>
+    <message>
+        <source>Sign %1 of this wallet's coins into this registration? %2 goes in and %3 comes back as change.</source>
+        <translation>Allekirjoitetaanko tämän lompakon kolikoista %1 tähän rekisteröintiin? Sisään menee %2 ja vaihtorahana palautuu %3.</translation>
+    </message>
+    <message>
+        <source>Sign funding</source>
+        <translation>Allekirjoita rahoitus</translation>
+    </message>
+    <message>
+        <source>Signing failed: %1</source>
+        <translation>Allekirjoitus epäonnistui: %1</translation>
+    </message>
+    <message>
+        <source>The signed transaction is not the one you reviewed. Do not use it.</source>
+        <translation>Allekirjoitettu siirtotapahtuma ei ole se, jonka tarkistit. Älä käytä sitä.</translation>
+    </message>
+    <message>
+        <source>The wallet signed an input this review did not count. Close this window and review the registration again.</source>
+        <translation>Lompakko allekirjoitti syötteen, jota tämä tarkistus ei laskenut mukaan. Sulje tämä ikkuna ja tarkista rekisteröinti uudelleen.</translation>
+    </message>
+    <message>
+        <source>the wallet could not sign any of its inputs; they may already be spent.</source>
+        <translation>lompakko ei voinut allekirjoittaa yhtäkään syötteistään; ne on ehkä jo käytetty.</translation>
+    </message>
+    <message>
+        <source>Every funding input is signed. Press "Broadcast" to send the registration.</source>
+        <translation>Jokainen rahoitussyöte on allekirjoitettu. Lähetä rekisteröinti painamalla "Lähetä verkkoon".</translation>
+    </message>
+    <message>
+        <source>Signed. Press "Copy Transaction" and pass it on to whoever signs the next inputs.</source>
+        <translation>Allekirjoitettu. Paina "Kopioi siirtotapahtuma" ja välitä se seuraavien syötteiden allekirjoittajalle.</translation>
+    </message>
+    <message>
+        <source>Broadcast failed: %1</source>
+        <translation>Lähetys epäonnistui: %1</translation>
+    </message>
+    <message>
+        <source>The registration was sent. Transaction: %1</source>
+        <translation>Rekisteröinti lähetettiin. Siirtotapahtuma: %1</translation>
+    </message>
+    <message>
+        <source>Copied this wallet's approval.</source>
+        <translation>Tämän lompakon hyväksyntä kopioitiin.</translation>
+    </message>
+    <message>
+        <source>Copied the registration transaction.</source>
+        <translation>Rekisteröinnin siirtotapahtuma kopioitiin.</translation>
+    </message>
+    <message>
+        <source>✓ in this wallet</source>
+        <translation>✓ tässä lompakossa</translation>
+    </message>
+    <message>
+        <source>Share %1 — %2 (%3%)</source>
+        <translation>Osuus %1 — %2 (%3%)</translation>
+    </message>
+    <message>
+        <source>(you)</source>
+        <translation>(sinä)</translation>
+    </message>
+    <message>
+        <source>Owner:</source>
+        <translation>Omistaja:</translation>
+    </message>
+    <message>
+        <source>Refund:</source>
+        <translation>Palautus:</translation>
+    </message>
+    <message>
+        <source>Reward:</source>
+        <translation>Palkkio:</translation>
+    </message>
+    <message>
+        <source>same as refund</source>
+        <translation>sama kuin palautus</translation>
+    </message>
+    <message>
+        <source>Participants</source>
+        <translation>Osallistujat</translation>
+    </message>
+    <message>
+        <source>Not set — set later with a service update</source>
+        <translation>Ei asetettu: asetetaan myöhemmin palvelupäivityksellä</translation>
+    </message>
+    <message>
+        <source>Type:</source>
+        <translation>Tyyppi:</translation>
+    </message>
+    <message>
+        <source>Evolution masternode</source>
+        <translation>Evolution-masternode</translation>
+    </message>
+    <message>
+        <source>Regular</source>
+        <translation>Tavallinen</translation>
+    </message>
+    <message>
+        <source>Core P2P:</source>
+        <translation>Core P2P:</translation>
+    </message>
+    <message>
+        <source>Platform P2P:</source>
+        <translation>Alustan P2P:</translation>
+    </message>
+    <message>
+        <source>Platform HTTPS:</source>
+        <translation>Alustan HTTPS:</translation>
+    </message>
+    <message>
+        <source>Platform node ID:</source>
+        <translation>Alustan solmutunnus:</translation>
+    </message>
+    <message>
+        <source>Service:</source>
+        <translation>Palvelu:</translation>
+    </message>
+    <message>
+        <source>Operator key:</source>
+        <translation>Operaattorin avain:</translation>
+    </message>
+    <message>
+        <source>Voting address:</source>
+        <translation>Äänestysosoite:</translation>
+    </message>
+    <message>
+        <source>Operator reward:</source>
+        <translation>Operaattorin palkkio:</translation>
+    </message>
+    <message>
+        <source>Masternode</source>
+        <translation>Masternode</translation>
+    </message>
+    <message>
+        <source>Early period:</source>
+        <translation>Alkujakso:</translation>
+    </message>
+    <message>
+        <source>%1 blocks (%2)</source>
+        <translation>%1 lohkoa (%2)</translation>
+    </message>
+    <message>
+        <source>Early-exit penalty:</source>
+        <translation>Ennenaikaisen poistumisen sakko:</translation>
+    </message>
+    <message>
+        <source>⚠ There is no early-exit penalty: any participant can force an early exit at no cost beyond the transaction fee.</source>
+        <translation>⚠ Ennenaikaisen poistumisen sakkoa ei ole: kuka tahansa osallistuja voi pakottaa ennenaikaisen poistumisen maksamatta muuta kuin siirtomaksun.</translation>
+    </message>
+    <message>
+        <source>Exit terms</source>
+        <translation>Poistumisehdot</translation>
+    </message>
+    <message>
+        <source>This wallet pays:</source>
+        <translation>Tämä lompakko maksaa:</translation>
+    </message>
+    <message>
+        <source>nothing</source>
+        <translation>ei mitään</translation>
+    </message>
+    <message>
+        <source>%1 (%2 in, %3 change back)</source>
+        <translation>%1 (%2 sisään, %3 vaihtorahaa takaisin)</translation>
+    </message>
+    <message>
+        <source>Inputs:</source>
+        <translation>Syötteet:</translation>
+    </message>
+    <message>
+        <source>%1, %2 signed</source>
+        <translation>%1, %2 allekirjoitettu</translation>
+    </message>
+    <message>
+        <source>shared collateral</source>
+        <translation>jaettu vakuus</translation>
+    </message>
+    <message>
+        <source>Outputs:</source>
+        <translation>Ulostulot:</translation>
+    </message>
+    <message>
+        <source>⚠ This transaction carries a lock time (%1); it cannot confirm before that block height or time.</source>
+        <translation>⚠ Tässä siirtotapahtumassa on lukitusaika (%1); se ei voi vahvistua ennen kyseistä lohkokorkeutta tai ajankohtaa.</translation>
+    </message>
+    <message>
+        <source>⚠ An input carries a relative lock; the transaction cannot confirm until that input's coin is old enough.</source>
+        <translation>⚠ Syötteessä on suhteellinen lukitus; siirtotapahtuma ei voi vahvistua, ennen kuin kyseisen syötteen kolikko on riittävän vanha.</translation>
+    </message>
+    <message>
+        <source>Funding</source>
+        <translation>Rahoitus</translation>
+    </message>
+    <message>
+        <source>Share %1</source>
+        <translation>Osuus %1</translation>
+    </message>
+    <message>
+        <source>Approved</source>
+        <translation>Hyväksytty</translation>
+    </message>
+    <message>
+        <source>%1 of %2 approved</source>
+        <translation>%1/%2 hyväksynyt</translation>
+    </message>
+    <message>
+        <source>Waiting for Approvals</source>
+        <translation>Odotetaan hyväksyntöjä</translation>
+    </message>
+    <message>
+        <source>Paste the other participants' approvals, or send yours to whoever collects them.</source>
+        <translation>Liitä muiden osallistujien hyväksynnät tai lähetä omasi hyväksyntöjen kerääjälle.</translation>
+    </message>
+    <message>
+        <source>Sign Funding</source>
+        <translation>Allekirjoita rahoitus</translation>
+    </message>
+    <message>
+        <source>Waiting for Funding</source>
+        <translation>Odotetaan rahoitusta</translation>
+    </message>
+    <message>
+        <source>Pass the transaction on to the participants whose inputs are still unsigned.</source>
+        <translation>Välitä siirtotapahtuma osallistujille, joiden syötteet ovat vielä allekirjoittamatta.</translation>
+    </message>
+    <message>
+        <source>Broadcast</source>
+        <translation>Lähetä verkkoon</translation>
+    </message>
+    <message>
+        <source>Sent</source>
+        <translation>Lähetetty</translation>
     </message>
 </context>
 <context>
@@ -8527,8 +9141,12 @@ Lisätietoja tämän konsolin käytöstä saat kirjoittamalla %6.
         <translation>Tämä viesti ei ole jaetun masternoden viesti.</translation>
     </message>
     <message>
-        <source>This transaction is not a shared masternode dissolution.</source>
-        <translation>Tämä siirtotapahtuma ei ole jaetun masternoden purku.</translation>
+        <source>This transaction is not a shared masternode registration or dissolution.</source>
+        <translation>Tämä siirtotapahtuma ei ole jaetun masternoden rekisteröinti eikä purku.</translation>
+    </message>
+    <message>
+        <source>✓ in this wallet</source>
+        <translation>✓ tässä lompakossa</translation>
     </message>
     <message>
         <source>unnamed</source>
@@ -8625,6 +9243,26 @@ Lisätietoja tämän konsolin käytöstä saat kirjoittamalla %6.
     <message>
         <source>Exit terms</source>
         <translation>Poistumisehdot</translation>
+    </message>
+    <message>
+        <source>cannot be valued on this node yet</source>
+        <translation>arvoa ei voi vielä määrittää tällä solmulla</translation>
+    </message>
+    <message>
+        <source>no coins reserved yet</source>
+        <translation>kolikoita ei ole vielä varattu</translation>
+    </message>
+    <message>
+        <source>%1 (%2 in, %3 change back)</source>
+        <translation>%1 (%2 sisään, %3 vaihtorahaa takaisin)</translation>
+    </message>
+    <message>
+        <source>⚠ That is at least %1 more than your %2 share. Do not approve unless you meant to pay it.</source>
+        <translation>⚠ Se on vähintään %1 enemmän kuin osuutesi (%2). Älä hyväksy, ellet tarkoittanut maksaa sitä.</translation>
+    </message>
+    <message>
+        <source>Your contribution:</source>
+        <translation>Panoksesi:</translation>
     </message>
     <message>
         <source>Contributions:</source>
@@ -9284,10 +9922,6 @@ Lisätietoja tämän konsolin käytöstä saat kirjoittamalla %6.
         <translation>Lähetetty osoitteeseen</translation>
     </message>
     <message>
-        <source>Payment to yourself</source>
-        <translation>Maksu itsellesi</translation>
-    </message>
-    <message>
         <source>Mined</source>
         <translation>Louhittu</translation>
     </message>
@@ -9445,10 +10079,6 @@ Lisätietoja tämän konsolin käytöstä saat kirjoittamalla %6.
     <message>
         <source>%1 Collateral Payment</source>
         <translation>%1 Vakuus maksu</translation>
-    </message>
-    <message>
-        <source>To yourself</source>
-        <translation>Itsellesi</translation>
     </message>
     <message>
         <source>Mined</source>
@@ -9726,6 +10356,10 @@ Lisätietoja tämän konsolin käytöstä saat kirjoittamalla %6.
         <translation>Operaattorin maksuosoite:</translation>
     </message>
     <message>
+        <source>The fee is paid from this address of your wallet.</source>
+        <translation>Siirtomaksu maksetaan tästä lompakkosi osoitteesta.</translation>
+    </message>
+    <message>
         <source>Automatic uses the current operator payout, then the masternode payout. Select an address only to override that choice.</source>
         <translation>Automaattinen käyttää ensin nykyistä operaattorin maksuosoitetta, sitten masternoden maksuosoitetta. Valitse osoite vain ohittaaksesi tämän valinnan.</translation>
     </message>
@@ -9744,6 +10378,10 @@ Lisätietoja tämän konsolin käytöstä saat kirjoittamalla %6.
     <message>
         <source>Send Update</source>
         <translation>Lähetä päivitys</translation>
+    </message>
+    <message>
+        <source>Select a wallet address with funds to pay the transaction fee.</source>
+        <translation>Valitse siirtomaksun maksamiseen lompakon osoite, jossa on varoja.</translation>
     </message>
     <message>
         <source>Enter a valid Platform node ID (40 hexadecimal characters).</source>
@@ -10298,14 +10936,6 @@ Vähennä uakommenttien määrää tai kokoa.</translation>
         <translation>Virhe: Kohteetta ei voida poimia luodusta scriptpubkey:stä</translation>
     </message>
     <message>
-        <source>Error: Could not add watchonly tx to watchonly wallet</source>
-        <translation>Virhe: Vain katseltavan siirtotapahtuman lisääminen vain katseltavaan lompakkoon ei onnistunut</translation>
-    </message>
-    <message>
-        <source>Error: Could not delete watchonly transactions</source>
-        <translation>Virhe: Vain katseltavien siirtotapahtumien poistaminen ei onnistunut</translation>
-    </message>
-    <message>
         <source>Error: Couldn't create cursor into database</source>
         <translation>Virhe: Tietokantakursoria ei voitu luoda</translation>
     </message>
@@ -10336,10 +10966,6 @@ Vähennä uakommenttien määrää tai kokoa.</translation>
     <message>
         <source>Error: No addresses available.</source>
         <translation>Virhe: Osoitteita ei saatavilla.</translation>
-    </message>
-    <message>
-        <source>Error: Not all watchonly txs could be deleted</source>
-        <translation>Virhe: Kaikkia vain katseltavia siirtotapahtumia ei voitu poistaa</translation>
     </message>
     <message>
         <source>Error: This wallet already uses SQLite</source>
@@ -10378,18 +11004,6 @@ Vähennä uakommenttien määrää tai kokoa.</translation>
         <translation>Varmistuksen poisto epäonnistui, virhe: %s</translation>
     </message>
     <message>
-        <source>Failed to finish interrupted invalid snapshot cleanup.</source>
-        <translation>Keskeytyneen virheellisen tilannevedoksen siivouksen viimeistely epäonnistui.</translation>
-    </message>
-    <message>
-        <source>Failed to finish interrupted snapshot marker promotion.</source>
-        <translation>Keskeytyneen tilannevedoksen merkinnän ylentämisen viimeistely epäonnistui.</translation>
-    </message>
-    <message>
-        <source>Failed to inspect interrupted snapshot cleanup: %s</source>
-        <translation>Keskeytyneen tilannevedoksen siivouksen tarkastus epäonnistui: %s</translation>
-    </message>
-    <message>
         <source>Failed to recover interrupted snapshot cleanup: %s</source>
         <translation>Keskeytyneen tilannevedoksen siivouksen palautus epäonnistui: %s</translation>
     </message>
@@ -10420,14 +11034,6 @@ Vähennä uakommenttien määrää tai kokoa.</translation>
     <message>
         <source>Insufficient dbcache for block verification</source>
         <translation>Riittämätön dbcache lohkojen varmennukseen</translation>
-    </message>
-    <message>
-        <source>Interrupted snapshot cleanup has inconsistent coins and EvoDB tips.</source>
-        <translation>Keskeytyneessä tilannevedoksen siivouksessa kolikkojen ja EvoDB:n kärjet ovat ristiriitaiset.</translation>
-    </message>
-    <message>
-        <source>Interrupted snapshot cleanup is missing its snapshot EvoDB marker.</source>
-        <translation>Keskeytyneestä tilannevedoksen siivouksesta puuttuu tilannevedoksen EvoDB-merkintä.</translation>
     </message>
     <message>
         <source>Invalid P2P permission: '%s'</source>
@@ -10486,10 +11092,6 @@ Vähennä uakommenttien määrää tai kokoa.</translation>
         <translation>Ei yhteensopiva olemassa olevien siirtotapahtumien kanssa.</translation>
     </message>
     <message>
-        <source>Not enough file descriptors available.</source>
-        <translation>Ei tarpeeksi tiedostomerkintöjä saatavilla.</translation>
-    </message>
-    <message>
         <source>Not found pre-selected input %s</source>
         <translation>Esivalittua syötettä %s ei löydy</translation>
     </message>
@@ -10512,10 +11114,6 @@ Vähennä uakommenttien määrää tai kokoa.</translation>
     <message>
         <source>Prune mode is incompatible with -addressindex.</source>
         <translation>Karsintatila on epäyhteensopiva -addressindex kanssa.</translation>
-    </message>
-    <message>
-        <source>Prune mode is incompatible with -disablegovernance=false.</source>
-        <translation>Karsintatila on epäyhteensopiva -disablegovernance=false kanssa.</translation>
     </message>
     <message>
         <source>Prune mode is incompatible with -spentindex.</source>
@@ -10562,10 +11160,6 @@ Vähennä uakommenttien määrää tai kokoa.</translation>
         <translation>Allekirjoittaja palautti virheen: %s</translation>
     </message>
     <message>
-        <source>Snapshot chainstate EvoDB marker is missing. Reindex is required.</source>
-        <translation>Tilannevedoksen ketjutilan EvoDB-merkintä puuttuu. Uudelleenindeksointi (reindex) vaaditaan.</translation>
-    </message>
-    <message>
         <source>Specified -walletdir "%s" does not exist</source>
         <translation>Määriteltyä -walletdir "%s" ei ole olemassa</translation>
     </message>
@@ -10588,10 +11182,6 @@ Vähennä uakommenttien määrää tai kokoa.</translation>
     <message>
         <source>There is no ScriptPubKeyManager for this address</source>
         <translation>Tälle osoitteelle ei ole ScriptPubKeyManageria</translation>
-    </message>
-    <message>
-        <source>This is expected because you are running a pruned node.</source>
-        <translation>Tämä on odotettavissa koska käytät karsintatilaa.</translation>
     </message>
     <message>
         <source>This is the minimum transaction fee you pay on every transaction.</source>
@@ -10702,10 +11292,6 @@ Vähennä uakommenttien määrää tai kokoa.</translation>
         <translation>Virhe ladattaessa lompakkoa. Lompakko vaatii lohkojen lataamista, eikä ohjelmisto tue tällä hetkellä lompakon lataamista kun lohkoja ladataan epäjärjestyksessä käytettäessä assumeutxo-tilannevedoksia. Lompakon pitäisi latautua onnistuneesti kun noden synkronointi saavuttaa korkeuden %s</translation>
     </message>
     <message>
-        <source>Error reading %s! All keys read correctly, but transaction data or address book entries might be missing or incorrect.</source>
-        <translation>Virhe luettaessa %s! Avaimet luetttiin oikein, mutta rahansiirtotiedot tai osoitekirjan sisältö saattavat olla puutteellisia tai vääriä.</translation>
-    </message>
-    <message>
         <source>Error reading %s! Transaction data may be missing or incorrect. Rescanning wallet.</source>
         <translation>Virhe luettaessa %s! Siirtotapahtumatiedot voivat puuttua tai olla virheellisiä. Skannataan lompakko uudelleen.</translation>
     </message>
@@ -10802,10 +11388,6 @@ Vähennä uakommenttien määrää tai kokoa.</translation>
         <translation>Alustan vastaanottajia ei voi yhdistää toiseen erikoissiirtotapahtuman hyötykuormaan</translation>
     </message>
     <message>
-        <source>Please check that your computer's date and time are correct! If your clock is wrong, %s will not work properly.</source>
-        <translation>Tarkistathan että tietokoneesi päivämäärä ja kellonaika ovat oikeassa! Jos kellosi on väärässä, %s ei toimi oikein.</translation>
-    </message>
-    <message>
         <source>Please contribute if you find %s useful. Visit %s for further information about the software.</source>
         <translation>Ole hyvä ja avusta, jos %s on mielestäsi hyödyllinen. Vieraile %s saadaksesi lisää tietoa ohjelmistosta.</translation>
     </message>
@@ -10820,10 +11402,6 @@ Vähennä uakommenttien määrää tai kokoa.</translation>
     <message>
         <source>The automatic Tor onion service cannot use a wildcard onion bind because the Tor daemon wouldn't be able to forward incoming connections to us. Use a specific address such as -bind=127.0.0.1:&lt;port&gt;=onion, or disable the service with -listenonion=0.</source>
         <translation>Automaattinen Tor onion -palvelu ei voi käyttää yleismerkkistä onion-sidontaa, koska Tor-daemon ei pystyisi välittämään saapuvia yhteyksiä meille. Käytä tiettyä osoitetta, kuten -bind=127.0.0.1:&lt;port&gt;=onion, tai poista palvelu käytöstä valitsimella -listenonion=0.</translation>
-    </message>
-    <message>
-        <source>The automatic Tor onion service requires a dedicated onion bind. Use a specific address such as -bind=127.0.0.1:&lt;port&gt;=onion, or disable the service with -listenonion=0.</source>
-        <translation>Automaattinen Tor onion -palvelu vaatii erillisen onion-sidonnan. Käytä tiettyä osoitetta, kuten -bind=127.0.0.1:&lt;port&gt;=onion, tai poista palvelu käytöstä valitsimella -listenonion=0.</translation>
     </message>
     <message>
         <source>The inputs size exceeds the maximum weight. Please try sending a smaller amount or manually consolidating your wallet's UTXOs</source>
@@ -10844,10 +11422,6 @@ Vähennä uakommenttien määrää tai kokoa.</translation>
     <message>
         <source>This is the transaction fee you may pay when fee estimates are not available.</source>
         <translation>Tämä on siirtomaksu jonka saatat maksaa jos siirtomaksun arviota ei ole mahdollista saada.</translation>
-    </message>
-    <message>
-        <source>Transaction index can't be disabled with governance validation enabled. Either start with -disablegovernance command line switch or enable transaction index.</source>
-        <translation>Siirtotapahtumaindeksiä ei voi poistaa käytöstä, kun hallinnon validointi on käytössä. Käynnistä joko komentorivin valitsimella -disablegovernance tai ota siirtotapahtumaindeksi käyttöön.</translation>
     </message>
     <message>
         <source>Transaction is non-standard (%s) and would not relay; sending to Platform addresses currently requires a node started with -acceptnonstdtxn=1</source>
@@ -10942,10 +11516,6 @@ Kokeile ajaa uusinta ohjelmistoversiota.
     <message>
         <source>-statsduration cannot be configured with a negative value.</source>
         <translation>-statsduration ei voida määrittää negatiivisella arvolla.</translation>
-    </message>
-    <message>
-        <source>A fatal internal error occurred, see debug.log for details</source>
-        <translation>Vakava sisäinen virhe, katso debug.log lisätietoja</translation>
     </message>
     <message>
         <source>Block verification was interrupted</source>
@@ -11124,12 +11694,218 @@ Kokeile ajaa uusinta ohjelmistoversiota.
         <translation>%s on asetettu erittäin korkeaksi! Näin suuret maksut voidaan maksaa yhdellä tapahtumalla.</translation>
     </message>
     <message>
+        <source>-blockcompression=%d: levels above %d cost much more CPU per block for no measurable gain.</source>
+        <translation>-blockcompression=%d: tasoa %d korkeammat tasot kuluttavat paljon enemmän suoritintehoa lohkoa kohden ilman mitattavaa hyötyä.</translation>
+    </message>
+    <message>
+        <source>An assumeutxo snapshot chainstate is in use, which a masternode cannot run on. Restart without -masternodeblsprivkey until the snapshot has been validated and a restart has promoted it.</source>
+        <translation>Käytössä on assumeutxo-tilannevedoksen ketjutila, jolla masternodea ei voi ajaa. Käynnistä uudelleen ilman valitsinta -masternodeblsprivkey, kunnes tilannevedos on validoitu ja uudelleenkäynnistys on ylentänyt sen.</translation>
+    </message>
+    <message>
+        <source>An assumeutxo snapshot chainstate is in use, which a node watching quorums cannot run on. Restart without -watchquorums until the snapshot has been validated and a restart has promoted it.</source>
+        <translation>Käytössä on assumeutxo-tilannevedoksen ketjutila, jolla kvoorumeita seuraavaa solmua ei voi ajaa. Käynnistä uudelleen ilman valitsinta -watchquorums, kunnes tilannevedos on validoitu ja uudelleenkäynnistys on ylentänyt sen.</translation>
+    </message>
+    <message>
+        <source>An assumeutxo snapshot chainstate is in use, which pruning would break. Restart without -prune until the snapshot has been validated and a restart has promoted it.</source>
+        <translation>Käytössä on assumeutxo-tilannevedoksen ketjutila, jonka karsinta rikkoisi. Käynnistä uudelleen ilman valitsinta -prune, kunnes tilannevedos on validoitu ja uudelleenkäynnistys on ylentänyt sen.</translation>
+    </message>
+    <message>
         <source>Cannot provide specific connections and have addrman find outgoing connections at the same time.</source>
         <translation>Ei voida tarjota tiettyjä yhteyksiä ja antaa addrmanin etsiä lähteviä yhteyksiä samanaikaisesti.</translation>
     </message>
     <message>
+        <source>Error reading %s! All keys read correctly, but transaction data or address metadata may be missing or incorrect.</source>
+        <translation>Virhe luettaessa %s! Kaikki avaimet luettiin oikein, mutta siirtotapahtumatiedot tai osoitteiden metatiedot voivat puuttua tai olla virheellisiä.</translation>
+    </message>
+    <message>
+        <source>Error starting/committing db txn for wallet transactions removal process</source>
+        <translation>Virhe aloitettaessa tai vahvistettaessa tietokantatransaktiota lompakon siirtotapahtumien poistamista varten</translation>
+    </message>
+    <message>
+        <source>Failed to calculate bump fees, because unconfirmed UTXOs depend on enormous cluster of unconfirmed transactions.</source>
+        <translation>Nopeutuskulujen laskeminen epäonnistui, koska vahvistamattomat UTXO:t riippuvat valtavasta vahvistamattomien siirtotapahtumien ryppäästä.</translation>
+    </message>
+    <message>
+        <source>Failed to remove snapshot chainstate dir (%s). Manually remove it before restarting.
+</source>
+        <translation>Tilannevedoksen ketjutilan hakemiston (%s) poistaminen epäonnistui. Poista se manuaalisesti ennen uudelleenkäynnistystä.
+</translation>
+    </message>
+    <message>
+        <source>Failed to remove the snapshot Evo state directory. Remove it manually before restarting.</source>
+        <translation>Tilannevedoksen Evo-tilan hakemiston poistaminen epäonnistui. Poista se manuaalisesti ennen uudelleenkäynnistystä.</translation>
+    </message>
+    <message>
+        <source>Flushing block file to disk failed. This is likely the result of an I/O error.</source>
+        <translation>Lohkotiedoston kirjoittaminen levylle epäonnistui. Syynä on todennäköisesti I/O-virhe.</translation>
+    </message>
+    <message>
+        <source>Flushing undo file to disk failed. This is likely the result of an I/O error.</source>
+        <translation>Kumoustiedoston kirjoittaminen levylle epäonnistui. Syynä on todennäköisesti I/O-virhe.</translation>
+    </message>
+    <message>
+        <source>Governance is disabled because this node has already pruned the old blocks it needs to build the governance collateral index. Restart once with -reindex to enable governance; the blockchain will be downloaded again but the node stays pruned.</source>
+        <translation>Hallinto on poistettu käytöstä, koska tämä solmu on jo karsinut vanhat lohkot, joita se tarvitsee hallinnon vakuusindeksin rakentamiseen. Ota hallinto käyttöön käynnistämällä kerran uudelleen valitsimella -reindex; lohkoketju ladataan uudelleen, mutta solmu pysyy karsittuna.</translation>
+    </message>
+    <message>
+        <source>Rename of '%s' -&gt; '%s' failed. Cannot clean up the background chainstate leveldb directory.</source>
+        <translation>Uudelleennimeäminen '%s' -&gt; '%s' epäonnistui. Taustaketjutilan leveldb-hakemistoa ei voi siivota.</translation>
+    </message>
+    <message>
+        <source>Snapshot chainstate Evo state does not match its coins. Reindex is required.</source>
+        <translation>Tilannevedoksen ketjutilan Evo-tila ei vastaa sen kolikoita. Uudelleenindeksointi (reindex) vaaditaan.</translation>
+    </message>
+    <message>
+        <source>The Evo state of a snapshot chainstate was merged, but its coins were not promoted. Restart with -reindex-chainstate.</source>
+        <translation>Tilannevedoksen ketjutilan Evo-tila yhdistettiin, mutta sen kolikoita ei ylennetty. Käynnistä uudelleen valitsimella -reindex-chainstate.</translation>
+    </message>
+    <message>
+        <source>The block files contain zstd-compressed records, but this build has no zstd support. Use a build with zstd support, or restart with -reindex to re-download the blocks.</source>
+        <translation>Lohkotiedostot sisältävät zstd-pakattuja tietueita, mutta tässä koontiversiossa ei ole zstd-tukea. Käytä zstd-tuellista koontiversiota tai lataa lohkot uudelleen käynnistämällä valitsimella -reindex.</translation>
+    </message>
+    <message>
+        <source>The combination of the pre-selected inputs and the wallet automatic inputs selection exceeds the transaction maximum weight. Please try sending a smaller amount or manually consolidating your wallet's UTXOs</source>
+        <translation>Esivalittujen syötteiden ja lompakon automaattisen syötevalinnan yhdistelmä ylittää siirtotapahtuman enimmäispainon. Kokeile lähettää pienempi summa tai yhdistä lompakkosi UTXO:t manuaalisesti</translation>
+    </message>
+    <message>
+        <source>Unconfirmed UTXOs are available, but spending them creates a chain of transactions that will be rejected by the mempool</source>
+        <translation>Vahvistamattomia UTXO:ita on saatavilla, mutta niiden käyttäminen luo siirtotapahtumien ketjun, jonka mempool hylkää</translation>
+    </message>
+    <message>
+        <source>Validating the -assumeutxo snapshot failed on this node's own data, which is unreadable or inconsistent (%s). The snapshot was not rejected. Restarting with -reindex-chainstate discards it and rebuilds the chainstate from blocks; restart with -reindex instead if block data is damaged.</source>
+        <translation>-assumeutxo-tilannevedoksen validointi epäonnistui tämän solmun omien tietojen vuoksi, sillä ne ovat lukukelvottomia tai ristiriitaisia (%s). Tilannevedosta ei hylätty. Uudelleenkäynnistys valitsimella -reindex-chainstate poistaa sen ja rakentaa ketjutilan uudelleen lohkoista; jos lohkotiedot ovat vioittuneet, käynnistä sen sijaan valitsimella -reindex.</translation>
+    </message>
+    <message>
+        <source>Validating the -assumeutxo snapshot failed with an internal error (%s). The snapshot was not rejected. Please report this to %s. Restart with -reindex-chainstate to stop using the snapshot.</source>
+        <translation>-assumeutxo-tilannevedoksen validointi epäonnistui sisäisen virheen vuoksi (%s). Tilannevedosta ei hylätty. Ilmoita tästä: %s. Lopeta tilannevedoksen käyttö käynnistämällä uudelleen valitsimella -reindex-chainstate.</translation>
+    </message>
+    <message>
+        <source>Your computer's date and time appear to be more than %d minutes out of sync with the network, this may lead to consensus failure. After you've confirmed your computer's clock, this message should no longer appear when you restart your node. Without a restart, it should stop showing automatically after you've connected to a sufficient number of new outbound peers, which may take some time. You can inspect the `timeoffset` field of the `getpeerinfo` and `getnetworkinfo` RPC methods to get more info.</source>
+        <translation>Tietokoneesi päivämäärä ja kellonaika näyttävät poikkeavan verkosta yli %d minuuttia, mikä voi johtaa konsensusvirheeseen. Kun olet tarkistanut tietokoneesi kellon, tätä viestiä ei pitäisi enää näkyä, kun käynnistät solmun uudelleen. Ilman uudelleenkäynnistystä sen pitäisi poistua automaattisesti, kun olet yhdistänyt riittävän moneen uuteen lähtevään vertaiseen, mikä voi kestää jonkin aikaa. Lisätietoja saat tarkastelemalla RPC-metodien `getpeerinfo` ja `getnetworkinfo` kenttää `timeoffset`.</translation>
+    </message>
+    <message>
+        <source>whitebind may only be used for incoming connections ("out" was passed)</source>
+        <translation>whitebind-asetusta voi käyttää vain saapuville yhteyksille (annettiin "out")</translation>
+    </message>
+    <message>
+        <source>-assumeutxodata is only available on regtest.</source>
+        <translation>-assumeutxodata on käytettävissä vain regtest-verkossa.</translation>
+    </message>
+    <message>
+        <source>-blockcompression must be between 0 and %d.</source>
+        <translation>-blockcompression on oltava välillä 0 ja %d.</translation>
+    </message>
+    <message>
+        <source>-blockcompression requires a build with zstd support.</source>
+        <translation>-blockcompression vaatii koontiversion, jossa on zstd-tuki.</translation>
+    </message>
+    <message>
+        <source>A fatal internal error occurred, see debug.log for details: </source>
+        <translation>Vakava sisäinen virhe, katso debug.log lisätietoja: </translation>
+    </message>
+    <message>
+        <source>Amount for a Platform address must be at least %s</source>
+        <translation>Alustan osoitteeseen lähetettävän määrän on oltava vähintään %s</translation>
+    </message>
+    <message>
+        <source>Assumeutxo data not found for the given blockhash '%s'.</source>
+        <translation>Assumeutxo-tietoja ei löytynyt lohkotiivisteelle '%s'.</translation>
+    </message>
+    <message>
+        <source>Corrupt block found indicating potential hardware failure.</source>
+        <translation>Löytyi vioittunut lohko, mikä viittaa mahdolliseen laitteistovikaan.</translation>
+    </message>
+    <message>
+        <source>Could not derive the asset lock funding key</source>
+        <translation>Varojen lukituksen rahoitusavaimen johtaminen epäonnistui</translation>
+    </message>
+    <message>
+        <source>Elliptic curve cryptography sanity check failure. %s is shutting down.</source>
+        <translation>Elliptisten käyrien salauksen tarkistus epäonnistui. %s sulkeutuu.</translation>
+    </message>
+    <message>
+        <source>Error: Could not add watchonly tx %s to watchonly wallet</source>
+        <translation>Virhe: Vain katseltavan siirtotapahtuman %s lisääminen vain katseltavaan lompakkoon ei onnistunut</translation>
+    </message>
+    <message>
+        <source>Error: Could not delete watchonly transactions. </source>
+        <translation>Virhe: Vain katseltavien siirtotapahtumien poistaminen ei onnistunut. </translation>
+    </message>
+    <message>
+        <source>Error: Unable to read wallet's best block locator record</source>
+        <translation>Virhe: Lompakon parhaan lohkon paikannintietuetta ei voitu lukea</translation>
+    </message>
+    <message>
+        <source>Error: Unable to write data to disk for wallet %s</source>
+        <translation>Virhe: Tietojen kirjoittaminen levylle epäonnistui lompakolle %s</translation>
+    </message>
+    <message>
+        <source>Error: Unable to write solvable wallet best block locator record</source>
+        <translation>Virhe: Ratkaistavissa olevan lompakon parhaan lohkon paikannintietueen kirjoittaminen epäonnistui</translation>
+    </message>
+    <message>
+        <source>Error: Unable to write watchonly wallet best block locator record</source>
+        <translation>Virhe: Vain katseltavan lompakon parhaan lohkon paikannintietueen kirjoittaminen epäonnistui</translation>
+    </message>
+    <message>
+        <source>Error: cannot remove legacy wallet records</source>
+        <translation>Virhe: vanhan lompakon tietueita ei voi poistaa</translation>
+    </message>
+    <message>
+        <source>Error: database transaction cannot be executed for wallet %s</source>
+        <translation>Virhe: tietokantatransaktiota ei voi suorittaa lompakolle %s</translation>
+    </message>
+    <message>
+        <source>Failed to acquire rescan reserver during wallet initialization</source>
+        <translation>Uudelleenskannauksen varauksen saaminen epäonnistui lompakon alustuksen aikana</translation>
+    </message>
+    <message>
+        <source>Failed to connect best block (%s).</source>
+        <translation>Parhaan lohkon liittäminen epäonnistui (%s).</translation>
+    </message>
+    <message>
+        <source>Failed to disconnect block.</source>
+        <translation>Lohkon irrottaminen epäonnistui.</translation>
+    </message>
+    <message>
+        <source>Failed to finish the promotion of the snapshot Evo state.</source>
+        <translation>Tilannevedoksen Evo-tilan ylentämisen viimeistely epäonnistui.</translation>
+    </message>
+    <message>
+        <source>Failed to read block.</source>
+        <translation>Lohkon lukeminen epäonnistui.</translation>
+    </message>
+    <message>
+        <source>Failed to start indexes, shutting down..</source>
+        <translation>Indeksien käynnistäminen epäonnistui, suljetaan..</translation>
+    </message>
+    <message>
         <source>Failed to upgrade Evo database</source>
         <translation>Evo-tietokannan päivittäminen epäonnistui</translation>
+    </message>
+    <message>
+        <source>Failed to write block.</source>
+        <translation>Lohkon kirjoittaminen epäonnistui.</translation>
+    </message>
+    <message>
+        <source>Failed to write to block index database.</source>
+        <translation>Lohkohakemiston tietokantaan kirjoittaminen epäonnistui.</translation>
+    </message>
+    <message>
+        <source>Failed to write to coin database.</source>
+        <translation>Kolikkotietokantaan kirjoittaminen epäonnistui.</translation>
+    </message>
+    <message>
+        <source>Failed to write undo data.</source>
+        <translation>Kumoustietojen kirjoittaminen epäonnistui.</translation>
+    </message>
+    <message>
+        <source>Failed to write witness data.</source>
+        <translation>Todistajatietojen kirjoittaminen epäonnistui.</translation>
+    </message>
+    <message>
+        <source>Failure removing transaction: %s</source>
+        <translation>Siirtotapahtuman poistaminen epäonnistui: %s</translation>
     </message>
     <message>
         <source>Host %s on unsupported network</source>
@@ -11142,6 +11918,10 @@ Kokeile ajaa uusinta ohjelmistoversiota.
     <message>
         <source>Invalid amount for %s=&lt;amount&gt;: '%s'</source>
         <translation>Virheellinen määrä %s=&lt;amount&gt;: '%s'</translation>
+    </message>
+    <message>
+        <source>Invalid amount</source>
+        <translation>Virheellinen määrä</translation>
     </message>
     <message>
         <source>Invalid port specified in %s: '%s'</source>
@@ -11164,12 +11944,40 @@ Kokeile ajaa uusinta ohjelmistoversiota.
         <translation>Ei tekstiä ennen kaavaerotinta, virheellinen URL</translation>
     </message>
     <message>
+        <source>Not enough file descriptors available. %d available, %d required.</source>
+        <translation>Ei tarpeeksi tiedostokuvaajia saatavilla. Saatavilla %d, tarvitaan %d.</translation>
+    </message>
+    <message>
+        <source>Only direction was set, no permissions: '%s'</source>
+        <translation>Vain suunta asetettiin, ei oikeuksia: '%s'</translation>
+    </message>
+    <message>
         <source>Port must be between %d and %d, supplied %d</source>
         <translation>Portin on oltava välillä %d ja %d, annettu %d</translation>
     </message>
     <message>
+        <source>Post-quantum outputs are not active on this chain</source>
+        <translation>Kvanttiturvalliset ulostulot eivät ole käytössä tässä ketjussa</translation>
+    </message>
+    <message>
+        <source>Snapshot chainstate Evo state is missing. Reindex is required.</source>
+        <translation>Tilannevedoksen ketjutilan Evo-tila puuttuu. Uudelleenindeksointi (reindex) vaaditaan.</translation>
+    </message>
+    <message>
         <source>Socket not initialized, cannot send message</source>
         <translation>Sockettia ei ole alustettu, viestiä ei voida lähettää</translation>
+    </message>
+    <message>
+        <source>System error while flushing: %s</source>
+        <translation>Järjestelmävirhe levylle kirjoitettaessa: %s</translation>
+    </message>
+    <message>
+        <source>System error while loading external block file: %s</source>
+        <translation>Järjestelmävirhe ulkoista lohkotiedostoa ladattaessa: %s</translation>
+    </message>
+    <message>
+        <source>System error while saving block to disk: %s</source>
+        <translation>Järjestelmävirhe tallennettaessa lohkoa levylle: %s</translation>
     </message>
     <message>
         <source>The source code is available from %s.</source>
@@ -11184,12 +11992,24 @@ Kokeile ajaa uusinta ohjelmistoversiota.
         <translation>Siirtomäärä on liian pieni siirtomaksun maksamiseen</translation>
     </message>
     <message>
+        <source>The transactions removal process can only be executed within a db txn</source>
+        <translation>Siirtotapahtumien poistamisen voi suorittaa vain tietokantatransaktion sisällä</translation>
+    </message>
+    <message>
         <source>This is experimental software.</source>
         <translation>Tämä on kokeellinen ohjelmisto.</translation>
     </message>
     <message>
+        <source>Transaction %s does not belong to this wallet</source>
+        <translation>Siirtotapahtuma %s ei kuulu tähän lompakkoon</translation>
+    </message>
+    <message>
         <source>Transaction amount too small</source>
         <translation>Siirtomäärä on liian pieni</translation>
+    </message>
+    <message>
+        <source>Transaction could not be broadcast</source>
+        <translation>Siirtotapahtumaa ei voitu lähettää verkkoon</translation>
     </message>
     <message>
         <source>Transaction created successfully.</source>
@@ -11198,6 +12018,10 @@ Kokeile ajaa uusinta ohjelmistoversiota.
     <message>
         <source>Transaction fees are too high.</source>
         <translation>Siirtotapahtuman siirtomaksu on liian iso.</translation>
+    </message>
+    <message>
+        <source>Transaction is non-standard (%s) and would not relay</source>
+        <translation>Siirtotapahtuma on epästandardi (%s) eikä välittyisi eteenpäin</translation>
     </message>
     <message>
         <source>Transaction needs a change address, but we can't generate it.</source>
@@ -11244,6 +12068,10 @@ Kokeile ajaa uusinta ohjelmistoversiota.
         <translation>En voida allekirjoittaa spork viestiä, väärä avain?</translation>
     </message>
     <message>
+        <source>Unable to store the operator public keys</source>
+        <translation>Operaattorin julkisten avainten tallentaminen epäonnistui</translation>
+    </message>
+    <message>
         <source>Unable to unload the wallet before migrating</source>
         <translation>Lompakon purkaminen muistista ennen siirtoa ei onnistunut</translation>
     </message>
@@ -11266,6 +12094,10 @@ Kokeile ajaa uusinta ohjelmistoversiota.
     <message>
         <source>Unsupported logging category %s=%s.</source>
         <translation>Ei tuettu lokikategoria %s=%s.</translation>
+    </message>
+    <message>
+        <source>Wallet file creation failed: %s</source>
+        <translation>Lompakkotiedoston luominen epäonnistui: %s</translation>
     </message>
     <message>
         <source>Wallet is locked.</source>
