@@ -11,7 +11,6 @@
 #include <index/timestampindex_types.h>
 #include <interfaces/chain.h>
 #include <node/blockstorage.h>
-#include <primitives/block.h>
 #include <sync.h>
 #include <uint256.h>
 #include <util/fs.h>
@@ -71,7 +70,8 @@ bool TimestampIndex::CustomAppend(const interfaces::BlockInfo& block)
     if (block.height == 0) return true;
 
     // Create timestamp index key from block metadata
-    CTimestampIndexKey key(block.data->nTime, block.hash);
+    const CBlockIndex* pindex = WITH_LOCK(cs_main, return m_chainstate->m_blockman.LookupBlockIndex(block.hash));
+    CTimestampIndexKey key(pindex->nTime, block.hash);
 
     // Write to database
     return m_db->Write(key);

@@ -141,6 +141,10 @@ protected:
     /// Whether Sync() can go past this block without calling CustomAppend(), because it would write nothing for it.
     virtual bool CanSkipBlock(const CBlockIndex& block) const { return false; }
 
+    /// Whether CustomAppend() uses the block's data. Sync() doesn't read blocks from disk for an index that doesn't,
+    /// and passes it a null BlockInfo::data.
+    virtual bool NeedsBlockData() const { return true; }
+
     /// Virtual method called internally by Commit that can be overridden to atomically
     /// commit more index state.
     virtual bool CustomCommit(CDBBatch& batch) { return true; }

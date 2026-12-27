@@ -252,11 +252,11 @@ void BaseIndex::Sync()
             if (!CanSkipBlock(*pindex)) {
                 CBlock block;
                 interfaces::BlockInfo block_info = kernel::MakeBlockInfo(pindex);
-                if (!m_chainstate->m_blockman.ReadBlockFromDisk(block, *pindex)) {
-                    FatalErrorf("%s: Failed to read block %s from disk",
-                               __func__, pindex->GetBlockHash().ToString());
-                    return;
-                } else {
+                if (NeedsBlockData()) {
+                    if (!m_chainstate->m_blockman.ReadBlockFromDisk(block, *pindex)) {
+                        FatalErrorf("%s: Failed to read block %s from disk", __func__, pindex->GetBlockHash().ToString());
+                        return;
+                    }
                     block_info.data = &block;
                 }
                 if (!CustomAppend(block_info)) {

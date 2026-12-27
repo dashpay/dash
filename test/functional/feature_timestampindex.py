@@ -23,6 +23,13 @@ class TimestampIndexTest(BitcoinTestFramework):
         self.start_node(1, ["-timestampindex"])
         self.connect_nodes(0, 1)
 
+    def check_whole_chain(self):
+        node = self.nodes[1]
+        self.wait_until(lambda: node.getindexinfo()["timestampindex"]["synced"])
+        headers = [node.getblockheader(node.getblockhash(height)) for height in range(1, node.getblockcount() + 1)]
+        times = [header["time"] for header in headers]
+        assert_equal(sorted(node.getblockhashes(max(times), min(times))), sorted(header["hash"] for header in headers))
+
     def run_test(self):
         self.log.info("Test that settings can be disabled without -reindex...")
         self.generate(self.nodes[0], 1)
@@ -38,6 +45,9 @@ class TimestampIndexTest(BitcoinTestFramework):
         self.start_node(1, ["-timestampindex"])
         self.connect_nodes(0, 1)
         self.sync_all()
+
+        self.log.info("Check that enabling the index later adds the blocks of the existing chain")
+        self.check_whole_chain()
 
         self.log.info("Check timestamp index via getblockhashes rpc")
         blockhashes = []
@@ -73,6 +83,11 @@ class TimestampIndexTest(BitcoinTestFramework):
         hashes_after_reconsider = self.nodes[1].getblockhashes(high, low)
         assert_equal(len(hashes_after_reconsider), 5)
         assert_equal(sorted(hashes_after_reconsider), sorted(blockhashes))
+
+        self.log.info("Test that -reindex rebuilds the index...")
+        self.restart_node(1, ["-timestampindex", "-reindex"])
+        self.wait_until(lambda: self.nodes[1].getblockcount() == self.nodes[0].getblockcount())
+        self.check_whole_chain()
 
 
 if __name__ == '__main__':
