@@ -872,7 +872,7 @@ static RPCHelpMan gobject_getcurrentvotes()
     // GET MATCHING VOTES BY HASH, THEN SHOW USERS VOTE INFORMATION
     std::vector<CGovernanceVote> vecVotes = node.govman->GetCurrentVotes(hash, mnCollateralOutpoint);
     for (const auto& vote : vecVotes) {
-        bResult.pushKV(vote.GetHash().ToString(), vote.ToString(EnsureActiveEvo(node).dmnman->GetListAtChainTip()));
+        bResult.pushKVEnd(vote.GetHash().ToString(), vote.ToString(EnsureActiveEvo(node).dmnman->GetListAtChainTip()));
     }
 
     return bResult;
