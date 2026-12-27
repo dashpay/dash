@@ -1940,23 +1940,23 @@ static RPCHelpMan protx_diff()
     const NodeContext& node = EnsureAnyNodeContext(request.context);
     const ChainstateManager& chainman = EnsureChainman(node);
 
-    CDeterministicMNManager& dmnman = *EnsureActiveEvo(node).dmnman;
-
-    LOCK(::cs_main);
-    uint256 baseBlockHash = ParseBlock(request.params[0], chainman, "baseBlock");
-    uint256 blockHash = ParseBlock(request.params[1], chainman, "block");
     bool extended = false;
-    if (!request.params[2].isNull()) {
-        extended = ParseBoolV(request.params[2], "extended");
-    }
-
     CSimplifiedMNListDiff mnListDiff;
-    std::string strError;
-
-    if (!BuildSimplifiedMNListDiff(dmnman, chainman, *EnsureActiveEvo(node).quorum_block_processor, *EnsureActiveEvo(node).qman, baseBlockHash,
-                                   blockHash, mnListDiff, strError, extended))
     {
-        throw std::runtime_error(strError);
+        CDeterministicMNManager& dmnman = *EnsureActiveEvo(node).dmnman;
+        LOCK(::cs_main);
+        uint256 baseBlockHash = ParseBlock(request.params[0], chainman, "baseBlock");
+        uint256 blockHash = ParseBlock(request.params[1], chainman, "block");
+        if (!request.params[2].isNull()) {
+            extended = ParseBoolV(request.params[2], "extended");
+        }
+
+        std::string strError;
+        if (!BuildSimplifiedMNListDiff(dmnman, chainman, *EnsureActiveEvo(node).quorum_block_processor,
+                                       *EnsureActiveEvo(node).qman, baseBlockHash, blockHash, mnListDiff, strError,
+                                       extended)) {
+            throw std::runtime_error(strError);
+        }
     }
 
     return mnListDiff.ToJson(extended);

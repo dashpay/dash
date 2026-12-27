@@ -1022,7 +1022,6 @@ static RPCHelpMan quorum_rotationinfo()
 
     llmq::CGetQuorumRotationInfo cmd;
     llmq::CQuorumRotationInfo quorumRotationInfoRet;
-    std::string strError;
 
     cmd.blockRequestHash = ParseHashV(request.params[0], "blockRequestHash");
     cmd.extraShare = request.params[1].isNull() ? false : ParseBoolV(request.params[1], "extraShare");
@@ -1034,11 +1033,14 @@ static RPCHelpMan quorum_rotationinfo()
         }
     }
 
-    LOCK(cs_main);
-
-    if (!BuildQuorumRotationInfo(*EnsureActiveEvo(node).dmnman, *EnsureActiveEvo(node).qsnapman, chainman, *EnsureActiveEvo(node).qman,
-                                 *EnsureActiveEvo(node).quorum_block_processor, cmd, false, quorumRotationInfoRet, strError)) {
-        throw JSONRPCError(RPC_INVALID_REQUEST, strError);
+    {
+        std::string strError;
+        LOCK(cs_main);
+        if (!BuildQuorumRotationInfo(*EnsureActiveEvo(node).dmnman, *EnsureActiveEvo(node).qsnapman, chainman,
+                                     *EnsureActiveEvo(node).qman, *EnsureActiveEvo(node).quorum_block_processor, cmd,
+                                     false, quorumRotationInfoRet, strError)) {
+            throw JSONRPCError(RPC_INVALID_REQUEST, strError);
+        }
     }
 
     return quorumRotationInfoRet.ToJson();
