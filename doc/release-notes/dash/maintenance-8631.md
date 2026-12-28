@@ -1,5 +1,7 @@
-# CoinJoin input sequence validation
+# CoinJoin entry sequence validation
 
-CoinJoin entries and final proposals require input sequences with relative locking disabled. Final sequences remain supported. This changes CoinJoin policy without changing block validity or transaction serialization.
+Coordinators reject CoinJoin entries with relative input locking enabled and apply the existing malformed-entry collateral policy. Final sequences and other sequences with the disable flag set remain supported. Existing input errors and collateral decisions take precedence over this admission check.
 
-Existing malformed-input rejection and collateral decisions take precedence over sequence eligibility. Relative-lock rejection alone does not request an immediate collateral charge; existing session timeout rules still apply. During a mixed-version rollout, an older coordinator may treat an updated wallet's refusal to sign as a signing timeout.
+Wallets continue to validate the final transaction and require their own submitted inputs, including their sequences, to match before signing. They do not reject a final transaction solely because another participant uses a relative-lock input. This preserves compatibility with older coordinators that still admit those entries and avoids treating an upgraded participant as a signing-timeout offender for another entry's sequence.
+
+The admission policy changes only on upgraded coordinators. Transaction serialization, block validity and the protocol version are unchanged.

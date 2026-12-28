@@ -561,7 +561,7 @@ struct InOutsChecker : CCoinJoinBaseSession
     using CCoinJoinBaseSession::IsValidInOuts;
 };
 
-BOOST_AUTO_TEST_CASE(validation_rejects_relative_input_locks)
+BOOST_AUTO_TEST_CASE(relative_input_locks_rejected_at_admission_not_final_validation)
 {
     Chainstate& chainstate{Assert(m_node.chainman)->ActiveChainstate()};
     const auto& isman{*Assert(m_node.isman)};
@@ -586,9 +586,10 @@ BOOST_AUTO_TEST_CASE(validation_rejects_relative_input_locks)
             const bool accepted{InOutsChecker::IsValidInOuts(chainstate, isman, mempool, vin, vout, session_denom,
                                                              /*fAllowRebalanceShapes=*/true, message,
                                                              &consume_collateral, final_tx)};
-            BOOST_CHECK_EQUAL(accepted, (sequence & CTxIn::SEQUENCE_LOCKTIME_DISABLE_FLAG) != 0);
+            const bool relative_lock{(sequence & CTxIn::SEQUENCE_LOCKTIME_DISABLE_FLAG) == 0};
+            BOOST_CHECK_EQUAL(accepted, final_tx || !relative_lock);
             BOOST_CHECK_EQUAL(message, accepted ? MSG_NOERR : ERR_INVALID_INPUT);
-            BOOST_CHECK(!consume_collateral);
+            BOOST_CHECK_EQUAL(consume_collateral, !final_tx && relative_lock);
         }
     }
 }
