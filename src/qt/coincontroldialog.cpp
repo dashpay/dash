@@ -186,9 +186,11 @@ void CoinControlDialog::buttonSelectAllClicked()
         }
     }
     ui->treeWidget->setEnabled(false);
+    ui->treeWidget->setUniformRowHeights(true); // a check box doesn't change the row height, don't measure it for every row
     for (int i = 0; i < ui->treeWidget->topLevelItemCount(); i++)
             if (ui->treeWidget->topLevelItem(i)->checkState(COLUMN_CHECKBOX) != state)
                 ui->treeWidget->topLevelItem(i)->setCheckState(COLUMN_CHECKBOX, state);
+    ui->treeWidget->setUniformRowHeights(false);
     ui->treeWidget->setEnabled(true);
     if (state == Qt::Unchecked)
         m_coin_control.UnSelectAll(); // just to be sure
