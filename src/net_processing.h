@@ -100,6 +100,9 @@ public:
      *  object must not stop us from fetching it from honest peers.
      *  Requires ::cs_main (see the PeerManagerImpl override). */
     virtual void PeerEraseObjectRequest(const NodeId nodeid, const CInv& inv) = 0;
+    /** Requeue an object after temporary admission pressure, using the bounded announcement tracker.
+     *  Requires ::cs_main. The retry waits at least the overloaded-peer request delay. */
+    virtual bool PeerRetryObjectRequest(const CNode& node, const CInv& inv) = 0;
     /** Consume this peer's pending request for the inv and return whether such a request existed
      *  (the peer announced the inv, or we requested it from the peer). Consuming completes the
      *  announcement, so a second call without a re-announcement in between returns false.

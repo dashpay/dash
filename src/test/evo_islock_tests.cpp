@@ -3,6 +3,7 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 #include <addresstype.h>
+#include <arith_uint256.h>
 #include <bls/bls.h>
 #include <chain.h>
 #include <chainparams.h>
@@ -366,12 +367,13 @@ BOOST_FIXTURE_TEST_CASE(pending_lock_queue_is_bounded_in_bytes, TestingSetup)
         islock->txid = uint256{static_cast<uint8_t>(id + 1)};
         islock->inputs.assign(instantsend::InstantSendLock::MAX_INPUTS, COutPoint{Txid::FromUint256(islock->txid), 0});
         const uint256 hash{islock->txid};
-        return isman.EnqueueInstantSendLock(/*from=*/0, hash, std::move(islock));
+        return isman.EnqueueInstantSendLock(/*from=*/id, hash, std::move(islock));
     };
 
     uint32_t queued{0};
     while (queued < 64 && enqueue_largest_lock(queued)) ++queued;
-    BOOST_CHECK_GT(queued, 0U);
+    // Distinct peers must reach the global bound, beyond the per-peer byte allowance.
+    BOOST_CHECK_GT(queued * instantsend::InstantSendLock::MAX_INPUTS * sizeof(COutPoint), 4U * 1024 * 1024);
     BOOST_CHECK_LE(queued * instantsend::InstantSendLock::MAX_INPUTS * sizeof(COutPoint), 16U * 1024 * 1024);
     BOOST_CHECK(!enqueue_largest_lock(queued));
 
@@ -408,6 +410,34 @@ BOOST_FIXTURE_TEST_CASE(pending_lock_queue_reserves_capacity_for_other_peers, Te
     BOOST_CHECK(enqueue(2, 200, instantsend::InstantSendLock::MAX_INPUTS));
     while (isman.FetchPendingLocks().m_pending_work) {}
     BOOST_CHECK(enqueue(1, 300, instantsend::InstantSendLock::MAX_INPUTS));
+}
+
+BOOST_FIXTURE_TEST_CASE(attached_locks_preserve_accepted_work_above_peer_admission_cap, TestingSetup)
+{
+    auto& isman{*Assert(m_node.isman)};
+    CMutableTransaction mtx;
+    mtx.vin.emplace_back(COutPoint{Txid::FromUint256(uint256::ONE), 0});
+    mtx.vout.emplace_back(1, CScript{});
+    const auto tx = MakeTransactionRef(mtx);
+    for (uint32_t i = 0; i < 65; ++i) {
+        auto islock{std::make_shared<instantsend::InstantSendLock>()};
+        islock->txid = tx->GetHash();
+        islock->cycleHash = ArithToUint256(arith_uint256{i + 1});
+        islock->inputs.push_back(mtx.vin.front().prevout);
+        BOOST_REQUIRE(isman.AddPendingISLock(::SerializeHash(*islock), islock, /*from=*/1));
+    }
+    BOOST_REQUIRE(isman.AttachISLockToTx(tx));
+    auto fresh{std::make_shared<instantsend::InstantSendLock>()};
+    fresh->inputs.emplace_back(Txid::FromUint256(uint256::ONE), 1);
+    const auto hash = ::SerializeHash(*fresh);
+    BOOST_CHECK(!isman.EnqueueInstantSendLock(/*from=*/1, hash, fresh));
+    const auto first = isman.FetchPendingLocks();
+    BOOST_CHECK_EQUAL(first.m_pending_is.size(), 64U);
+    BOOST_CHECK(first.m_pending_work);
+    const auto second = isman.FetchPendingLocks();
+    BOOST_CHECK_EQUAL(second.m_pending_is.size(), 1U);
+    BOOST_CHECK(!second.m_pending_work);
+    BOOST_CHECK(isman.EnqueueInstantSendLock(/*from=*/1, hash, fresh));
 }
 
 BOOST_AUTO_TEST_CASE(lock_inputs_of_asset_unlock)

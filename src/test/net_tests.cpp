@@ -64,6 +64,33 @@ void ProcessInv(PeerManager& peerman, CNode& peer, const CInv& inv)
 }
 } // namespace
 
+BOOST_AUTO_TEST_CASE(object_retry_waits_before_requesting_again)
+{
+    LOCK(NetEventsInterface::g_msgproc_mutex);
+    auto& chainman = static_cast<TestChainstateManager&>(*m_node.chainman);
+    chainman.JumpOutOfIbd();
+    auto peer{MakeTestPeer(/*id=*/0)};
+    auto& peerman = *m_node.peerman;
+    peerman.InitializeNode(*peer, NODE_NETWORK);
+    const CInv inv{MSG_ISDLOCK, uint256S("abcd")};
+    ProcessInv(peerman, *peer, inv);
+    SetMockTime(GetTime<std::chrono::seconds>() + 61s);
+    peerman.SendMessages(peer.get());
+    BOOST_REQUIRE(ConsumeGetDataResponse(peerman, *peer, inv) == GetDataResponse::REQUESTED);
+    BOOST_REQUIRE_EQUAL(peerman.GetRequestedObjectCount(peer->GetId()), 0U);
+    BOOST_REQUIRE(WITH_LOCK(::cs_main, return peerman.PeerRetryObjectRequest(*peer, inv)));
+    BOOST_CHECK_EQUAL(peerman.GetRequestedObjectCount(peer->GetId()), 1U);
+    peerman.SendMessages(peer.get());
+    BOOST_CHECK(ConsumeGetDataResponse(peerman, *peer, inv) == GetDataResponse::UNREQUESTED);
+    SetMockTime(GetTime<std::chrono::seconds>() + 3s);
+    peerman.SendMessages(peer.get());
+    BOOST_CHECK(ConsumeGetDataResponse(peerman, *peer, inv) == GetDataResponse::REQUESTED);
+    BOOST_CHECK_EQUAL(peerman.GetRequestedObjectCount(peer->GetId()), 0U);
+    peerman.FinalizeNode(*peer);
+    chainman.ResetIbd();
+    SetMockTime(0s);
+}
+
 BOOST_AUTO_TEST_CASE(cnode_listen_port)
 {
     // test default

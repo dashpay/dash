@@ -246,6 +246,8 @@ instantsend::InstantSendLockPtr CInstantSendManager::AttachISLockToTx(const CTra
         LogPrint(BCLog::INSTANTSEND, "CInstantSendManager::%s -- txid=%s, islock=%s\n", __func__,
                  tx->GetHash().ToString(), it->first.ToString());
         auto islock = it->second.islock;
+        // These locks were already accepted while waiting for their transaction. Attaching them
+        // may exceed a peer's admission cap; retain them and delay fresh admissions until drained.
         // A copy that a peer sent meanwhile may already be queued.
         auto [entry_it, inserted] = pendingInstantSendLocks.try_emplace(it->first, it->second);
         if (inserted) {
