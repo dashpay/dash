@@ -2627,7 +2627,19 @@ bool PeerManagerImpl::AlreadyHave(const CInv& inv)
                        m_mempool.GetAssetUnlockByInstanceHash(inv.hash) != nullptr;
             }
 
-            if (m_orphanage.HaveTx(inv.hash)) return true;
+            // Never query by txid: it is possible that the transaction in the orphanage has the same
+            // txid but a different witness, which would give us a false positive result. If we decided
+            // not to request the transaction based on this result, an attacker could prevent us from
+            // downloading a transaction by intentionally creating a malleated version of it.  While
+            // only one (or none!) of these transactions can ultimately be confirmed, we have no way of
+            // discerning which one that is, so the orphanage can store multiple transactions with the
+            // same txid.
+            //
+            // While we won't query by txid, we can try to "guess" what the wtxid is based on the txid.
+            // The txid of a transaction without witnesses equals its wtxid. Query this txid "casted" to a
+            // wtxid. This will help us find such transactions, saving bandwidth, and should have no false
+            // positives.
+            if (m_orphanage.HaveTx(Wtxid::FromUint256(inv.hash))) return true;
 
             {
                 LOCK(m_recent_confirmed_transactions_mutex);
@@ -3649,8 +3661,8 @@ void PeerManagerImpl::ProcessInvalidTx(NodeId nodeid, const CTransactionRef& ptx
 
     // If the tx failed in ProcessOrphanTx, it should be removed from the orphanage unless the
     // tx was still missing inputs. If the tx was not in the orphanage, EraseTx does nothing and returns 0.
-    if (Assume(state.GetResult() != TxValidationResult::TX_MISSING_INPUTS) && m_orphanage.EraseTx(ptx->GetHash()) > 0) {
-        LogDebug(BCLog::TXPACKAGES, "   removed orphan tx %s\n", ptx->GetHash().ToString());
+    if (Assume(state.GetResult() != TxValidationResult::TX_MISSING_INPUTS) && m_orphanage.EraseTx(ptx->GetWitnessHash()) > 0) {
+        LogDebug(BCLog::TXPACKAGES, "   removed orphan tx %s (wtxid=%s)\n", ptx->GetHash().ToString(), ptx->GetWitnessHash().ToString());
     }
 }
 
@@ -3665,7 +3677,7 @@ void PeerManagerImpl::ProcessValidTx(NodeId nodeid, const CTransactionRef& tx)
 
     m_orphanage.AddChildrenToWorkSet(*tx);
     // If it came from the orphanage, remove it. No-op if the tx is not in txorphanage.
-    m_orphanage.EraseTx(tx->GetHash());
+    m_orphanage.EraseTx(tx->GetWitnessHash());
 
     LogDebug(BCLog::MEMPOOL, "AcceptToMemoryPool: peer=%d: accepted %s (poolsz %u txn, %u kB)\n",
              nodeid,
