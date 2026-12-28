@@ -260,6 +260,8 @@ public:
     }
 
     CTransactionRef tx;
+    //! tx is held without its witnesses, which the wallet's record of it has. See CWallet::GetCompleteTx
+    bool m_witness_on_disk{false};
     TxState m_state;
 
     // Set of mempool transactions that conflict
@@ -318,7 +320,13 @@ public:
     void SetTx(CTransactionRef arg)
     {
         tx = std::move(arg);
+        m_witness_on_disk = false;
     }
+
+    bool HasWitness() const { return m_witness_on_disk || tx->HasWitness(); }
+
+    //! Keep only the wallet's record of the witnesses, which has to be written already
+    void DropWitness();
 
     //! make sure balances are recalculated
     void MarkDirty()

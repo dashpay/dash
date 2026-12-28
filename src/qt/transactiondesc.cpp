@@ -297,7 +297,9 @@ QString TransactionDesc::toHTML(interfaces::Node& node, interfaces::Wallet& wall
     if (!is_transaction_level_record) {
         strHTML += "<b>" + tr("Output index") + ":</b> " + QString::number(rec->getOutputIndex()) + "<br>";
     }
-    strHTML += "<b>" + tr("Transaction total size") + ":</b> " + QString::number(wtx.tx->GetTotalSize()) + " bytes<br>";
+    if (const CTransactionRef complete{wallet.getTx(rec->hash)}) {
+        strHTML += "<b>" + tr("Transaction total size") + ":</b> " + QString::number(complete->GetTotalSize()) + " bytes<br>";
+    }
 
     // Show OP_RETURN payload for this specific output
     if (rec->type == TransactionRecord::DataTransaction &&

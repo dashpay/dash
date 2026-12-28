@@ -810,12 +810,14 @@ RPCHelpMan gettransaction()
     ListTransactions(*pwallet, wtx, 0, false, details, filter, /*filter_label=*/std::nullopt);
     entry.pushKV("details", std::move(details));
 
-    std::string strHex = EncodeHexTx(*wtx.tx);
+    const CTransactionRef complete{pwallet->GetCompleteTx(wtx)};
+    if (!complete) throw JSONRPCError(RPC_WALLET_ERROR, "Transaction cannot be read from the wallet");
+    std::string strHex = EncodeHexTx(*complete);
     entry.pushKV("hex", strHex);
 
     if (verbose) {
         UniValue decoded(UniValue::VOBJ);
-        TxToUniv(*wtx.tx, /*block_hash=*/uint256(), /*entry=*/decoded, /*include_hex=*/false);
+        TxToUniv(*complete, /*block_hash=*/uint256(), /*entry=*/decoded, /*include_hex=*/false);
         entry.pushKV("decoded", std::move(decoded));
     }
 

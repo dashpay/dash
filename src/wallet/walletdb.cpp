@@ -104,8 +104,26 @@ bool WalletBatch::ErasePurpose(const std::string& strAddress)
     return EraseIC(std::make_pair(DBKeys::PURPOSE, strAddress));
 }
 
+CTransactionRef WalletBatch::ReadTxWithWitness(const uint256& hash)
+{
+    CWalletTx record{nullptr, TxStateInactive{}};
+    if (!m_batch->Read(std::make_pair(DBKeys::TX, hash), record) || record.GetHash().ToUint256() != hash || !record.HasWitness()) {
+        LogPrintf("Error: cannot read the witnesses of transaction %s from the wallet database\n", hash.ToString());
+        return nullptr;
+    }
+    return record.tx;
+}
+
 bool WalletBatch::WriteTx(const CWalletTx& wtx)
 {
+    if (wtx.m_witness_on_disk) {
+        const CTransactionRef complete{ReadTxWithWitness(wtx.GetHash())};
+        if (!complete) return false;
+        CWalletTx record{nullptr, TxStateInactive{}};
+        record.CopyFrom(wtx);
+        record.SetTx(complete);
+        return WriteIC(std::make_pair(DBKeys::TX, wtx.GetHash()), record);
+    }
     return WriteIC(std::make_pair(DBKeys::TX, wtx.GetHash()), wtx);
 }
 
@@ -1109,6 +1127,8 @@ static DBErrors LoadTxRecords(CWallet* pwallet, DatabaseBatch& batch, std::vecto
         if (!pwallet->LoadToWallet(hash, fill_wtx)) {
             // Use std::max as fill_wtx may have already set result to CORRUPT
             result = std::max(result, DBErrors::NEED_RESCAN);
+        } else if (CWalletTx& wtx{pwallet->mapWallet.at(hash)}; wtx.isConfirmed()) {
+            wtx.DropWitness();
         }
         return result;
     });

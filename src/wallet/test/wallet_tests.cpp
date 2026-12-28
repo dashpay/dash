@@ -288,7 +288,8 @@ BOOST_FIXTURE_TEST_CASE(scan_for_wallet_transactions, TestChain100Setup)
     }
 }
 
-// A rescan reads blocks with the witnesses the node stored for them, and completes a held copy without witnesses
+// A rescan reads blocks with the witnesses the node stored for them, and completes a held copy without witnesses.
+// The witnesses of a confirmed transaction are only in its wallet record, which keeps them when it is written again.
 BOOST_FIXTURE_TEST_CASE(rescan_completes_witnesses, TestChain100Setup)
 {
     const CScript script{GetScriptForRawPubKey(coinbaseKey.GetPubKey())};
@@ -313,7 +314,8 @@ BOOST_FIXTURE_TEST_CASE(rescan_completes_witnesses, TestChain100Setup)
         LOCK(wallet.cs_wallet);
         const CWalletTx& wtx{wallet.mapWallet.at(txid)};
         BOOST_CHECK(wtx.isConfirmed());
-        return wtx.tx;
+        BOOST_CHECK(!wtx.tx->HasWitness());
+        return wallet.GetCompleteTx(wtx);
     }};
     BOOST_CHECK(!rescan()->HasWitness());
     BOOST_CHECK(!wallet.IsWalletFlagSet(WALLET_FLAG_WITNESS_TXS));
@@ -326,6 +328,64 @@ BOOST_FIXTURE_TEST_CASE(rescan_completes_witnesses, TestChain100Setup)
     const CTransactionRef completed{rescan()};
     BOOST_CHECK(completed->vin[0].scriptWitness.stack == entries[1].witnesses[0].stack);
     BOOST_CHECK(wallet.IsWalletFlagSet(WALLET_FLAG_WITNESS_TXS));
+
+    const auto check{[&](CWallet& checked, bool confirmed) {
+        LOCK(checked.cs_wallet);
+        const CWalletTx& wtx{checked.mapWallet.at(txid)};
+        BOOST_CHECK_EQUAL(wtx.isConfirmed(), confirmed);
+        BOOST_CHECK(wtx.HasWitness());
+        const CTransactionRef tx{checked.GetCompleteTx(wtx)};
+        BOOST_REQUIRE(tx);
+        BOOST_CHECK(tx->GetWitnessHash() == completed->GetWitnessHash());
+    }};
+    const auto reload{[&] {
+        auto reloaded{std::make_unique<CWallet>(m_node.chain.get(), "", DuplicateMockDatabase(wallet.GetDatabase()))};
+        BOOST_REQUIRE(reloaded->LoadWallet() == DBErrors::LOAD_OK);
+        return reloaded;
+    }};
+
+    // Another copy with witnesses does not replace them
+    CMutableTransaction other{*completed};
+    other.vin[0].scriptWitness.stack[0][0] ^= 1;
+    {
+        LOCK(wallet.cs_wallet);
+        BOOST_REQUIRE(wallet.AddToWallet(MakeTransactionRef(other), TxState{wallet.mapWallet.at(txid).m_state}));
+    }
+    check(wallet, /*confirmed=*/true);
+
+    // Written again from the copy in memory, the record keeps the witnesses, which a loaded wallet leaves there too
+    BOOST_REQUIRE(WITH_LOCK(wallet.cs_wallet, return WalletBatch{wallet.GetDatabase()}.WriteTx(wallet.mapWallet.at(txid))));
+    check(wallet, /*confirmed=*/true);
+    {
+        const auto reloaded{reload()};
+        BOOST_CHECK(WITH_LOCK(reloaded->cs_wallet, return !reloaded->mapWallet.at(txid).tx->HasWitness()));
+        check(*reloaded, /*confirmed=*/true);
+    }
+
+    // A block that is disconnected comes without witnesses, and leaves the transaction complete
+    BOOST_REQUIRE(!block.vtx[1]->HasWitness());
+    interfaces::BlockInfo info{*tip->phashBlock};
+    info.prev_hash = tip->pprev->phashBlock;
+    info.height = tip->nHeight;
+    info.data = &block;
+    wallet.blockDisconnected(info);
+    check(wallet, /*confirmed=*/false);
+
+    // A loaded wallet holds the witnesses of an unconfirmed transaction, until a block confirms it
+    {
+        const auto reloaded{reload()};
+        BOOST_CHECK(WITH_LOCK(reloaded->cs_wallet, return reloaded->mapWallet.at(txid).tx->HasWitness()));
+        reloaded->blockConnected(ChainstateRole::NORMAL, info);
+        BOOST_CHECK(WITH_LOCK(reloaded->cs_wallet, return !reloaded->mapWallet.at(txid).tx->HasWitness()));
+        check(*reloaded, /*confirmed=*/true);
+    }
+
+    // Without its record, the transaction is not written or returned without its witnesses
+    LOCK(wallet.cs_wallet);
+    WalletBatch batch{wallet.GetDatabase()};
+    BOOST_REQUIRE(batch.EraseTx(txid));
+    BOOST_CHECK(!batch.WriteTx(wallet.mapWallet.at(txid)));
+    BOOST_CHECK(!wallet.GetCompleteTx(wallet.mapWallet.at(txid)));
 }
 
 BOOST_FIXTURE_TEST_CASE(scan_for_wallet_transactions_abort, TestChain100Setup)

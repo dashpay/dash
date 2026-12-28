@@ -200,6 +200,9 @@ public:
     bool WritePurpose(const std::string& strAddress, const std::string& purpose);
     bool ErasePurpose(const std::string& strAddress);
 
+    //! Reads a transaction with its witnesses from its record; nullptr if the record cannot be read or has none
+    CTransactionRef ReadTxWithWitness(const uint256& hash);
+    //! Writes the record of a transaction, which keeps witnesses that wtx is held without
     bool WriteTx(const CWalletTx& wtx);
     bool EraseTx(uint256 hash);
 

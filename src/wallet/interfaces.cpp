@@ -643,7 +643,7 @@ public:
         LOCK(m_wallet->cs_wallet);
         auto mi = m_wallet->mapWallet.find(txid);
         if (mi != m_wallet->mapWallet.end()) {
-            return mi->second.tx;
+            return m_wallet->GetCompleteTx(mi->second);
         }
         return {};
     }
