@@ -179,7 +179,7 @@ class MasternodeSharesTest(DashTestFramework):
         assert_equal(result["allowed"], False)
         assert_equal(result["reject-reason"], mempool_reason or reason)
         address = node.get_wallet_rpc(self.default_wallet_name).getnewaddress()
-        block = from_hex(CBlock(), node.generateblock(address, [], False, invalid_call=False)["hex"])
+        block = from_hex(CBlock(), self.generateblock(node, address, [], False, sync_fun=self.no_op)["hex"])
         block.vtx.append(tx)
         block.hashMerkleRoot = block.calc_merkle_root()
         block.solve()
