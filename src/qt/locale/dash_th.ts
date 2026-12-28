@@ -790,6 +790,42 @@
         <translation>Ctrl+Shift+D</translation>
     </message>
     <message>
+        <source>Zoom &amp;In</source>
+        <translation>ซูมเข้า(&amp;I)</translation>
+    </message>
+    <message>
+        <source>Increase the font size</source>
+        <translation>เพิ่มขนาดตัวอักษร</translation>
+    </message>
+    <message>
+        <source>Zoom &amp;Out</source>
+        <translation>ซูมออก(&amp;O)</translation>
+    </message>
+    <message>
+        <source>Decrease the font size</source>
+        <translation>ลดขนาดตัวอักษร</translation>
+    </message>
+    <message>
+        <source>Ctrl+=</source>
+        <translation>Ctrl+=</translation>
+    </message>
+    <message>
+        <source>Ctrl+_</source>
+        <translation>Ctrl+_</translation>
+    </message>
+    <message>
+        <source>Reset &amp;Zoom</source>
+        <translation>รีเซ็ตการซูม(&amp;Z)</translation>
+    </message>
+    <message>
+        <source>Ctrl+0</source>
+        <translation>Ctrl+0</translation>
+    </message>
+    <message>
+        <source>Reset the font size to default</source>
+        <translation>รีเซ็ตขนาดตัวอักษรเป็นค่าเริ่มต้น</translation>
+    </message>
+    <message>
         <source>Ctrl+M</source>
         <translation>Ctrl+M</translation>
     </message>
@@ -1426,6 +1462,10 @@
         <translation>โปรดเตรียมหรือวางคำขอก่อน</translation>
     </message>
     <message>
+        <source>This dissolution cannot be approved.</source>
+        <translation>ไม่สามารถอนุมัติการยุบนี้ได้</translation>
+    </message>
+    <message>
         <source>Every share must approve first (%1 of %2 so far).</source>
         <translation>ทุกส่วนแบ่งต้องอนุมัติก่อน (ตอนนี้ %1 จาก %2)</translation>
     </message>
@@ -1879,6 +1919,17 @@
     </message>
 </context>
 <context>
+    <name>MasternodeDetailsDialog</name>
+    <message>
+        <source>Copy %1</source>
+        <translation>คัดลอก %1</translation>
+    </message>
+    <message>
+        <source>Copy all details</source>
+        <translation>คัดลอกรายละเอียดทั้งหมด</translation>
+    </message>
+</context>
+<context>
     <name>MasternodeList</name>
     <message>
         <source>Form</source>
@@ -2025,10 +2076,6 @@
         <translation>ไม่สามารถจัดการมาสเตอร์โหนดร่วมได้จนกว่าโหนดจะพร้อม</translation>
     </message>
     <message>
-        <source>Shared masternodes require the v24 hard fork, which is not active on this network yet.</source>
-        <translation>มาสเตอร์โหนดร่วมต้องใช้ฮาร์ดฟอร์ก v24 ซึ่งยังไม่เปิดใช้งานบนเครือข่ายนี้</translation>
-    </message>
-    <message>
         <source>Create or continue a multi-party shared masternode registration session</source>
         <translation>สร้างหรือดำเนินการต่อเซสชันลงทะเบียนมาสเตอร์โหนดร่วมแบบหลายฝ่าย</translation>
     </message>
@@ -2107,6 +2154,10 @@
     <message>
         <source>Standby dissolution sent</source>
         <translation>ส่งการยุบสำรองแล้ว</translation>
+    </message>
+    <message>
+        <source>These approvals carry no transaction of their own. Paste them into the window that is collecting approvals for it.</source>
+        <translation>การอนุมัติเหล่านี้ไม่มีธุรกรรมของตัวเองแนบมา โปรดวางในหน้าต่างที่กำลังรวบรวมการอนุมัติของธุรกรรมนั้น</translation>
     </message>
     <message>
         <source>Masternode not found</source>
@@ -2247,12 +2298,16 @@
         <translation>เครือข่ายยังไม่รองรับธุรกรรมเวอร์ชันนี้ โปรดรอให้การอัปเกรดเครือข่ายที่เพิ่มเวอร์ชันนี้เปิดใช้งาน</translation>
     </message>
     <message>
-        <source>This feature is not active on the network yet. Wait for the network upgrade that introduces it to activate.</source>
-        <translation>ฟีเจอร์นี้ยังไม่เปิดใช้งานบนเครือข่าย โปรดรอให้การอัปเกรดเครือข่ายที่เพิ่มฟีเจอร์นี้เปิดใช้งาน</translation>
-    </message>
-    <message>
         <source>A dissolution for this masternode is already pending.</source>
         <translation>มีการยุบมาสเตอร์โหนดนี้ที่รอดำเนินการอยู่แล้ว</translation>
+    </message>
+    <message>
+        <source>This transaction carries a lock time or a relative lock, which would delay when it can confirm, so this wallet does not approve it. Ask whoever prepared it for a transaction without one.</source>
+        <translation>ธุรกรรมนี้มีเวลาล็อกหรือการล็อกแบบสัมพัทธ์ ซึ่งจะทำให้การยืนยันล่าช้า กระเป๋าสตางค์นี้จึงไม่อนุมัติ โปรดขอธุรกรรมที่ไม่มีการล็อกจากผู้เตรียมธุรกรรม</translation>
+    </message>
+    <message>
+        <source>This dissolution pays a share less than the network requires: its full principal plus its part of any early-exit penalty. A dissolution that pays no penalty is accepted only once the early period has ended; if it has already ended, prepare a new dissolution.</source>
+        <translation>การยุบนี้จ่ายให้ส่วนแบ่งหนึ่งน้อยกว่าที่เครือข่ายกำหนด คือเงินต้นเต็มจำนวนบวกส่วนที่ได้รับจากค่าปรับการออกก่อนกำหนด (ถ้ามี) การยุบที่ไม่จ่ายค่าปรับจะได้รับการยอมรับหลังจากช่วงต้นสิ้นสุดแล้วเท่านั้น หากช่วงต้นสิ้นสุดแล้ว โปรดเตรียมการยุบใหม่</translation>
     </message>
     <message>
         <source>The transaction could not be funded.</source>
@@ -2290,12 +2345,12 @@ Network rejection: %1</source>
 If this wallet contains any watchonly scripts, a new wallet will be created which contains those watchonly scripts.
 If this wallet contains any solvable but not watched scripts, a different and new wallet will be created which contains those scripts.
 
-The migration process will create a backup of the wallet before migrating. This backup file will be named &lt;wallet name&gt;-&lt;timestamp&gt;.legacy.bak and can be found in the directory for this wallet. In the event of an incorrect migration, the backup can be restored with the "Restore Wallet" functionality.</source>
+The migration process will create a backup of the wallet before migrating. This backup file will be named &lt;wallet name&gt;_&lt;timestamp&gt;.legacy.bak and can be found in the directory for this wallet. In the event of an incorrect migration, the backup can be restored with the "Restore Wallet" functionality.</source>
         <translation>การย้ายกระเป๋าสตางค์จะแปลงกระเป๋าสตางค์นี้เป็นกระเป๋าสตางค์แบบ descriptor หนึ่งใบหรือมากกว่า และต้องสำรองกระเป๋าสตางค์ใหม่
 หากกระเป๋าสตางค์นี้มีสคริปต์แบบดูเท่านั้น จะสร้างกระเป๋าสตางค์ใหม่ที่มีสคริปต์เหล่านั้น
 หากกระเป๋าสตางค์นี้มีสคริปต์ที่แก้ได้แต่ไม่ได้เฝ้าดู จะสร้างกระเป๋าสตางค์ใหม่อีกใบที่มีสคริปต์เหล่านั้น
 
-กระบวนการย้ายจะสร้างข้อมูลสำรองของกระเป๋าสตางค์ก่อนย้าย ไฟล์สำรองนี้จะมีชื่อ &lt;wallet name&gt;-&lt;timestamp&gt;.legacy.bak และอยู่ในไดเร็กทอรี่ของกระเป๋าสตางค์นี้ หากย้ายผิดพลาด สามารถกู้คืนข้อมูลสำรองได้ด้วยฟังก์ชัน "กู้คืนกระเป๋าสตางค์"</translation>
+กระบวนการย้ายจะสร้างข้อมูลสำรองของกระเป๋าสตางค์ก่อนย้าย ไฟล์สำรองนี้จะมีชื่อ &lt;wallet name&gt;_&lt;timestamp&gt;.legacy.bak และอยู่ในไดเร็กทอรี่ของกระเป๋าสตางค์นี้ หากย้ายผิดพลาด สามารถกู้คืนข้อมูลสำรองได้ด้วยฟังก์ชัน "กู้คืนกระเป๋าสตางค์"</translation>
     </message>
     <message>
         <source>Migrate Wallet</source>
@@ -2477,10 +2532,6 @@ The migration process will create a backup of the wallet before migrating. This 
         <translation>ไม่สามารถแยกวิเคราะห์ไฟล์เซสชันได้: %1</translation>
     </message>
     <message>
-        <source>A shared masternode needs between %1 and %2 shares (currently %3).</source>
-        <translation>มาสเตอร์โหนดร่วมต้องมีส่วนแบ่งระหว่าง %1 ถึง %2 (ขณะนี้ %3)</translation>
-    </message>
-    <message>
         <source>The voting address must be a valid P2PKH address.</source>
         <translation>ที่อยู่การลงคะแนนต้องเป็นที่อยู่ P2PKH ที่ถูกต้อง</translation>
     </message>
@@ -2491,14 +2542,6 @@ The migration process will create a backup of the wallet before migrating. This 
     <message>
         <source>the owner address must be a valid P2PKH address.</source>
         <translation>ที่อยู่เจ้าของต้องเป็นที่อยู่ P2PKH ที่ถูกต้อง</translation>
-    </message>
-    <message>
-        <source>the owner address is already used by share %1. Every owner key must be unique.</source>
-        <translation>ที่อยู่เจ้าของถูกใช้โดยส่วนแบ่งที่ %1 แล้ว คีย์เจ้าของทุกคีย์ต้องไม่ซ้ำกัน</translation>
-    </message>
-    <message>
-        <source>the amount must be between %1 and %2.</source>
-        <translation>จำนวนต้องอยู่ระหว่าง %1 ถึง %2</translation>
     </message>
     <message>
         <source>refund</source>
@@ -2513,32 +2556,48 @@ The migration process will create a backup of the wallet before migrating. This 
         <translation>ที่อยู่%1ต้องเป็นที่อยู่ P2PKH หรือ P2SH ที่ถูกต้อง</translation>
     </message>
     <message>
-        <source>the refund address is already used by share %1. Every refund address must be unique.</source>
-        <translation>ที่อยู่รับเงินคืนถูกใช้โดยส่วนแบ่งที่ %1 แล้ว ที่อยู่รับเงินคืนทุกที่อยู่ต้องไม่ซ้ำกัน</translation>
-    </message>
-    <message>
-        <source>the %1 address must not be the voting address.</source>
-        <translation>ที่อยู่%1ต้องไม่ใช่ที่อยู่การลงคะแนน</translation>
-    </message>
-    <message>
-        <source>the %1 address must not be share %2's owner address.</source>
-        <translation>ที่อยู่%1ต้องไม่ใช่ที่อยู่เจ้าของของส่วนแบ่งที่ %2</translation>
-    </message>
-    <message>
-        <source>The share amounts must sum to exactly %1 (currently %2).</source>
-        <translation>จำนวนของส่วนแบ่งรวมกันต้องเท่ากับ %1 พอดี (ขณะนี้ %2)</translation>
-    </message>
-    <message>
         <source>The early period must be at most %1 blocks (about two years).</source>
         <translation>ช่วงต้นต้องไม่เกิน %1 บล็อก (ประมาณสองปี)</translation>
     </message>
     <message>
-        <source>The early penalty cannot be negative.</source>
-        <translation>ค่าปรับช่วงต้นต้องไม่เป็นค่าลบ</translation>
+        <source>A shared masternode needs between %1 and %2 shares.</source>
+        <translation>มาสเตอร์โหนดร่วมต้องมีส่วนแบ่งระหว่าง %1 ถึง %2</translation>
+    </message>
+    <message>
+        <source>Every share amount must be between %1 and %2.</source>
+        <translation>จำนวนของแต่ละส่วนแบ่งต้องอยู่ระหว่าง %1 ถึง %2</translation>
+    </message>
+    <message>
+        <source>The share amounts must sum to exactly %1.</source>
+        <translation>จำนวนของส่วนแบ่งรวมกันต้องเท่ากับ %1 พอดี</translation>
+    </message>
+    <message>
+        <source>Every share needs its own, non-empty owner address.</source>
+        <translation>ทุกส่วนแบ่งต้องมีที่อยู่เจ้าของเป็นของตัวเองและไม่เว้นว่าง</translation>
+    </message>
+    <message>
+        <source>Every refund address must be unique.</source>
+        <translation>ที่อยู่รับเงินคืนทุกที่อยู่ต้องไม่ซ้ำกัน</translation>
+    </message>
+    <message>
+        <source>Every refund and reward address must be a valid P2PKH or P2SH address.</source>
+        <translation>ที่อยู่รับเงินคืนและที่อยู่รับรางวัลทุกที่อยู่ต้องเป็นที่อยู่ P2PKH หรือ P2SH ที่ถูกต้อง</translation>
+    </message>
+    <message>
+        <source>A refund or reward address must not be the voting address or any share's owner address.</source>
+        <translation>ที่อยู่รับเงินคืนหรือที่อยู่รับรางวัลต้องไม่ใช่ที่อยู่การลงคะแนนหรือที่อยู่เจ้าของส่วนแบ่งใดๆ</translation>
+    </message>
+    <message>
+        <source>Set the early penalty to 0 when there is no early period.</source>
+        <translation>ตั้งค่าปรับช่วงต้นเป็น 0 เมื่อไม่มีช่วงต้น</translation>
     </message>
     <message>
         <source>The early penalty must be below the smallest share amount (%1).</source>
         <translation>ค่าปรับช่วงต้นต้องน้อยกว่าจำนวนส่วนแบ่งที่น้อยที่สุด (%1)</translation>
+    </message>
+    <message>
+        <source>The share table is not valid (%1).</source>
+        <translation>ตารางส่วนแบ่งไม่ถูกต้อง (%1)</translation>
     </message>
     <message>
         <source>Funding can only be changed while the session is editable. Unlock the terms first (this discards all collected approvals).</source>
@@ -3268,10 +3327,6 @@ The migration process will create a backup of the wallet before migrating. This 
         <translation>เก็บการเปลี่ยนแปลง &amp;ที่อยู่ที่กำหนดเอง</translation>
     </message>
     <message>
-        <source>Show additional tab listing all your masternodes in first sub-tab&lt;br/&gt;and all masternodes on the network in second sub-tab.</source>
-        <translation>แสดงแท็บเพิ่มเติมแสดง masternodes ทั้งหมดของคุณในแท็บย่อยแรก &lt;br/&gt;และ masternodes ทั้งหมดบนเครือข่ายในแท็บย่อยที่สอง</translation>
-    </message>
-    <message>
         <source>Show Masternodes Tab</source>
         <translation>แสดงแถบ Masternodes</translation>
     </message>
@@ -3408,14 +3463,6 @@ The migration process will create a backup of the wallet before migrating. This 
         <translation>สูงสุด</translation>
     </message>
     <message>
-        <source>Automatically open the Dash Core client port on the router. This only works when your router supports UPnP and it is enabled.</source>
-        <translation>เปิด port ลูกค้าของ Dash Core บนเราเตอร์โดยอัตโนมัติ การทำงานนี้ใช้ได้เฉพาะเมื่อเราเตอร์ของคุณรองรับ UPnP และเปิดใช้งานแล้ว</translation>
-    </message>
-    <message>
-        <source>Map port using NA&amp;T-PMP</source>
-        <translation>พอร์ตแผนที่โดยใช้ NA&amp;T-PMP</translation>
-    </message>
-    <message>
         <source>Accept connections from outside.</source>
         <translation>ยอมรับการเชื่อมต่อจากภายนอก</translation>
     </message>
@@ -3486,14 +3533,6 @@ https://explore.transifex.com/dash/dash/</translation>
         <translation>การเปิดใช้งาน pruning อย่างมีนัยสำคัญช่วยลดพื้นที่ดิสก์ที่จำเป็นในการเก็บธุรกรรมบล็อกทั้งหมดยังคงผ่านการตรวจสอบอย่างสมบูรณ์การคืนค่าการตั้งค่านี้ต้องดาวน์โหลดบล็อกเชนทั้งหมดอีกครั้ง</translation>
     </message>
     <message>
-        <source>Map port using &amp;UPnP</source>
-        <translation>แผนที่ port โดยใช้ &amp;UPnP</translation>
-    </message>
-    <message>
-        <source>Automatically open the Dash Core client port on the router. This only works when your router supports NAT-PMP and it is enabled. The external port could be random.</source>
-        <translation>เปิดพอร์ตไคลเอนต์ Dash Core บนเราเตอร์โดยอัตโนมัติ ใช้งานได้เฉพาะเมื่อเราเตอร์ของคุณรองรับ NAT-PMP และเปิดใช้งานอยู่ พอร์ตภายนอกอาจเป็นแบบสุ่ม</translation>
-    </message>
-    <message>
         <source>Proxy &amp;IP:</source>
         <translation>Proxy &amp;IP:</translation>
     </message>
@@ -3542,6 +3581,14 @@ https://explore.transifex.com/dash/dash/</translation>
         <translation>&amp;แสดง</translation>
     </message>
     <message>
+        <source>Automatically open the Dash Core client port on the router. This only works when your router supports PCP or NAT-PMP and it is enabled. The external port could be random.</source>
+        <translation>เปิดพอร์ตไคลเอนต์ Dash Core บนเราเตอร์โดยอัตโนมัติ ใช้งานได้เฉพาะเมื่อเราเตอร์ของคุณรองรับ PCP หรือ NAT-PMP และเปิดใช้งานอยู่ พอร์ตภายนอกอาจเป็นแบบสุ่ม</translation>
+    </message>
+    <message>
+        <source>Map port using PCP or NA&amp;T-PMP</source>
+        <translation>แมปพอร์ตโดยใช้ PCP หรือ NA&amp;T-PMP</translation>
+    </message>
+    <message>
         <source>Connect to the Dash network through a separate SOCKS5 proxy for Tor onion services.</source>
         <translation>เชื่อมต่อกับเครือข่าย Dash ผ่านพร็อกซี SOCKS5 แยกต่างหากสำหรับบริการ Tor onion</translation>
     </message>
@@ -3556,6 +3603,10 @@ https://explore.transifex.com/dash/dash/</translation>
     <message>
         <source>The user interface language can be set here. This setting will take effect after restarting %1.</source>
         <translation>สามารถตั้งค่า User interface language ได้ที่นี่ การตั้งค่านี้จะมีผลหลังจากรีสตาร์ท %1</translation>
+    </message>
+    <message>
+        <source>Show an additional tab listing all masternodes on the network. Use the Owned checkbox to show only masternodes this wallet has keys for.</source>
+        <translation>แสดงแท็บเพิ่มเติมที่แสดงรายการมาสเตอร์โหนดทั้งหมดบนเครือข่าย ใช้ช่องทำเครื่องหมาย "ที่เป็นเจ้าของ" เพื่อแสดงเฉพาะมาสเตอร์โหนดที่กระเป๋าสตางค์นี้มีคีย์</translation>
     </message>
     <message>
         <source>&amp;Unit to show amounts in:</source>
@@ -3941,6 +3992,10 @@ https://explore.transifex.com/dash/dash/</translation>
         <translation>ธุรกรรมที่ลงนามบางส่วน (ไบนารี)</translation>
     </message>
     <message>
+        <source>Failed to save PSBT to disk.</source>
+        <translation>บันทึก PSBT ลงดิสก์ไม่สำเร็จ</translation>
+    </message>
+    <message>
         <source>PSBT saved to disk.</source>
         <translation>บันทึก PSBT ลงดิสก์แล้ว</translation>
     </message>
@@ -4146,6 +4201,10 @@ Due to discontinued support, you should request the merchant to provide you with
     <message>
         <source>Create Proposal</source>
         <translation>สร้างข้อเสนอ</translation>
+    </message>
+    <message>
+        <source>Voting deadline has passed for this date</source>
+        <translation>เลยกำหนดเวลาลงคะแนนสำหรับวันที่นี้แล้ว</translation>
     </message>
     <message>
         <source>All fields are mandatory</source>
@@ -4585,6 +4644,10 @@ Do you wish to continue?</source>
         <translation>พร้อมที่จะแพร่ภาพ ตรวจสอบกล่องโต้ตอบ "ดำเนินการข้อเสนอต่อ"</translation>
     </message>
     <message>
+        <source>Estimated superblocks left in the proposal's payment window</source>
+        <translation>จำนวน superblock โดยประมาณที่เหลือในช่วงการจ่ายเงินของข้อเสนอ</translation>
+    </message>
+    <message>
         <source>%1 Yes, %2 No, %3 Abstain, %4</source>
         <translation>%1 เห็นด้วย, %2 ไม่เห็นด้วย, %3 งดออกเสียง, %4</translation>
     </message>
@@ -4615,6 +4678,10 @@ Do you wish to continue?</source>
     <message>
         <source>End</source>
         <translation>จบ</translation>
+    </message>
+    <message>
+        <source>Payments Left</source>
+        <translation>จำนวนการจ่ายที่เหลือ</translation>
     </message>
     <message>
         <source>Amount</source>
@@ -4845,26 +4912,31 @@ Do you wish to continue?</source>
     </message>
     <message>
         <source>IPv4</source>
+        <comment>network name</comment>
         <extracomment>Name of IPv4 network in peer info</extracomment>
         <translation>IPv4</translation>
     </message>
     <message>
         <source>IPv6</source>
+        <comment>network name</comment>
         <extracomment>Name of IPv6 network in peer info</extracomment>
         <translation>IPv6</translation>
     </message>
     <message>
         <source>Onion</source>
+        <comment>network name</comment>
         <extracomment>Name of Tor network in peer info</extracomment>
         <translation>Onion</translation>
     </message>
     <message>
         <source>I2P</source>
+        <comment>network name</comment>
         <extracomment>Name of I2P network in peer info</extracomment>
         <translation>I2P</translation>
     </message>
     <message>
         <source>CJDNS</source>
+        <comment>network name</comment>
         <extracomment>Name of CJDNS network in peer info</extracomment>
         <translation>CJDNS</translation>
     </message>
@@ -4902,6 +4974,11 @@ Do you wish to continue?</source>
         <source>Address Fetch</source>
         <extracomment>Short-lived peer connection type that solicits known addresses from a peer.</extracomment>
         <translation>ดึงที่อยู่</translation>
+    </message>
+    <message>
+        <source>Private Broadcast</source>
+        <extracomment>Short-lived peer connection type that is used for broadcasting privacy-sensitive data.</extracomment>
+        <translation>การกระจายแบบส่วนตัว</translation>
     </message>
     <message>
         <source>%1 d</source>
@@ -5036,8 +5113,16 @@ Do you wish to continue?</source>
         <translation>ไม่มี</translation>
     </message>
     <message>
+        <source>Masternode</source>
+        <translation>มาสเตอร์โหนด</translation>
+    </message>
+    <message>
         <source>ProTx Hash</source>
         <translation>แฮช ProTx</translation>
+    </message>
+    <message>
+        <source>Keys and Addresses</source>
+        <translation>คีย์และที่อยู่</translation>
     </message>
     <message>
         <source>Public Key Operator</source>
@@ -5054,6 +5139,10 @@ Do you wish to continue?</source>
     <message>
         <source>Voting Address</source>
         <translation>ที่อยู่การลงคะแนน</translation>
+    </message>
+    <message>
+        <source>Collateral</source>
+        <translation>หลักประกัน</translation>
     </message>
     <message>
         <source>Collateral Address</source>
@@ -5088,40 +5177,12 @@ Do you wish to continue?</source>
         <translation>รางวัลผู้ดำเนินการ</translation>
     </message>
     <message>
-        <source>Shares</source>
-        <translation>ส่วนแบ่ง</translation>
-    </message>
-    <message>
-        <source>Participant</source>
-        <translation>ผู้เข้าร่วม</translation>
-    </message>
-    <message>
-        <source>Addresses</source>
-        <translation>ที่อยู่</translation>
-    </message>
-    <message>
         <source>Share %1</source>
         <translation>ส่วนแบ่งที่ %1</translation>
     </message>
     <message>
-        <source>you</source>
-        <translation>คุณ</translation>
-    </message>
-    <message>
         <source>same as refund</source>
         <translation>เหมือนที่อยู่รับเงินคืน</translation>
-    </message>
-    <message>
-        <source>Owner</source>
-        <translation>เจ้าของ</translation>
-    </message>
-    <message>
-        <source>Reward</source>
-        <translation>รางวัล</translation>
-    </message>
-    <message>
-        <source>Refund</source>
-        <translation>รับเงินคืน</translation>
     </message>
     <message>
         <source>Early period</source>
@@ -5130,18 +5191,6 @@ Do you wish to continue?</source>
     <message>
         <source>none</source>
         <translation>ไม่มี</translation>
-    </message>
-    <message>
-        <source>ends block %1</source>
-        <translation>สิ้นสุดที่บล็อก %1</translation>
-    </message>
-    <message>
-        <source>ends block %1 (about %2 from now)</source>
-        <translation>สิ้นสุดที่บล็อก %1 (อีกประมาณ %2)</translation>
-    </message>
-    <message>
-        <source>ended (block %1)</source>
-        <translation>สิ้นสุดแล้ว (บล็อก %1)</translation>
     </message>
     <message>
         <source>Early-exit penalty</source>
@@ -5160,6 +5209,38 @@ Do you wish to continue?</source>
         <translation>การยุบสำรอง</translation>
     </message>
     <message>
+        <source>Share %1 (you)</source>
+        <translation>ส่วนแบ่งที่ %1 (คุณ)</translation>
+    </message>
+    <message>
+        <source>Reward Address</source>
+        <translation>ที่อยู่รับรางวัล</translation>
+    </message>
+    <message>
+        <source>Refund Address</source>
+        <translation>ที่อยู่รับเงินคืน</translation>
+    </message>
+    <message>
+        <source>Shared Masternode Terms</source>
+        <translation>เงื่อนไขมาสเตอร์โหนดร่วม</translation>
+    </message>
+    <message>
+        <source>ended</source>
+        <translation>สิ้นสุดแล้ว</translation>
+    </message>
+    <message>
+        <source>about %1 from now</source>
+        <translation>อีกประมาณ %1 นับจากนี้</translation>
+    </message>
+    <message>
+        <source>Early Period Ends</source>
+        <translation>ช่วงต้นสิ้นสุด</translation>
+    </message>
+    <message>
+        <source>Network</source>
+        <translation>เครือข่าย</translation>
+    </message>
+    <message>
         <source>Network Addresses</source>
         <translation>ที่อยู่เครือข่าย</translation>
     </message>
@@ -5174,6 +5255,10 @@ Do you wish to continue?</source>
     <message>
         <source>Platform Node ID</source>
         <translation>รหัสโหนดแพลตฟอร์ม</translation>
+    </message>
+    <message>
+        <source>Proof of Service</source>
+        <translation>การพิสูจน์การให้บริการ</translation>
     </message>
     <message>
         <source>PoSe Penalty</source>
@@ -5747,6 +5832,11 @@ Do you wish to continue?</source>
         <translation>ปฎิบัติการคำสั่งโดยใช้ "%1" กระเป๋าสตางค์</translation>
     </message>
     <message>
+        <source>Private broadcast: short-lived, for broadcasting privacy-sensitive transactions</source>
+        <extracomment>Explanatory text for a short-lived outbound peer connection that is used to broadcast privacy-sensitive data (like our transactions).</extracomment>
+        <translation>การกระจายแบบส่วนตัว: มีอายุสั้น สำหรับกระจายธุรกรรมที่อ่อนไหวต่อความเป็นส่วนตัว</translation>
+    </message>
+    <message>
         <source>detecting: peer could be v1 or v2</source>
         <extracomment>Explanatory text for "detecting" transport type.</extracomment>
         <translation>กำลังตรวจจับ: เพียร์อาจเป็น v1 หรือ v2</translation>
@@ -5820,6 +5910,10 @@ For more information on using this console, type %6.
     <message>
         <source>Verified Masternode</source>
         <translation>Masternode ที่ตรวจสอบแล้ว</translation>
+    </message>
+    <message>
+        <source>Node window - [%1]</source>
+        <translation>หน้าต่างโหนด - [%1]</translation>
     </message>
     <message>
         <source>Yes</source>
@@ -6784,6 +6878,10 @@ For more information on using this console, type %6.
         <translation>คีย์ผู้ดำเนินการ:</translation>
     </message>
     <message>
+        <source>The fee is paid from this address of your wallet.</source>
+        <translation>ค่าธรรมเนียมจ่ายจากที่อยู่นี้ของกระเป๋าสตางค์ของคุณ</translation>
+    </message>
+    <message>
         <source>Automatic uses the current operator payout, then the masternode payout. Select an address only to override that choice.</source>
         <translation>อัตโนมัติจะใช้การจ่ายเงินของผู้ดำเนินการปัจจุบัน แล้วจึงใช้การจ่ายเงินของมาสเตอร์โหนด เลือกที่อยู่เฉพาะเมื่อต้องการแทนที่ตัวเลือกนั้น</translation>
     </message>
@@ -6798,6 +6896,10 @@ For more information on using this console, type %6.
     <message>
         <source>Revoke</source>
         <translation>เพิกถอน</translation>
+    </message>
+    <message>
+        <source>Select a wallet address with funds to pay the transaction fee.</source>
+        <translation>เลือกที่อยู่กระเป๋าสตางค์ที่มีเงินเพื่อจ่ายค่าธรรมเนียมธุรกรรม</translation>
     </message>
 </context>
 <context>
@@ -7159,12 +7261,21 @@ For more information on using this console, type %6.
     </message>
     <message>
         <source>Unsigned Transaction</source>
+        <comment>PSBT copied</comment>
         <extracomment>Caption of "PSBT has been copied" messagebox</extracomment>
         <translation>ธุรกรรมที่ยังไม่ได้ลงนาม</translation>
     </message>
     <message>
         <source>The PSBT has been copied to the clipboard. You can also save it.</source>
         <translation>คัดลอก PSBT ไปยังคลิปบอร์ดแล้ว คุณสามารถบันทึกไว้ได้ด้วย</translation>
+    </message>
+    <message>
+        <source>PSBT save failed</source>
+        <translation>การบันทึก PSBT ล้มเหลว</translation>
+    </message>
+    <message>
+        <source>Failed to save PSBT to disk</source>
+        <translation>บันทึก PSBT ลงดิสก์ไม่สำเร็จ</translation>
     </message>
     <message>
         <source>PSBT saved to disk</source>
@@ -7287,6 +7398,10 @@ For more information on using this console, type %6.
     <message>
         <source>Transaction creation failed!</source>
         <translation>การสร้างธุรกรรมล้มเหลว!</translation>
+    </message>
+    <message>
+        <source>The transaction was not sent: %1</source>
+        <translation>ไม่ได้ส่งธุรกรรม: %1</translation>
     </message>
     <message>
         <source>A fee higher than %1 is considered an absurdly high fee.</source>
@@ -7532,6 +7647,10 @@ For more information on using this console, type %6.
     <message>
         <source>Remove</source>
         <translation>ลบ</translation>
+    </message>
+    <message>
+        <source>Your coins are reserved for this row. Release them on the contribution page before removing it.</source>
+        <translation>เหรียญของคุณถูกสำรองไว้สำหรับแถวนี้ โปรดปล่อยเหรียญในหน้าการร่วมทุนก่อนลบแถวนี้</translation>
     </message>
     <message>
         <source>Masternode settings</source>
@@ -7806,6 +7925,14 @@ For more information on using this console, type %6.
         <translation>ปล่อยเหรียญของฉัน</translation>
     </message>
     <message>
+        <source>%1 is already the service address of a registered masternode. Every service address must be unique on the network.</source>
+        <translation>%1 เป็นที่อยู่บริการของมาสเตอร์โหนดที่ลงทะเบียนแล้ว ที่อยู่บริการทุกที่อยู่ต้องไม่ซ้ำกันบนเครือข่าย</translation>
+    </message>
+    <message>
+        <source>Copy My Reply</source>
+        <translation>คัดลอกคำตอบของฉัน</translation>
+    </message>
+    <message>
         <source>Shared masternode registered</source>
         <translation>ลงทะเบียนมาสเตอร์โหนดร่วมแล้ว</translation>
     </message>
@@ -7890,24 +8017,12 @@ For more information on using this console, type %6.
         <translation>กระเป๋าสตางค์นี้ลงนามไม่ได้ คุณดูได้แต่เข้าร่วมไม่ได้</translation>
     </message>
     <message>
-        <source>A shared masternode needs between %1 and %2 participants.</source>
-        <translation>มาสเตอร์โหนดร่วมต้องมีผู้เข้าร่วมระหว่าง %1 ถึง %2 ราย</translation>
-    </message>
-    <message>
         <source>Enter a name for participant %1.</source>
         <translation>ป้อนชื่อสำหรับผู้เข้าร่วม %1</translation>
     </message>
     <message>
         <source>The name "%1" is used twice.</source>
         <translation>ชื่อ "%1" ถูกใช้ซ้ำ</translation>
-    </message>
-    <message>
-        <source>Each share is at least %1.</source>
-        <translation>แต่ละส่วนแบ่งต้องไม่น้อยกว่า %1</translation>
-    </message>
-    <message>
-        <source>The amounts add up to %1; they must be exactly %2.</source>
-        <translation>จำนวนรวมกันได้ %1 แต่ต้องเท่ากับ %2 พอดี</translation>
     </message>
     <message>
         <source>Select the participant that is you.</source>
@@ -7922,14 +8037,6 @@ For more information on using this console, type %6.
         <translation>ป้อนที่อยู่การลงคะแนนที่ถูกต้อง (P2PKH)</translation>
     </message>
     <message>
-        <source>Set the early-exit penalty to 0 when there is no early period.</source>
-        <translation>ตั้งค่าปรับการออกก่อนกำหนดเป็น 0 เมื่อไม่มีช่วงต้น</translation>
-    </message>
-    <message>
-        <source>The early-exit penalty must be less than the smallest share (%1).</source>
-        <translation>ค่าปรับการออกก่อนกำหนดต้องน้อยกว่าส่วนแบ่งที่น้อยที่สุด (%1)</translation>
-    </message>
-    <message>
         <source>Enter a valid owner address (P2PKH).</source>
         <translation>ป้อนที่อยู่เจ้าของที่ถูกต้อง (P2PKH)</translation>
     </message>
@@ -7940,6 +8047,18 @@ For more information on using this console, type %6.
     <message>
         <source>Enter a valid reward address (P2PKH or P2SH), or leave it empty.</source>
         <translation>ป้อนที่อยู่รับรางวัลที่ถูกต้อง (P2PKH หรือ P2SH) หรือเว้นว่างไว้</translation>
+    </message>
+    <message>
+        <source>%1 already pays a refund or reward to this owner address. The owner address must differ from every refund and reward address.</source>
+        <translation>%1 จ่ายเงินคืนหรือรางวัลไปยังที่อยู่เจ้าของนี้อยู่แล้ว ที่อยู่เจ้าของต้องต่างจากที่อยู่รับเงินคืนและที่อยู่รับรางวัลทุกที่อยู่</translation>
+    </message>
+    <message>
+        <source>The refund address must differ from the voting address and every owner address.</source>
+        <translation>ที่อยู่รับเงินคืนต้องต่างจากที่อยู่การลงคะแนนและที่อยู่เจ้าของทุกที่อยู่</translation>
+    </message>
+    <message>
+        <source>%1 already uses this refund address. Every refund address must be unique.</source>
+        <translation>%1 ใช้ที่อยู่รับเงินคืนนี้อยู่แล้ว ที่อยู่รับเงินคืนทุกที่อยู่ต้องไม่ซ้ำกัน</translation>
     </message>
     <message>
         <source>The reward address must differ from the voting address and every owner address.</source>
@@ -7980,6 +8099,10 @@ For more information on using this console, type %6.
     <message>
         <source>Retry</source>
         <translation>ลองอีกครั้ง</translation>
+    </message>
+    <message>
+        <source>Reserve and Sign</source>
+        <translation>สำรองและลงนาม</translation>
     </message>
     <message>
         <source>Sign and Copy Reply</source>
@@ -8050,8 +8173,16 @@ For more information on using this console, type %6.
         <translation>เมื่อค่าปรับเป็นศูนย์ ช่วงต้นจะไม่มีผล: ใครก็ยุบมาสเตอร์โหนดเพียงลำพังได้ทุกเมื่อโดยไม่เสียอะไร</translation>
     </message>
     <message>
+        <source>Choose your share…</source>
+        <translation>เลือกส่วนแบ่งของคุณ…</translation>
+    </message>
+    <message>
         <source>Share %1 of %2 — %3 — %4</source>
         <translation>ส่วนแบ่งที่ %1 จาก %2 — %3 — %4</translation>
+    </message>
+    <message>
+        <source>%1 (taken)</source>
+        <translation>%1 (มีผู้เลือกแล้ว)</translation>
     </message>
     <message>
         <source>Share %1 of %2 — %3 (you)</source>
@@ -8072,6 +8203,26 @@ For more information on using this console, type %6.
     <message>
         <source>Uses %1 (%2), with no change left over.</source>
         <translation>ใช้ %1 (%2) ไม่มีเงินทอนเหลือ</translation>
+    </message>
+    <message>
+        <source>These coins pay %1 beyond your share, not the %2 Network fee shown below.</source>
+        <translation>เหรียญเหล่านี้จ่าย %1 นอกเหนือจากส่วนแบ่งของคุณ ไม่ใช่ค่าธรรมเนียมเครือข่าย %2 ที่แสดงด้านล่าง</translation>
+    </message>
+    <message>
+        <source>To change your addresses or the network fee, release the coins first.</source>
+        <translation>หากต้องการเปลี่ยนที่อยู่ของคุณหรือค่าธรรมเนียมเครือข่าย โปรดปล่อยเหรียญก่อน</translation>
+    </message>
+    <message>
+        <source>To change your addresses, release the coins first.</source>
+        <translation>หากต้องการเปลี่ยนที่อยู่ของคุณ โปรดปล่อยเหรียญก่อน</translation>
+    </message>
+    <message>
+        <source>Uses %1 (%2) as reserved before; change %3 returns to the same address of yours.</source>
+        <translation>ใช้ %1 (%2) ตามที่สำรองไว้ก่อนหน้านี้ เงินทอน %3 กลับไปยังที่อยู่เดิมของคุณ</translation>
+    </message>
+    <message>
+        <source>Uses %1 (%2) as reserved before, with no change left over.</source>
+        <translation>ใช้ %1 (%2) ตามที่สำรองไว้ก่อนหน้านี้ ไม่มีเงินทอนเหลือ</translation>
     </message>
     <message>
         <source>Everyone reviews these exact terms and approves once. Send the same message to all.</source>
@@ -8096,6 +8247,10 @@ For more information on using this console, type %6.
     <message>
         <source>Signs your %1 share. Nothing is broadcast by you.</source>
         <translation>ลงนามส่วนแบ่ง %1 ของคุณ คุณไม่ได้กระจายสิ่งใด</translation>
+    </message>
+    <message>
+        <source>✓ Your approval covers every amount, address, key and exit term below, and none of them has changed since. Participant names, "Node run by" and the Identity section are notes it does not cover.</source>
+        <translation>✓ การอนุมัติของคุณครอบคลุมทุกจำนวน ที่อยู่ คีย์ และเงื่อนไขการออกด้านล่าง และไม่มีรายการใดเปลี่ยนแปลงนับแต่นั้น ชื่อผู้เข้าร่วม "โหนดรันโดย" และส่วนตัวตนเป็นหมายเหตุที่การอนุมัติไม่ครอบคลุม</translation>
     </message>
     <message>
         <source>You sent: %1 · Code %2 · %3</source>
@@ -8250,6 +8405,10 @@ For more information on using this console, type %6.
         <translation>การร่วมทุนที่ลงนามแล้ว</translation>
     </message>
     <message>
+        <source>All participants approved. Your coins were released, so nothing was signed. Press "Reserve and Sign" to reserve them again and continue.</source>
+        <translation>ผู้เข้าร่วมทุกคนอนุมัติแล้ว เหรียญของคุณถูกปล่อยไปแล้ว จึงไม่มีการลงนามใดๆ กด "สำรองและลงนาม" เพื่อสำรองเหรียญอีกครั้งและดำเนินการต่อ</translation>
+    </message>
+    <message>
         <source>Unlock the terms?</source>
         <translation>ปลดล็อกเงื่อนไขหรือไม่</translation>
     </message>
@@ -8266,16 +8425,16 @@ For more information on using this console, type %6.
         <translation>ผู้เข้าร่วม: %1</translation>
     </message>
     <message>
+        <source>Transaction ID: %1</source>
+        <translation>ไอดีธุรกรรม: %1</translation>
+    </message>
+    <message>
         <source>Confirm shared masternode registration</source>
         <translation>ยืนยันการลงทะเบียนมาสเตอร์โหนดร่วม</translation>
     </message>
     <message>
         <source>Broadcast this shared masternode registration?</source>
         <translation>กระจายการลงทะเบียนมาสเตอร์โหนดร่วมนี้หรือไม่</translation>
-    </message>
-    <message>
-        <source>Session %1 · Code %2</source>
-        <translation>เซสชัน %1 · รหัส %2</translation>
     </message>
     <message>
         <source>Broadcast failed: %1</source>
@@ -8322,8 +8481,32 @@ For more information on using this console, type %6.
         <translation>ไม่สามารถเปิด %1 เพื่ออ่านได้</translation>
     </message>
     <message>
+        <source>These approvals carry no transaction of their own. Paste them into the window that is collecting approvals for it.</source>
+        <translation>การอนุมัติเหล่านี้ไม่มีธุรกรรมของตัวเองแนบมา โปรดวางในหน้าต่างที่กำลังรวบรวมการอนุมัติของธุรกรรมนั้น</translation>
+    </message>
+    <message>
         <source>This message is about an existing masternode. Open it from the Masternodes list.</source>
         <translation>ข้อความนี้เกี่ยวกับมาสเตอร์โหนดที่มีอยู่แล้ว โปรดเปิดจากรายการมาสเตอร์โหนด</translation>
+    </message>
+    <message>
+        <source>These approvals are for a registration whose terms are locked. Open the session that collects its approvals first.</source>
+        <translation>การอนุมัติเหล่านี้เป็นของการลงทะเบียนที่ล็อกเงื่อนไขแล้ว โปรดเปิดเซสชันที่รวบรวมการอนุมัติของการลงทะเบียนนั้นก่อน</translation>
+    </message>
+    <message>
+        <source>This registration already has every approval.</source>
+        <translation>การลงทะเบียนนี้มีการอนุมัติครบทุกรายการแล้ว</translation>
+    </message>
+    <message>
+        <source>An approval is missing its share number or its signature.</source>
+        <translation>การอนุมัติขาดหมายเลขส่วนแบ่งหรือลายเซ็น</translation>
+    </message>
+    <message>
+        <source>An approval has an unreadable share number.</source>
+        <translation>การอนุมัติมีหมายเลขส่วนแบ่งที่อ่านไม่ได้</translation>
+    </message>
+    <message>
+        <source>Received %1 from the console</source>
+        <translation>ได้รับ %1 จากคอนโซล</translation>
     </message>
     <message>
         <source>Signatures not counted</source>
@@ -8334,8 +8517,32 @@ For more information on using this console, type %6.
         <translation>ได้รับ %1 · รหัส %2</translation>
     </message>
     <message>
+        <source>This newer invitation changes your share (%1), so it was not loaded. If you agreed to that change, close this window and open the new invitation to review it. Otherwise ask %2 to send an invitation with your share unchanged.</source>
+        <translation>คำเชิญที่ใหม่กว่านี้เปลี่ยนส่วนแบ่งของคุณ (%1) จึงไม่ได้โหลด หากคุณตกลงกับการเปลี่ยนแปลงนั้นแล้ว โปรดปิดหน้าต่างนี้และเปิดคำเชิญใหม่เพื่อตรวจสอบ มิฉะนั้นโปรดขอให้ %2 ส่งคำเชิญที่ส่วนแบ่งของคุณไม่เปลี่ยนแปลง</translation>
+    </message>
+    <message>
+        <source>This newer invitation gives %1's share an owner address from this wallet, so it was not loaded. Ask %2 to send an invitation in which only your own share uses this wallet's addresses.</source>
+        <translation>คำเชิญที่ใหม่กว่านี้กำหนดที่อยู่เจ้าของจากกระเป๋าสตางค์นี้ให้ส่วนแบ่งของ %1 จึงไม่ได้โหลด โปรดขอให้ %2 ส่งคำเชิญที่มีเพียงส่วนแบ่งของคุณเองที่ใช้ที่อยู่ของกระเป๋าสตางค์นี้</translation>
+    </message>
+    <message>
+        <source>Loaded the newer invitation; your share is unchanged. Review it, then send your details again.</source>
+        <translation>โหลดคำเชิญที่ใหม่กว่าแล้ว ส่วนแบ่งของคุณไม่เปลี่ยนแปลง โปรดตรวจสอบแล้วส่งรายละเอียดของคุณอีกครั้ง</translation>
+    </message>
+    <message>
+        <source>This invitation is older than the one you already have, so it was not loaded. Ask %1 for the latest invitation.</source>
+        <translation>คำเชิญนี้เก่ากว่าคำเชิญที่คุณมีอยู่แล้ว จึงไม่ได้โหลด โปรดขอคำเชิญล่าสุดจาก %1</translation>
+    </message>
+    <message>
         <source>This reply is older than your current terms (Code %1; yours is %2). Ask the sender to paste your latest message and reply again.</source>
         <translation>คำตอบนี้เก่ากว่าเงื่อนไขปัจจุบันของคุณ (รหัส %1 ส่วนของคุณคือ %2) โปรดขอให้ผู้ส่งวางข้อความล่าสุดของคุณแล้วตอบกลับอีกครั้ง</translation>
+    </message>
+    <message>
+        <source>This newer copy changes your share (%1), so it was not loaded. If you agreed to that change, close this window and open the copy again to review it. Otherwise ask %2 to send a copy with your share unchanged.</source>
+        <translation>สำเนาที่ใหม่กว่านี้เปลี่ยนส่วนแบ่งของคุณ (%1) จึงไม่ได้โหลด หากคุณตกลงกับการเปลี่ยนแปลงนั้นแล้ว โปรดปิดหน้าต่างนี้และเปิดสำเนาอีกครั้งเพื่อตรวจสอบ มิฉะนั้นโปรดขอให้ %2 ส่งสำเนาที่ส่วนแบ่งของคุณไม่เปลี่ยนแปลง</translation>
+    </message>
+    <message>
+        <source>whoever sent it</source>
+        <translation>ผู้ที่ส่งมา</translation>
     </message>
     <message>
         <source>Received %1's %2 · Code %3</source>
@@ -8344,6 +8551,14 @@ For more information on using this console, type %6.
     <message>
         <source>This wallet needs at least %1 spendable to fund your %2 share.</source>
         <translation>กระเป๋าสตางค์นี้ต้องมียอดที่ใช้จ่ายได้อย่างน้อย %1 เพื่อระดมทุนส่วนแบ่ง %2 ของคุณ</translation>
+    </message>
+    <message>
+        <source>%1 has already been taken by another participant.</source>
+        <translation>%1 ถูกผู้เข้าร่วมคนอื่นเลือกไปแล้ว</translation>
+    </message>
+    <message>
+        <source>The owner address must belong to this wallet.</source>
+        <translation>ที่อยู่เจ้าของต้องเป็นของกระเป๋าสตางค์นี้</translation>
     </message>
     <message>
         <source>Release your coins?</source>
@@ -8476,9 +8691,408 @@ For more information on using this console, type %6.
         <source>Approved %1 with this wallet.</source>
         <translation>อนุมัติ %1 ด้วยกระเป๋าสตางค์นี้แล้ว</translation>
     </message>
+</context>
+<context>
+    <name>SharedMnRegistrationTxDialog</name>
     <message>
-        <source>Shared masternodes need the v24 upgrade, which is not active on this network yet.</source>
-        <translation>มาสเตอร์โหนดร่วมต้องใช้การอัปเกรด v24 ซึ่งยังไม่เปิดใช้งานบนเครือข่ายนี้</translation>
+        <source>Shared Masternode Registration</source>
+        <translation>การลงทะเบียนมาสเตอร์โหนดร่วม</translation>
+    </message>
+    <message>
+        <source>Shared masternode registration</source>
+        <translation>การลงทะเบียนมาสเตอร์โหนดร่วม</translation>
+    </message>
+    <message>
+        <source>A registration prepared with "protx shared_register_prepare". Check every term below before you approve it: your approval and your funding commit to exactly this transaction.</source>
+        <translation>การลงทะเบียนที่เตรียมด้วย "protx shared_register_prepare" โปรดตรวจสอบทุกเงื่อนไขด้านล่างก่อนอนุมัติ การอนุมัติและเงินทุนของคุณผูกพันกับธุรกรรมนี้เท่านั้น</translation>
+    </message>
+    <message>
+        <source>Approvals</source>
+        <translation>การอนุมัติ</translation>
+    </message>
+    <message>
+        <source>Paste</source>
+        <translation>วาง</translation>
+    </message>
+    <message>
+        <source>Paste approvals from "protx shared_sign", or a copy of this registration that has come further</source>
+        <translation>วางการอนุมัติจาก "protx shared_sign" หรือสำเนาของการลงทะเบียนนี้ที่คืบหน้าไปมากกว่า</translation>
+    </message>
+    <message>
+        <source>Copy Approval</source>
+        <translation>คัดลอกการอนุมัติ</translation>
+    </message>
+    <message>
+        <source>Copy this wallet's approval in the form "protx shared_sign" returns; its signatures go into "protx shared_combine"</source>
+        <translation>คัดลอกการอนุมัติของกระเป๋าสตางค์นี้ในรูปแบบที่ "protx shared_sign" ส่งคืน ลายเซ็นในนั้นใช้กับ "protx shared_combine"</translation>
+    </message>
+    <message>
+        <source>Copy Transaction</source>
+        <translation>คัดลอกธุรกรรม</translation>
+    </message>
+    <message>
+        <source>Copy the registration as it stands, to pass it on</source>
+        <translation>คัดลอกการลงทะเบียนตามสถานะปัจจุบันเพื่อส่งต่อ</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>ปิด</translation>
+    </message>
+    <message>
+        <source>That message is too large to be a shared masternode message.</source>
+        <translation>ข้อความนั้นใหญ่เกินกว่าจะเป็นข้อความมาสเตอร์โหนดร่วม</translation>
+    </message>
+    <message>
+        <source>These approvals are for a change to a registered masternode. Open them from the Masternodes list.</source>
+        <translation>การอนุมัติเหล่านี้เป็นของการเปลี่ยนแปลงมาสเตอร์โหนดที่ลงทะเบียนแล้ว โปรดเปิดจากรายการมาสเตอร์โหนด</translation>
+    </message>
+    <message>
+        <source>This message is not about this registration.</source>
+        <translation>ข้อความนี้ไม่เกี่ยวกับการลงทะเบียนนี้</translation>
+    </message>
+    <message>
+        <source>This is not a valid transaction.</source>
+        <translation>นี่ไม่ใช่ธุรกรรมที่ถูกต้อง</translation>
+    </message>
+    <message>
+        <source>This transaction is not a shared masternode registration.</source>
+        <translation>ธุรกรรมนี้ไม่ใช่การลงทะเบียนมาสเตอร์โหนดร่วม</translation>
+    </message>
+    <message>
+        <source>The network would reject this registration (%1). Ask whoever prepared it for a new one.</source>
+        <translation>เครือข่ายจะปฏิเสธการลงทะเบียนนี้ (%1) โปรดขอการลงทะเบียนใหม่จากผู้เตรียมการลงทะเบียน</translation>
+    </message>
+    <message>
+        <source>This registration does not pay the shared collateral to exactly the output its terms name. Ask whoever prepared it for a new one.</source>
+        <translation>การลงทะเบียนนี้ไม่ได้จ่ายหลักประกันร่วมไปยังเอาต์พุตที่ตรงกับที่เงื่อนไขระบุไว้ โปรดขอการลงทะเบียนใหม่จากผู้เตรียมการลงทะเบียน</translation>
+    </message>
+    <message>
+        <source>This is a different registration, or one whose terms or funding changed. Approvals given for one never apply to the other; open it in a window of its own.</source>
+        <translation>นี่เป็นการลงทะเบียนอื่น หรือเป็นการลงทะเบียนที่เงื่อนไขหรือเงินทุนเปลี่ยนไป การอนุมัติที่ให้แก่รายการหนึ่งใช้กับอีกรายการไม่ได้โดยเด็ดขาด โปรดเปิดในหน้าต่างแยกต่างหาก</translation>
+    </message>
+    <message>
+        <source>This copy differs from the registration here in details its approvals do not cover. Keep the one here and ask whoever sent it for a fresh copy.</source>
+        <translation>สำเนานี้ต่างจากการลงทะเบียนที่นี่ในรายละเอียดที่การอนุมัติไม่ครอบคลุม โปรดเก็บรายการที่นี่ไว้และขอสำเนาใหม่จากผู้ที่ส่งมา</translation>
+    </message>
+    <message>
+        <source>Received the registration · %1 of %2 approved</source>
+        <translation>ได้รับการลงทะเบียนแล้ว · อนุมัติแล้ว %1 จาก %2</translation>
+    </message>
+    <message>
+        <source>Paste the registration itself before pasting approvals.</source>
+        <translation>โปรดวางการลงทะเบียนเองก่อนวางการอนุมัติ</translation>
+    </message>
+    <message>
+        <source>An approval is missing its share number or its signature.</source>
+        <translation>การอนุมัติขาดหมายเลขส่วนแบ่งหรือลายเซ็น</translation>
+    </message>
+    <message>
+        <source>An approval has an unreadable share number.</source>
+        <translation>การอนุมัติมีหมายเลขส่วนแบ่งที่อ่านไม่ได้</translation>
+    </message>
+    <message>
+        <source>An approval names share index %1, which this registration does not have.</source>
+        <translation>การอนุมัติระบุดัชนีส่วนแบ่ง %1 ซึ่งการลงทะเบียนนี้ไม่มี</translation>
+    </message>
+    <message>
+        <source>The approval for share %1 does not match this registration. It was made for different terms; ask its owner to approve this one.</source>
+        <translation>การอนุมัติของส่วนแบ่งที่ %1 ไม่ตรงกับการลงทะเบียนนี้ เนื่องจากทำขึ้นสำหรับเงื่อนไขอื่น โปรดขอให้เจ้าของส่วนแบ่งอนุมัติการลงทะเบียนนี้</translation>
+    </message>
+    <message>
+        <source>Share %1 already has a different approval.</source>
+        <translation>ส่วนแบ่งที่ %1 มีการอนุมัติอื่นที่ต่างกันอยู่แล้ว</translation>
+    </message>
+    <message>
+        <source>Received %1 · %2 of %3 approved</source>
+        <translation>ได้รับ %1 · อนุมัติแล้ว %2 จาก %3</translation>
+    </message>
+    <message>
+        <source>Already received · %1 of %2 approved</source>
+        <translation>ได้รับไว้แล้ว · อนุมัติแล้ว %1 จาก %2</translation>
+    </message>
+    <message>
+        <source>Share %1 carries your owner key, but its refund goes to %2, which is not in this wallet.</source>
+        <translation>ส่วนแบ่งที่ %1 มีคีย์เจ้าของของคุณ แต่เงินคืนไปยัง %2 ซึ่งไม่อยู่ในกระเป๋าสตางค์นี้</translation>
+    </message>
+    <message>
+        <source>Share %1 carries your owner key, but its rewards go to %2, which is not in this wallet.</source>
+        <translation>ส่วนแบ่งที่ %1 มีคีย์เจ้าของของคุณ แต่รางวัลไปยัง %2 ซึ่งไม่อยู่ในกระเป๋าสตางค์นี้</translation>
+    </message>
+    <message>
+        <source>None of the shares in this registration has its owner key in this wallet, so nothing here says what this wallet's coins pay for. Do not fund it: ask whoever prepared it to put your share in the table.</source>
+        <translation>ไม่มีส่วนแบ่งใดในการลงทะเบียนนี้ที่มีคีย์เจ้าของอยู่ในกระเป๋าสตางค์นี้ จึงไม่มีข้อมูลใดที่นี่บอกว่าเหรียญของกระเป๋าสตางค์นี้จ่ายเพื่ออะไร อย่าให้เงินทุน โปรดขอให้ผู้เตรียมการลงทะเบียนใส่ส่วนแบ่งของคุณลงในตาราง</translation>
+    </message>
+    <message>
+        <source>This wallet counts more coins going into this transaction than can exist, so its records of these coins conflict and what it spends cannot be checked. Do not sign it.</source>
+        <translation>กระเป๋าสตางค์นี้นับเหรียญที่เข้าสู่ธุรกรรมนี้ได้มากกว่าที่จะมีอยู่จริงได้ แสดงว่าบันทึกเกี่ยวกับเหรียญเหล่านี้ขัดแย้งกัน และตรวจสอบไม่ได้ว่ากระเป๋าสตางค์ใช้จ่ายอะไร อย่าลงนาม</translation>
+    </message>
+    <message>
+        <source>This transaction spends %1 of this wallet's coins for %2 of shares, but returns only %3 of change to this wallet. Do not sign it; ask whoever prepared it for a new transaction.</source>
+        <translation>ธุรกรรมนี้ใช้จ่ายเหรียญของกระเป๋าสตางค์นี้ %1 สำหรับส่วนแบ่งรวม %2 แต่ส่งเงินทอนคืนกระเป๋าสตางค์นี้เพียง %3 อย่าลงนาม โปรดขอธุรกรรมใหม่จากผู้เตรียมธุรกรรม</translation>
+    </message>
+    <message>
+        <source>This wallet is watch-only and cannot sign.</source>
+        <translation>กระเป๋าสตางค์นี้เป็นแบบดูเท่านั้นและลงนามไม่ได้</translation>
+    </message>
+    <message>
+        <source>%1
+
+Approve only if that address is yours, for example on a hardware wallet. Approve anyway?</source>
+        <translation>%1
+
+อนุมัติเฉพาะเมื่อที่อยู่นั้นเป็นของคุณ เช่น อยู่ในกระเป๋าสตางค์ฮาร์ดแวร์ ยังต้องการอนุมัติหรือไม่</translation>
+    </message>
+    <message>
+        <source>Approve</source>
+        <translation>อนุมัติ</translation>
+    </message>
+    <message>
+        <source>Approving failed: %1</source>
+        <translation>การอนุมัติล้มเหลว: %1</translation>
+    </message>
+    <message>
+        <source>the wallet stayed locked.</source>
+        <translation>กระเป๋าสตางค์ยังคงล็อกอยู่</translation>
+    </message>
+    <message>
+        <source>Approved. Press "Copy Approval" and send it to whoever collects the approvals.</source>
+        <translation>อนุมัติแล้ว กด "คัดลอกการอนุมัติ" แล้วส่งให้ผู้ที่รวบรวมการอนุมัติ</translation>
+    </message>
+    <message>
+        <source>another operation is still running.</source>
+        <translation>ยังมีอีกการดำเนินการหนึ่งที่กำลังทำงานอยู่</translation>
+    </message>
+    <message>
+        <source>Sign %1 of this wallet's coins into this registration? %2 goes in and %3 comes back as change.</source>
+        <translation>ลงนาม %1 จากเหรียญของกระเป๋าสตางค์นี้เข้าสู่การลงทะเบียนนี้หรือไม่ เข้าไป %2 และกลับมาเป็นเงินทอน %3</translation>
+    </message>
+    <message>
+        <source>Sign funding</source>
+        <translation>ลงนามเงินทุน</translation>
+    </message>
+    <message>
+        <source>Signing failed: %1</source>
+        <translation>การลงนามล้มเหลว: %1</translation>
+    </message>
+    <message>
+        <source>The signed transaction is not the one you reviewed. Do not use it.</source>
+        <translation>ธุรกรรมที่ลงนามไม่ใช่ธุรกรรมที่คุณตรวจสอบ อย่าใช้</translation>
+    </message>
+    <message>
+        <source>The wallet signed an input this review did not count. Close this window and review the registration again.</source>
+        <translation>กระเป๋าสตางค์ลงนามอินพุตที่การตรวจสอบนี้ไม่ได้นับรวมไว้ โปรดปิดหน้าต่างนี้และตรวจสอบการลงทะเบียนอีกครั้ง</translation>
+    </message>
+    <message>
+        <source>the wallet could not sign any of its inputs; they may already be spent.</source>
+        <translation>กระเป๋าสตางค์ลงนามอินพุตของตนไม่ได้เลย อินพุตเหล่านั้นอาจถูกใช้จ่ายไปแล้ว</translation>
+    </message>
+    <message>
+        <source>Every funding input is signed. Press "Broadcast" to send the registration.</source>
+        <translation>ลงนามอินพุตเงินทุนครบทุกรายการแล้ว กด "กระจาย" เพื่อส่งการลงทะเบียน</translation>
+    </message>
+    <message>
+        <source>Signed. Press "Copy Transaction" and pass it on to whoever signs the next inputs.</source>
+        <translation>ลงนามแล้ว กด "คัดลอกธุรกรรม" แล้วส่งต่อให้ผู้ที่จะลงนามอินพุตถัดไป</translation>
+    </message>
+    <message>
+        <source>Broadcast failed: %1</source>
+        <translation>การกระจายล้มเหลว: %1</translation>
+    </message>
+    <message>
+        <source>The registration was sent. Transaction: %1</source>
+        <translation>ส่งการลงทะเบียนแล้ว ธุรกรรม: %1</translation>
+    </message>
+    <message>
+        <source>Copied this wallet's approval.</source>
+        <translation>คัดลอกการอนุมัติของกระเป๋าสตางค์นี้แล้ว</translation>
+    </message>
+    <message>
+        <source>Copied the registration transaction.</source>
+        <translation>คัดลอกธุรกรรมการลงทะเบียนแล้ว</translation>
+    </message>
+    <message>
+        <source>✓ in this wallet</source>
+        <translation>✓ อยู่ในกระเป๋าสตางค์นี้</translation>
+    </message>
+    <message>
+        <source>Share %1 — %2 (%3%)</source>
+        <translation>ส่วนแบ่งที่ %1 — %2 (%3%)</translation>
+    </message>
+    <message>
+        <source>(you)</source>
+        <translation>(คุณ)</translation>
+    </message>
+    <message>
+        <source>Owner:</source>
+        <translation>เจ้าของ:</translation>
+    </message>
+    <message>
+        <source>Refund:</source>
+        <translation>รับเงินคืน:</translation>
+    </message>
+    <message>
+        <source>Reward:</source>
+        <translation>รางวัล:</translation>
+    </message>
+    <message>
+        <source>same as refund</source>
+        <translation>เหมือนที่อยู่รับเงินคืน</translation>
+    </message>
+    <message>
+        <source>Participants</source>
+        <translation>ผู้เข้าร่วม</translation>
+    </message>
+    <message>
+        <source>Not set — set later with a service update</source>
+        <translation>ยังไม่ได้ตั้งค่า — ตั้งค่าภายหลังด้วยการอัปเดตบริการ</translation>
+    </message>
+    <message>
+        <source>Type:</source>
+        <translation>ประเภท:</translation>
+    </message>
+    <message>
+        <source>Evolution masternode</source>
+        <translation>มาสเตอร์โหนด Evolution</translation>
+    </message>
+    <message>
+        <source>Regular</source>
+        <translation>ปกติ</translation>
+    </message>
+    <message>
+        <source>Core P2P:</source>
+        <translation>Core P2P:</translation>
+    </message>
+    <message>
+        <source>Platform P2P:</source>
+        <translation>Platform P2P:</translation>
+    </message>
+    <message>
+        <source>Platform HTTPS:</source>
+        <translation>Platform HTTPS:</translation>
+    </message>
+    <message>
+        <source>Platform node ID:</source>
+        <translation>รหัสโหนด Platform:</translation>
+    </message>
+    <message>
+        <source>Service:</source>
+        <translation>บริการ:</translation>
+    </message>
+    <message>
+        <source>Operator key:</source>
+        <translation>คีย์ผู้ดำเนินการ:</translation>
+    </message>
+    <message>
+        <source>Voting address:</source>
+        <translation>ที่อยู่การลงคะแนน:</translation>
+    </message>
+    <message>
+        <source>Operator reward:</source>
+        <translation>รางวัลผู้ดำเนินการ:</translation>
+    </message>
+    <message>
+        <source>Masternode</source>
+        <translation>มาสเตอร์โหนด</translation>
+    </message>
+    <message>
+        <source>Early period:</source>
+        <translation>ช่วงต้น:</translation>
+    </message>
+    <message>
+        <source>%1 blocks (%2)</source>
+        <translation>%1 บล็อก (%2)</translation>
+    </message>
+    <message>
+        <source>Early-exit penalty:</source>
+        <translation>ค่าปรับการออกก่อนกำหนด:</translation>
+    </message>
+    <message>
+        <source>⚠ There is no early-exit penalty: any participant can force an early exit at no cost beyond the transaction fee.</source>
+        <translation>⚠ ไม่มีค่าปรับการออกก่อนกำหนด: ผู้เข้าร่วมคนใดก็บังคับให้ออกก่อนกำหนดได้โดยไม่มีค่าใช้จ่ายนอกจากค่าธรรมเนียมธุรกรรม</translation>
+    </message>
+    <message>
+        <source>Exit terms</source>
+        <translation>เงื่อนไขการออก</translation>
+    </message>
+    <message>
+        <source>This wallet pays:</source>
+        <translation>กระเป๋าสตางค์นี้จ่าย:</translation>
+    </message>
+    <message>
+        <source>nothing</source>
+        <translation>ไม่มี</translation>
+    </message>
+    <message>
+        <source>%1 (%2 in, %3 change back)</source>
+        <translation>%1 (เข้า %2 เงินทอนกลับ %3)</translation>
+    </message>
+    <message>
+        <source>Inputs:</source>
+        <translation>อินพุต:</translation>
+    </message>
+    <message>
+        <source>%1, %2 signed</source>
+        <translation>%1 ลงนามแล้ว %2</translation>
+    </message>
+    <message>
+        <source>shared collateral</source>
+        <translation>หลักประกันร่วม</translation>
+    </message>
+    <message>
+        <source>Outputs:</source>
+        <translation>เอาต์พุต:</translation>
+    </message>
+    <message>
+        <source>⚠ This transaction carries a lock time (%1); it cannot confirm before that block height or time.</source>
+        <translation>⚠ ธุรกรรมนี้มีเวลาล็อก (%1) จึงยืนยันไม่ได้ก่อนถึงความสูงบล็อกหรือเวลานั้น</translation>
+    </message>
+    <message>
+        <source>⚠ An input carries a relative lock; the transaction cannot confirm until that input's coin is old enough.</source>
+        <translation>⚠ อินพุตหนึ่งมีการล็อกแบบสัมพัทธ์ ธุรกรรมจะยืนยันไม่ได้จนกว่าเหรียญของอินพุตนั้นจะมีอายุมากพอ</translation>
+    </message>
+    <message>
+        <source>Funding</source>
+        <translation>แหล่งเงินทุน</translation>
+    </message>
+    <message>
+        <source>Share %1</source>
+        <translation>ส่วนแบ่งที่ %1</translation>
+    </message>
+    <message>
+        <source>Approved</source>
+        <translation>อนุมัติแล้ว</translation>
+    </message>
+    <message>
+        <source>%1 of %2 approved</source>
+        <translation>อนุมัติแล้ว %1 จาก %2</translation>
+    </message>
+    <message>
+        <source>Waiting for Approvals</source>
+        <translation>กำลังรอการอนุมัติ</translation>
+    </message>
+    <message>
+        <source>Paste the other participants' approvals, or send yours to whoever collects them.</source>
+        <translation>วางการอนุมัติของผู้เข้าร่วมคนอื่น หรือส่งการอนุมัติของคุณให้ผู้ที่รวบรวม</translation>
+    </message>
+    <message>
+        <source>Sign Funding</source>
+        <translation>ลงนามเงินทุน</translation>
+    </message>
+    <message>
+        <source>Waiting for Funding</source>
+        <translation>กำลังรอเงินทุน</translation>
+    </message>
+    <message>
+        <source>Pass the transaction on to the participants whose inputs are still unsigned.</source>
+        <translation>ส่งต่อธุรกรรมให้ผู้เข้าร่วมที่อินพุตยังไม่ได้ลงนาม</translation>
+    </message>
+    <message>
+        <source>Broadcast</source>
+        <translation>กระจาย</translation>
+    </message>
+    <message>
+        <source>Sent</source>
+        <translation>ส่งแล้ว</translation>
     </message>
 </context>
 <context>
@@ -8527,8 +9141,12 @@ For more information on using this console, type %6.
         <translation>ข้อความนี้ไม่ใช่ข้อความมาสเตอร์โหนดร่วม</translation>
     </message>
     <message>
-        <source>This transaction is not a shared masternode dissolution.</source>
-        <translation>ธุรกรรมนี้ไม่ใช่การยุบมาสเตอร์โหนดร่วม</translation>
+        <source>This transaction is not a shared masternode registration or dissolution.</source>
+        <translation>ธุรกรรมนี้ไม่ใช่การลงทะเบียนหรือการยุบมาสเตอร์โหนดร่วม</translation>
+    </message>
+    <message>
+        <source>✓ in this wallet</source>
+        <translation>✓ อยู่ในกระเป๋าสตางค์นี้</translation>
     </message>
     <message>
         <source>unnamed</source>
@@ -8625,6 +9243,26 @@ For more information on using this console, type %6.
     <message>
         <source>Exit terms</source>
         <translation>เงื่อนไขการออก</translation>
+    </message>
+    <message>
+        <source>cannot be valued on this node yet</source>
+        <translation>ยังประเมินมูลค่าบนโหนดนี้ไม่ได้</translation>
+    </message>
+    <message>
+        <source>no coins reserved yet</source>
+        <translation>ยังไม่ได้สำรองเหรียญ</translation>
+    </message>
+    <message>
+        <source>%1 (%2 in, %3 change back)</source>
+        <translation>%1 (เข้า %2 เงินทอนกลับ %3)</translation>
+    </message>
+    <message>
+        <source>⚠ That is at least %1 more than your %2 share. Do not approve unless you meant to pay it.</source>
+        <translation>⚠ จำนวนนั้นมากกว่าส่วนแบ่ง %2 ของคุณอย่างน้อย %1 อย่าอนุมัติเว้นแต่คุณตั้งใจจะจ่ายจำนวนนั้น</translation>
+    </message>
+    <message>
+        <source>Your contribution:</source>
+        <translation>การร่วมทุนของคุณ:</translation>
     </message>
     <message>
         <source>Contributions:</source>
@@ -9726,6 +10364,10 @@ For more information on using this console, type %6.
         <translation>ที่อยู่การจ่ายเงินของผู้ดำเนินการ:</translation>
     </message>
     <message>
+        <source>The fee is paid from this address of your wallet.</source>
+        <translation>ค่าธรรมเนียมจ่ายจากที่อยู่นี้ของกระเป๋าสตางค์ของคุณ</translation>
+    </message>
+    <message>
         <source>Automatic uses the current operator payout, then the masternode payout. Select an address only to override that choice.</source>
         <translation>อัตโนมัติจะใช้การจ่ายเงินของผู้ดำเนินการปัจจุบัน แล้วจึงใช้การจ่ายเงินของมาสเตอร์โหนด เลือกที่อยู่เฉพาะเมื่อต้องการแทนที่ตัวเลือกนั้น</translation>
     </message>
@@ -9744,6 +10386,10 @@ For more information on using this console, type %6.
     <message>
         <source>Send Update</source>
         <translation>ส่งการอัปเดต</translation>
+    </message>
+    <message>
+        <source>Select a wallet address with funds to pay the transaction fee.</source>
+        <translation>เลือกที่อยู่กระเป๋าสตางค์ที่มีเงินเพื่อจ่ายค่าธรรมเนียมธุรกรรม</translation>
     </message>
     <message>
         <source>Enter a valid Platform node ID (40 hexadecimal characters).</source>
@@ -10265,6 +10911,10 @@ Unable to restore backup of wallet.</source>
         <translation>-maxmempool ต้องมีอย่างน้อย %d MB</translation>
     </message>
     <message>
+        <source>A fatal internal error occurred, see debug.log for details</source>
+        <translation>เกิดข้อผิดพลาดภายในที่ร้ายแรงให้ดูที่ debug.log สำหรับรายละเอียด</translation>
+    </message>
+    <message>
         <source>Cannot set -forcednsseed to true when setting -dnsseed to false.</source>
         <translation>ไม่สามารถตั้ง -forcednsseed เป็น true เมื่อ -dnsseed ถูกตั้งเป็น false</translation>
     </message>
@@ -10297,14 +10947,6 @@ Unable to restore backup of wallet.</source>
         <translation>ข้อผิดพลาด: ไม่สามารถดึงปลายทางจาก scriptpubkey ที่สร้างขึ้น</translation>
     </message>
     <message>
-        <source>Error: Could not add watchonly tx to watchonly wallet</source>
-        <translation>ข้อผิดพลาด: ไม่สามารถเพิ่มธุรกรรมแบบดูเท่านั้นลงในกระเป๋าสตางค์แบบดูเท่านั้น</translation>
-    </message>
-    <message>
-        <source>Error: Could not delete watchonly transactions</source>
-        <translation>ข้อผิดพลาด: ไม่สามารถลบธุรกรรมแบบดูเท่านั้น</translation>
-    </message>
-    <message>
         <source>Error: Couldn't create cursor into database</source>
         <translation>ข้อผิดพลาด: ไม่สามารถสร้างเคอร์เซอร์ในฐานข้อมูล</translation>
     </message>
@@ -10335,10 +10977,6 @@ Unable to restore backup of wallet.</source>
     <message>
         <source>Error: No addresses available.</source>
         <translation>ข้อผิดพลาด: ไม่มีที่อยู่ที่ใช้งานได้</translation>
-    </message>
-    <message>
-        <source>Error: Not all watchonly txs could be deleted</source>
-        <translation>ข้อผิดพลาด: ลบธุรกรรมแบบดูเท่านั้นไม่ครบทุกรายการ</translation>
     </message>
     <message>
         <source>Error: This wallet already uses SQLite</source>
@@ -10377,18 +11015,6 @@ Unable to restore backup of wallet.</source>
         <translation>ไม่สามารถลบข้อมูลสำรอง  ผิดพลาด: %s</translation>
     </message>
     <message>
-        <source>Failed to finish interrupted invalid snapshot cleanup.</source>
-        <translation>ล้างข้อมูลสแนปช็อตที่ไม่ถูกต้องซึ่งถูกขัดจังหวะให้เสร็จสิ้นไม่สำเร็จ</translation>
-    </message>
-    <message>
-        <source>Failed to finish interrupted snapshot marker promotion.</source>
-        <translation>เลื่อนระดับตัวทำเครื่องหมายสแนปช็อตที่ถูกขัดจังหวะให้เสร็จสิ้นไม่สำเร็จ</translation>
-    </message>
-    <message>
-        <source>Failed to inspect interrupted snapshot cleanup: %s</source>
-        <translation>ตรวจสอบการล้างข้อมูลสแนปช็อตที่ถูกขัดจังหวะไม่สำเร็จ: %s</translation>
-    </message>
-    <message>
         <source>Failed to recover interrupted snapshot cleanup: %s</source>
         <translation>กู้คืนการล้างข้อมูลสแนปช็อตที่ถูกขัดจังหวะไม่สำเร็จ: %s</translation>
     </message>
@@ -10419,14 +11045,6 @@ Unable to restore backup of wallet.</source>
     <message>
         <source>Insufficient dbcache for block verification</source>
         <translation>dbcache ไม่เพียงพอสำหรับการตรวจสอบบล็อก</translation>
-    </message>
-    <message>
-        <source>Interrupted snapshot cleanup has inconsistent coins and EvoDB tips.</source>
-        <translation>การล้างข้อมูลสแนปช็อตที่ถูกขัดจังหวะมีปลาย coins และ EvoDB ที่ไม่สอดคล้องกัน</translation>
-    </message>
-    <message>
-        <source>Interrupted snapshot cleanup is missing its snapshot EvoDB marker.</source>
-        <translation>การล้างข้อมูลสแนปช็อตที่ถูกขัดจังหวะไม่มีตัวทำเครื่องหมาย EvoDB ของสแนปช็อต</translation>
     </message>
     <message>
         <source>Invalid P2P permission: '%s'</source>
@@ -10513,10 +11131,6 @@ Unable to restore backup of wallet.</source>
         <translation>โหมด prune เข้ากันไม่ได้กับ -addressindex</translation>
     </message>
     <message>
-        <source>Prune mode is incompatible with -disablegovernance=false.</source>
-        <translation>Prune โหมด ไม่เข้ากันกับ -disablegovernance=ผิดพลาด</translation>
-    </message>
-    <message>
         <source>Prune mode is incompatible with -spentindex.</source>
         <translation>โหมด prune เข้ากันไม่ได้กับ -spentindex</translation>
     </message>
@@ -10561,10 +11175,6 @@ Unable to restore backup of wallet.</source>
         <translation>ผู้ลงนามส่งข้อผิดพลาดกลับมา: %s</translation>
     </message>
     <message>
-        <source>Snapshot chainstate EvoDB marker is missing. Reindex is required.</source>
-        <translation>ไม่มีตัวทำเครื่องหมาย EvoDB ของ chainstate สแนปช็อต ต้อง reindex</translation>
-    </message>
-    <message>
         <source>Specified -walletdir "%s" does not exist</source>
         <translation>-walletdir "%s" ที่ระบุไม่มีอยู่</translation>
     </message>
@@ -10587,10 +11197,6 @@ Unable to restore backup of wallet.</source>
     <message>
         <source>There is no ScriptPubKeyManager for this address</source>
         <translation>ไม่มี ScriptPubKeyManager สำหรับที่อยู่นี้</translation>
-    </message>
-    <message>
-        <source>This is expected because you are running a pruned node.</source>
-        <translation>สิ่งนี้คาดว่าเพราะคุณกำลังดำเนินงาน pruned โหนด </translation>
     </message>
     <message>
         <source>This is the minimum transaction fee you pay on every transaction.</source>
@@ -10701,10 +11307,6 @@ Unable to restore backup of wallet.</source>
         <translation>ข้อผิดพลาดในการโหลดกระเป๋าเงิน กระเป๋าเงินต้องการให้ดาวน์โหลดบล็อก และซอฟต์แวร์ปัจจุบันไม่รองรับการโหลดกระเป๋าเงินในขณะที่กำลังดาวน์โหลดบล็อกแบบไม่เป็นลำดับเมื่อใช้ assumeutxo snapshots กระเป๋าเงินควรสามารถโหลดได้สำเร็จหลังจากการซิงค์โหนดถึงความสูง %s</translation>
     </message>
     <message>
-        <source>Error reading %s! All keys read correctly, but transaction data or address book entries might be missing or incorrect.</source>
-        <translation>เกิดข้อผิดพลาดในการอ่าน %s! คีย์ทั้งหมดอ่านได้อย่างถูกต้อง แต่ข้อมูลธุรกรรมหรือรายการสมุดที่อยู่อาจหายไปหรือไม่ถูกต้อง</translation>
-    </message>
-    <message>
         <source>Error reading %s! Transaction data may be missing or incorrect. Rescanning wallet.</source>
         <translation>เกิดข้อผิดพลาดในการอ่าน %s! ข้อมูลธุรกรรมอาจขาดหายหรือไม่ถูกต้อง กำลังสแกนกระเป๋าสตางค์ใหม่</translation>
     </message>
@@ -10801,10 +11403,6 @@ Unable to restore backup of wallet.</source>
         <translation>ไม่สามารถใช้ผู้รับ Platform ร่วมกับ payload ธุรกรรมพิเศษอื่นได้</translation>
     </message>
     <message>
-        <source>Please check that your computer's date and time are correct! If your clock is wrong, %s will not work properly.</source>
-        <translation>โปรดตรวจสอบว่าวันที่และเวลาของคอมพิวเตอร์ของคุณถูกต้อง! ถ้านาฬิกาของคุณไม่ตรง %s มันจะทำงานได้ไม่ถูกต้อง</translation>
-    </message>
-    <message>
         <source>Please contribute if you find %s useful. Visit %s for further information about the software.</source>
         <translation>โปรดให้การสนับสนุนหากคุณพบ %s ที่เป็นประโยชน์ ไปที่ %s เพื่อดูข้อมูลเพิ่มเติมเกี่ยวกับซอฟต์แวร์</translation>
     </message>
@@ -10819,10 +11417,6 @@ Unable to restore backup of wallet.</source>
     <message>
         <source>The automatic Tor onion service cannot use a wildcard onion bind because the Tor daemon wouldn't be able to forward incoming connections to us. Use a specific address such as -bind=127.0.0.1:&lt;port&gt;=onion, or disable the service with -listenonion=0.</source>
         <translation>บริการ Tor onion อัตโนมัติไม่สามารถใช้ onion bind แบบ wildcard ได้ เพราะ Tor daemon จะส่งต่อการเชื่อมต่อขาเข้ามายังเราไม่ได้ ให้ใช้ที่อยู่เฉพาะ เช่น -bind=127.0.0.1:&lt;port&gt;=onion หรือปิดบริการด้วย -listenonion=0</translation>
-    </message>
-    <message>
-        <source>The automatic Tor onion service requires a dedicated onion bind. Use a specific address such as -bind=127.0.0.1:&lt;port&gt;=onion, or disable the service with -listenonion=0.</source>
-        <translation>บริการ Tor onion อัตโนมัติต้องมี onion bind โดยเฉพาะ ให้ใช้ที่อยู่เฉพาะ เช่น -bind=127.0.0.1:&lt;port&gt;=onion หรือปิดบริการด้วย -listenonion=0</translation>
     </message>
     <message>
         <source>The inputs size exceeds the maximum weight. Please try sending a smaller amount or manually consolidating your wallet's UTXOs</source>
@@ -10843,10 +11437,6 @@ Unable to restore backup of wallet.</source>
     <message>
         <source>This is the transaction fee you may pay when fee estimates are not available.</source>
         <translation>นี่คือค่าธรรมเนียมการทำธุรกรรมที่คุณอาจจะต้องจ่าย เมื่อประมาณการค่าบริการไม่พร้อมใช้งาน</translation>
-    </message>
-    <message>
-        <source>Transaction index can't be disabled with governance validation enabled. Either start with -disablegovernance command line switch or enable transaction index.</source>
-        <translation>ไม่สามารถปิดดัชนีธุรกรรมได้เมื่อเปิดการตรวจสอบการกำกับดูแล โปรดเริ่มด้วยสวิตช์บรรทัดคำสั่ง -disablegovernance หรือเปิดดัชนีธุรกรรม</translation>
     </message>
     <message>
         <source>Transaction is non-standard (%s) and would not relay; sending to Platform addresses currently requires a node started with -acceptnonstdtxn=1</source>
@@ -10941,10 +11531,6 @@ Please try running the latest software version.
     <message>
         <source>-statsduration cannot be configured with a negative value.</source>
         <translation>-statsduration ไม่สามารถกำหนดค่าเป็นค่าลบได้</translation>
-    </message>
-    <message>
-        <source>A fatal internal error occurred, see debug.log for details</source>
-        <translation>เกิดข้อผิดพลาดภายในที่ร้ายแรงให้ดูที่ debug.log สำหรับรายละเอียด</translation>
     </message>
     <message>
         <source>Block verification was interrupted</source>
@@ -11123,12 +11709,148 @@ Please try running the latest software version.
         <translation>%s ถูกตั้งค่าสูงมาก! ค่าธรรมเนียมขนาดนี้อาจจ่ายในธุรกรรมเดียว</translation>
     </message>
     <message>
+        <source>-blockcompression=%d: levels above %d cost much more CPU per block for no measurable gain.</source>
+        <translation>-blockcompression=%d: ระดับที่สูงกว่า %d ใช้ CPU ต่อบล็อกมากขึ้นมากโดยไม่ได้ประโยชน์ที่วัดได้</translation>
+    </message>
+    <message>
+        <source>An assumeutxo snapshot chainstate is in use, which a masternode cannot run on. Restart without -masternodeblsprivkey until the snapshot has been validated and a restart has promoted it.</source>
+        <translation>กำลังใช้ chainstate จากสแนปช็อต assumeutxo ซึ่งมาสเตอร์โหนดทำงานบนนั้นไม่ได้ โปรดรีสตาร์ทโดยไม่ใช้ -masternodeblsprivkey จนกว่าสแนปช็อตจะผ่านการตรวจสอบและได้รับการเลื่อนระดับโดยการรีสตาร์ท</translation>
+    </message>
+    <message>
+        <source>An assumeutxo snapshot chainstate is in use, which a node watching quorums cannot run on. Restart without -watchquorums until the snapshot has been validated and a restart has promoted it.</source>
+        <translation>กำลังใช้ chainstate จากสแนปช็อต assumeutxo ซึ่งโหนดที่เฝ้าดูควอรัมทำงานบนนั้นไม่ได้ โปรดรีสตาร์ทโดยไม่ใช้ -watchquorums จนกว่าสแนปช็อตจะผ่านการตรวจสอบและได้รับการเลื่อนระดับโดยการรีสตาร์ท</translation>
+    </message>
+    <message>
+        <source>An assumeutxo snapshot chainstate is in use, which pruning would break. Restart without -prune until the snapshot has been validated and a restart has promoted it.</source>
+        <translation>กำลังใช้ chainstate จากสแนปช็อต assumeutxo ซึ่งการ prune จะทำให้เสียหาย โปรดรีสตาร์ทโดยไม่ใช้ -prune จนกว่าสแนปช็อตจะผ่านการตรวจสอบและได้รับการเลื่อนระดับโดยการรีสตาร์ท</translation>
+    </message>
+    <message>
         <source>Cannot provide specific connections and have addrman find outgoing connections at the same time.</source>
         <translation>ไม่สามารถให้การเชื่อมต่อเฉพาะและให้ addrman ค้นหาการเชื่อมต่อขาออกในเวลาเดียวกัน</translation>
     </message>
     <message>
+        <source>Error reading %s! All keys read correctly, but transaction data or address metadata may be missing or incorrect.</source>
+        <translation>เกิดข้อผิดพลาดในการอ่าน %s! อ่านคีย์ทั้งหมดได้ถูกต้อง แต่ข้อมูลธุรกรรมหรือข้อมูลเมตาของที่อยู่อาจขาดหายหรือไม่ถูกต้อง</translation>
+    </message>
+    <message>
+        <source>Error starting/committing db txn for wallet transactions removal process</source>
+        <translation>เกิดข้อผิดพลาดในการเริ่ม/คอมมิตธุรกรรมฐานข้อมูลสำหรับกระบวนการลบธุรกรรมของกระเป๋าสตางค์</translation>
+    </message>
+    <message>
+        <source>Failed to remove the snapshot Evo state directory. Remove it manually before restarting.</source>
+        <translation>ลบไดเร็กทอรี่สถานะ Evo ของสแนปช็อตไม่สำเร็จ โปรดลบด้วยตนเองก่อนรีสตาร์ท</translation>
+    </message>
+    <message>
+        <source>Governance is disabled because this node has already pruned the old blocks it needs to build the governance collateral index. Restart once with -reindex to enable governance; the blockchain will be downloaded again but the node stays pruned.</source>
+        <translation>การกำกับดูแลถูกปิดใช้งานเนื่องจากโหนดนี้ prune บล็อกเก่าที่จำเป็นต่อการสร้างดัชนีหลักประกันการกำกับดูแลไปแล้ว โปรดรีสตาร์ทหนึ่งครั้งด้วย -reindex เพื่อเปิดใช้งานการกำกับดูแล บล็อกเชนจะถูกดาวน์โหลดใหม่แต่โหนดยังคงเป็นแบบ prune</translation>
+    </message>
+    <message>
+        <source>Snapshot chainstate Evo state does not match its coins. Reindex is required.</source>
+        <translation>สถานะ Evo ของ chainstate สแนปช็อตไม่ตรงกับเหรียญของ chainstate นั้น ต้อง reindex</translation>
+    </message>
+    <message>
+        <source>The Evo state of a snapshot chainstate was merged, but its coins were not promoted. Restart with -reindex-chainstate.</source>
+        <translation>รวมสถานะ Evo ของ chainstate สแนปช็อตแล้ว แต่เหรียญยังไม่ได้รับการเลื่อนระดับ โปรดรีสตาร์ทด้วย -reindex-chainstate</translation>
+    </message>
+    <message>
+        <source>The block files contain zstd-compressed records, but this build has no zstd support. Use a build with zstd support, or restart with -reindex to re-download the blocks.</source>
+        <translation>ไฟล์บล็อกมีระเบียนที่บีบอัดด้วย zstd แต่บิลด์นี้ไม่รองรับ zstd โปรดใช้บิลด์ที่รองรับ zstd หรือรีสตาร์ทด้วย -reindex เพื่อดาวน์โหลดบล็อกใหม่</translation>
+    </message>
+    <message>
+        <source>The combination of the pre-selected inputs and the wallet automatic inputs selection exceeds the transaction maximum weight. Please try sending a smaller amount or manually consolidating your wallet's UTXOs</source>
+        <translation>อินพุตที่เลือกไว้ล่วงหน้ารวมกับอินพุตที่กระเป๋าสตางค์เลือกโดยอัตโนมัติเกินน้ำหนักสูงสุดของธุรกรรม โปรดลองส่งจำนวนที่น้อยลงหรือรวม UTXO ของกระเป๋าสตางค์ด้วยตนเอง</translation>
+    </message>
+    <message>
+        <source>Unconfirmed UTXOs are available, but spending them creates a chain of transactions that will be rejected by the mempool</source>
+        <translation>มี UTXO ที่ยังไม่ได้รับการยืนยัน แต่การใช้จ่ายจะสร้างสายธุรกรรมที่จะถูก mempool ปฏิเสธ</translation>
+    </message>
+    <message>
+        <source>Validating the -assumeutxo snapshot failed on this node's own data, which is unreadable or inconsistent (%s). The snapshot was not rejected. Restarting with -reindex-chainstate discards it and rebuilds the chainstate from blocks; restart with -reindex instead if block data is damaged.</source>
+        <translation>ตรวจสอบสแนปช็อต -assumeutxo ไม่สำเร็จเพราะข้อมูลของโหนดนี้เองอ่านไม่ได้หรือไม่สอดคล้องกัน (%s) สแนปช็อตไม่ได้ถูกปฏิเสธ การรีสตาร์ทด้วย -reindex-chainstate จะทิ้งสแนปช็อตและสร้าง chainstate ใหม่จากบล็อก หากข้อมูลบล็อกเสียหาย ให้รีสตาร์ทด้วย -reindex แทน</translation>
+    </message>
+    <message>
+        <source>Validating the -assumeutxo snapshot failed with an internal error (%s). The snapshot was not rejected. Please report this to %s. Restart with -reindex-chainstate to stop using the snapshot.</source>
+        <translation>ตรวจสอบสแนปช็อต -assumeutxo ไม่สำเร็จเนื่องจากข้อผิดพลาดภายใน (%s) สแนปช็อตไม่ได้ถูกปฏิเสธ โปรดรายงานปัญหานี้ไปที่ %s รีสตาร์ทด้วย -reindex-chainstate เพื่อหยุดใช้สแนปช็อต</translation>
+    </message>
+    <message>
+        <source>Your computer's date and time appear to be more than %d minutes out of sync with the network, this may lead to consensus failure. After you've confirmed your computer's clock, this message should no longer appear when you restart your node. Without a restart, it should stop showing automatically after you've connected to a sufficient number of new outbound peers, which may take some time. You can inspect the `timeoffset` field of the `getpeerinfo` and `getnetworkinfo` RPC methods to get more info.</source>
+        <translation>วันที่และเวลาของคอมพิวเตอร์ของคุณดูเหมือนจะคลาดเคลื่อนจากเครือข่ายมากกว่า %d นาที ซึ่งอาจทำให้เกิดความล้มเหลวด้านฉันทามติ หลังจากคุณตรวจสอบนาฬิกาของคอมพิวเตอร์แล้ว ข้อความนี้ไม่ควรปรากฏอีกเมื่อคุณรีสตาร์ทโหนด หากไม่รีสตาร์ท ข้อความควรหยุดแสดงเองหลังจากคุณเชื่อมต่อกับเพียร์ขาออกใหม่จำนวนมากพอ ซึ่งอาจใช้เวลาสักพัก คุณสามารถดูฟิลด์ `timeoffset` ของเมธอด RPC `getpeerinfo` และ `getnetworkinfo` เพื่อดูข้อมูลเพิ่มเติม</translation>
+    </message>
+    <message>
+        <source>whitebind may only be used for incoming connections ("out" was passed)</source>
+        <translation>whitebind ใช้ได้กับการเชื่อมต่อขาเข้าเท่านั้น (มีการส่งค่า "out")</translation>
+    </message>
+    <message>
+        <source>-assumeutxodata is only available on regtest.</source>
+        <translation>-assumeutxodata ใช้ได้เฉพาะบน regtest</translation>
+    </message>
+    <message>
+        <source>-blockcompression must be between 0 and %d.</source>
+        <translation>-blockcompression ต้องอยู่ระหว่าง 0 ถึง %d</translation>
+    </message>
+    <message>
+        <source>-blockcompression requires a build with zstd support.</source>
+        <translation>-blockcompression ต้องใช้บิลด์ที่รองรับ zstd</translation>
+    </message>
+    <message>
+        <source>Amount for a Platform address must be at least %s</source>
+        <translation>จำนวนเงินสำหรับที่อยู่ Platform ต้องอย่างน้อย %s</translation>
+    </message>
+    <message>
+        <source>Could not derive the asset lock funding key</source>
+        <translation>ไม่สามารถสร้างคีย์เงินทุนสำหรับ Asset Lock ได้</translation>
+    </message>
+    <message>
+        <source>Error: Could not add watchonly tx %s to watchonly wallet</source>
+        <translation>ข้อผิดพลาด: ไม่สามารถเพิ่มธุรกรรมแบบดูเท่านั้น %s ลงในกระเป๋าสตางค์แบบดูเท่านั้น</translation>
+    </message>
+    <message>
+        <source>Error: Could not delete watchonly transactions. </source>
+        <translation>ข้อผิดพลาด: ไม่สามารถลบธุรกรรมแบบดูเท่านั้น </translation>
+    </message>
+    <message>
+        <source>Error: Unable to read wallet's best block locator record</source>
+        <translation>ข้อผิดพลาด: ไม่สามารถอ่านระเบียนตัวระบุตำแหน่งบล็อกที่ดีที่สุดของกระเป๋าสตางค์ได้</translation>
+    </message>
+    <message>
+        <source>Error: Unable to write data to disk for wallet %s</source>
+        <translation>ข้อผิดพลาด: ไม่สามารถเขียนข้อมูลลงดิสก์สำหรับกระเป๋าสตางค์ %s</translation>
+    </message>
+    <message>
+        <source>Error: Unable to write solvable wallet best block locator record</source>
+        <translation>ข้อผิดพลาด: ไม่สามารถเขียนระเบียนตัวระบุตำแหน่งบล็อกที่ดีที่สุดของกระเป๋าสตางค์แบบแก้ได้</translation>
+    </message>
+    <message>
+        <source>Error: Unable to write watchonly wallet best block locator record</source>
+        <translation>ข้อผิดพลาด: ไม่สามารถเขียนระเบียนตัวระบุตำแหน่งบล็อกที่ดีที่สุดของกระเป๋าสตางค์แบบดูเท่านั้น</translation>
+    </message>
+    <message>
+        <source>Error: cannot remove legacy wallet records</source>
+        <translation>ข้อผิดพลาด: ไม่สามารถลบระเบียนกระเป๋าสตางค์แบบเดิมได้</translation>
+    </message>
+    <message>
+        <source>Error: database transaction cannot be executed for wallet %s</source>
+        <translation>ข้อผิดพลาด: ไม่สามารถดำเนินธุรกรรมฐานข้อมูลสำหรับกระเป๋าสตางค์ %s</translation>
+    </message>
+    <message>
+        <source>Failed to acquire rescan reserver during wallet initialization</source>
+        <translation>จองสิทธิ์การสแกนซ้ำระหว่างการเริ่มต้นกระเป๋าสตางค์ไม่สำเร็จ</translation>
+    </message>
+    <message>
+        <source>Failed to finish the promotion of the snapshot Evo state.</source>
+        <translation>เลื่อนระดับสถานะ Evo ของสแนปช็อตให้เสร็จสิ้นไม่สำเร็จ</translation>
+    </message>
+    <message>
+        <source>Failed to start indexes, shutting down..</source>
+        <translation>เริ่มดัชนีไม่สำเร็จ กำลังปิด..</translation>
+    </message>
+    <message>
         <source>Failed to upgrade Evo database</source>
         <translation>ล้มเหลวในการอัปเกรดฐานข้อมูล Evo</translation>
+    </message>
+    <message>
+        <source>Failure removing transaction: %s</source>
+        <translation>ลบธุรกรรมไม่สำเร็จ: %s</translation>
     </message>
     <message>
         <source>Host %s on unsupported network</source>
@@ -11141,6 +11863,10 @@ Please try running the latest software version.
     <message>
         <source>Invalid amount for %s=&lt;amount&gt;: '%s'</source>
         <translation>จำนวนเงินไม่ถูกต้องสำหรับ %s=&lt;amount&gt;: '%s'</translation>
+    </message>
+    <message>
+        <source>Invalid amount</source>
+        <translation>จำนวนเงินไม่ถูกต้อง</translation>
     </message>
     <message>
         <source>Invalid port specified in %s: '%s'</source>
@@ -11163,8 +11889,16 @@ Please try running the latest software version.
         <translation>ไม่มีข้อความก่อนตัวคั่น scheme URL มีรูปแบบไม่ถูกต้อง</translation>
     </message>
     <message>
+        <source>Only direction was set, no permissions: '%s'</source>
+        <translation>ตั้งค่าเฉพาะทิศทาง ไม่มีการอนุญาต: '%s'</translation>
+    </message>
+    <message>
         <source>Port must be between %d and %d, supplied %d</source>
         <translation>พอร์ตต้องอยู่ระหว่าง %d และ %d ระบุ %d</translation>
+    </message>
+    <message>
+        <source>Snapshot chainstate Evo state is missing. Reindex is required.</source>
+        <translation>ไม่มีสถานะ Evo ของ chainstate สแนปช็อต ต้อง reindex</translation>
     </message>
     <message>
         <source>Socket not initialized, cannot send message</source>
@@ -11183,12 +11917,24 @@ Please try running the latest software version.
         <translation>จำนวนเงินที่ทำธุรกรรมมีน้อยเกินไปที่จะจ่ายค่าธรรมเนียม</translation>
     </message>
     <message>
+        <source>The transactions removal process can only be executed within a db txn</source>
+        <translation>กระบวนการลบธุรกรรมดำเนินการได้ภายในธุรกรรมฐานข้อมูลเท่านั้น</translation>
+    </message>
+    <message>
         <source>This is experimental software.</source>
         <translation>นี่เป็นซอฟต์แวร์ทดลอง</translation>
     </message>
     <message>
+        <source>Transaction %s does not belong to this wallet</source>
+        <translation>ธุรกรรม %s ไม่ได้เป็นของกระเป๋าสตางค์นี้</translation>
+    </message>
+    <message>
         <source>Transaction amount too small</source>
         <translation>จำนวนธุรกรรมน้อยเกินไป</translation>
+    </message>
+    <message>
+        <source>Transaction could not be broadcast</source>
+        <translation>ไม่สามารถกระจายธุรกรรมได้</translation>
     </message>
     <message>
         <source>Transaction created successfully.</source>
@@ -11197,6 +11943,10 @@ Please try running the latest software version.
     <message>
         <source>Transaction fees are too high.</source>
         <translation>ค่าธรรมเนียมการทำธุรกรรมสูงเกินไป</translation>
+    </message>
+    <message>
+        <source>Transaction is non-standard (%s) and would not relay</source>
+        <translation>ธุรกรรมไม่เป็นไปตามมาตรฐาน (%s) และจะไม่ถูกรีเลย์</translation>
     </message>
     <message>
         <source>Transaction needs a change address, but we can't generate it.</source>
@@ -11243,6 +11993,10 @@ Please try running the latest software version.
         <translation>ไม่สามารถลงชื่อเข้าใช้ข้อความ spork ได้  คีย์ผิดหรือไม่?</translation>
     </message>
     <message>
+        <source>Unable to store the operator public keys</source>
+        <translation>ไม่สามารถจัดเก็บกุญแจสาธารณะของผู้ดำเนินการได้</translation>
+    </message>
+    <message>
         <source>Unable to unload the wallet before migrating</source>
         <translation>ไม่สามารถยกเลิกการโหลดกระเป๋าสตางค์ก่อนย้าย</translation>
     </message>
@@ -11265,6 +12019,10 @@ Please try running the latest software version.
     <message>
         <source>Unsupported logging category %s=%s.</source>
         <translation>การบันทึกประเภทที่ไม่ได้รับการสนับสนุน %s=%s</translation>
+    </message>
+    <message>
+        <source>Wallet file creation failed: %s</source>
+        <translation>สร้างไฟล์กระเป๋าสตางค์ไม่สำเร็จ: %s</translation>
     </message>
     <message>
         <source>Wallet is locked.</source>

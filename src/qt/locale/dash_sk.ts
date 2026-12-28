@@ -790,6 +790,42 @@
         <translation>Ctrl+Shift+D</translation>
     </message>
     <message>
+        <source>Zoom &amp;In</source>
+        <translation>&amp;Priblížiť</translation>
+    </message>
+    <message>
+        <source>Increase the font size</source>
+        <translation>Zväčšiť písmo</translation>
+    </message>
+    <message>
+        <source>Zoom &amp;Out</source>
+        <translation>&amp;Oddialiť</translation>
+    </message>
+    <message>
+        <source>Decrease the font size</source>
+        <translation>Zmenšiť písmo</translation>
+    </message>
+    <message>
+        <source>Ctrl+=</source>
+        <translation>Ctrl+=</translation>
+    </message>
+    <message>
+        <source>Ctrl+_</source>
+        <translation>Ctrl+_</translation>
+    </message>
+    <message>
+        <source>Reset &amp;Zoom</source>
+        <translation>Obnoviť pô&amp;vodné priblíženie</translation>
+    </message>
+    <message>
+        <source>Ctrl+0</source>
+        <translation>Ctrl+0</translation>
+    </message>
+    <message>
+        <source>Reset the font size to default</source>
+        <translation>Obnoviť predvolenú veľkosť písma</translation>
+    </message>
+    <message>
         <source>Ctrl+M</source>
         <translation>Ctrl+M</translation>
     </message>
@@ -1426,6 +1462,10 @@
         <translation>Najprv pripravte alebo vložte žiadosť.</translation>
     </message>
     <message>
+        <source>This dissolution cannot be approved.</source>
+        <translation>Toto rozpustenie nie je možné schváliť.</translation>
+    </message>
+    <message>
         <source>Every share must approve first (%1 of %2 so far).</source>
         <translation>Najprv musí každý podiel schváliť (zatiaľ %1 z %2).</translation>
     </message>
@@ -1879,6 +1919,17 @@
     </message>
 </context>
 <context>
+    <name>MasternodeDetailsDialog</name>
+    <message>
+        <source>Copy %1</source>
+        <translation>Kopírovať: %1</translation>
+    </message>
+    <message>
+        <source>Copy all details</source>
+        <translation>Kopírovať všetky podrobnosti</translation>
+    </message>
+</context>
+<context>
     <name>MasternodeList</name>
     <message>
         <source>Form</source>
@@ -2025,10 +2076,6 @@
         <translation>Správa zdieľaných masternódov nie je dostupná, kým uzol nie je pripravený.</translation>
     </message>
     <message>
-        <source>Shared masternodes require the v24 hard fork, which is not active on this network yet.</source>
-        <translation>Zdieľané masternódy vyžadujú hard fork v24, ktorý v tejto sieti zatiaľ nie je aktívny.</translation>
-    </message>
-    <message>
         <source>Create or continue a multi-party shared masternode registration session</source>
         <translation>Vytvoriť alebo pokračovať v relácii registrácie zdieľaného masternódu s viacerými stranami</translation>
     </message>
@@ -2107,6 +2154,10 @@
     <message>
         <source>Standby dissolution sent</source>
         <translation>Záložné rozpustenie odoslané</translation>
+    </message>
+    <message>
+        <source>These approvals carry no transaction of their own. Paste them into the window that is collecting approvals for it.</source>
+        <translation>Tieto schválenia neobsahujú samotnú transakciu. Vložte ich do okna, ktoré pre ňu zbiera schválenia.</translation>
     </message>
     <message>
         <source>Masternode not found</source>
@@ -2247,12 +2298,16 @@
         <translation>Sieť zatiaľ neakceptuje túto verziu transakcie. Počkajte na aktiváciu aktualizácie siete, ktorá ju zavádza.</translation>
     </message>
     <message>
-        <source>This feature is not active on the network yet. Wait for the network upgrade that introduces it to activate.</source>
-        <translation>Táto funkcia zatiaľ nie je v sieti aktívna. Počkajte na aktiváciu aktualizácie siete, ktorá ju zavádza.</translation>
-    </message>
-    <message>
         <source>A dissolution for this masternode is already pending.</source>
         <translation>Rozpustenie tohto masternódu už čaká na spracovanie.</translation>
+    </message>
+    <message>
+        <source>This transaction carries a lock time or a relative lock, which would delay when it can confirm, so this wallet does not approve it. Ask whoever prepared it for a transaction without one.</source>
+        <translation>Táto transakcia obsahuje čas uzamknutia alebo relatívne uzamknutie, ktoré by oddialilo jej potvrdenie, preto ju táto peňaženka neschváli. Požiadajte toho, kto ju pripravil, o transakciu bez uzamknutia.</translation>
+    </message>
+    <message>
+        <source>This dissolution pays a share less than the network requires: its full principal plus its part of any early-exit penalty. A dissolution that pays no penalty is accepted only once the early period has ended; if it has already ended, prepare a new dissolution.</source>
+        <translation>Toto rozpustenie vyplatí niektorému podielu menej, ako vyžaduje sieť, teda menej ako jeho celý vklad a jeho časť prípadnej pokuty za predčasný odchod. Rozpustenie bez pokuty sa prijme až po skončení úvodného obdobia; ak sa už skončilo, pripravte nové rozpustenie.</translation>
     </message>
     <message>
         <source>The transaction could not be funded.</source>
@@ -2290,12 +2345,12 @@ Odmietnutie sieťou: %1</translation>
 If this wallet contains any watchonly scripts, a new wallet will be created which contains those watchonly scripts.
 If this wallet contains any solvable but not watched scripts, a different and new wallet will be created which contains those scripts.
 
-The migration process will create a backup of the wallet before migrating. This backup file will be named &lt;wallet name&gt;-&lt;timestamp&gt;.legacy.bak and can be found in the directory for this wallet. In the event of an incorrect migration, the backup can be restored with the "Restore Wallet" functionality.</source>
+The migration process will create a backup of the wallet before migrating. This backup file will be named &lt;wallet name&gt;_&lt;timestamp&gt;.legacy.bak and can be found in the directory for this wallet. In the event of an incorrect migration, the backup can be restored with the "Restore Wallet" functionality.</source>
         <translation>Migráciou sa táto peňaženka prevedie na jednu alebo viac peňaženiek s deskriptormi. Bude potrebné vytvoriť novú zálohu peňaženky.
 Ak táto peňaženka obsahuje skripty iba na sledovanie, vytvorí sa nová peňaženka, ktorá tieto skripty obsahuje.
 Ak táto peňaženka obsahuje skripty, ktoré sú riešiteľné, ale nie sledované, vytvorí sa iná nová peňaženka, ktorá tieto skripty obsahuje.
 
-Počas migrácie sa pred jej začiatkom vytvorí záloha peňaženky. Tento záložný súbor sa bude volať &lt;názov peňaženky&gt;-&lt;časová pečiatka&gt;.legacy.bak a nájdete ho v priečinku tejto peňaženky. V prípade nesprávnej migrácie je možné zálohu obnoviť pomocou funkcie „Obnoviť peňaženku“.</translation>
+Počas migrácie sa pred jej začiatkom vytvorí záloha peňaženky. Tento záložný súbor sa bude volať &lt;názov peňaženky&gt;_&lt;časová pečiatka&gt;.legacy.bak a nájdete ho v priečinku tejto peňaženky. V prípade nesprávnej migrácie je možné zálohu obnoviť pomocou funkcie „Obnoviť peňaženku“.</translation>
     </message>
     <message>
         <source>Migrate Wallet</source>
@@ -2477,10 +2532,6 @@ Počas migrácie sa pred jej začiatkom vytvorí záloha peňaženky. Tento zál
         <translation>Súbor relácie sa nepodarilo spracovať: %1</translation>
     </message>
     <message>
-        <source>A shared masternode needs between %1 and %2 shares (currently %3).</source>
-        <translation>Zdieľaný masternód potrebuje %1 až %2 podielov (momentálne %3).</translation>
-    </message>
-    <message>
         <source>The voting address must be a valid P2PKH address.</source>
         <translation>Hlasovacia adresa musí byť platná adresa P2PKH.</translation>
     </message>
@@ -2491,14 +2542,6 @@ Počas migrácie sa pred jej začiatkom vytvorí záloha peňaženky. Tento zál
     <message>
         <source>the owner address must be a valid P2PKH address.</source>
         <translation>adresa vlastníka musí byť platná adresa P2PKH.</translation>
-    </message>
-    <message>
-        <source>the owner address is already used by share %1. Every owner key must be unique.</source>
-        <translation>adresa vlastníka sa už používa v podiele %1. Každý kľúč vlastníka musí byť jedinečný.</translation>
-    </message>
-    <message>
-        <source>the amount must be between %1 and %2.</source>
-        <translation>suma musí byť medzi %1 a %2.</translation>
     </message>
     <message>
         <source>refund</source>
@@ -2513,32 +2556,48 @@ Počas migrácie sa pred jej začiatkom vytvorí záloha peňaženky. Tento zál
         <translation>adresa %1 musí byť platná adresa P2PKH alebo P2SH.</translation>
     </message>
     <message>
-        <source>the refund address is already used by share %1. Every refund address must be unique.</source>
-        <translation>adresa na vrátenie sa už používa v podiele %1. Každá adresa na vrátenie musí byť jedinečná.</translation>
-    </message>
-    <message>
-        <source>the %1 address must not be the voting address.</source>
-        <translation>adresa %1 nesmie byť hlasovacou adresou.</translation>
-    </message>
-    <message>
-        <source>the %1 address must not be share %2's owner address.</source>
-        <translation>adresa %1 nesmie byť adresou vlastníka podielu %2.</translation>
-    </message>
-    <message>
-        <source>The share amounts must sum to exactly %1 (currently %2).</source>
-        <translation>Sumy podielov sa musia sčítať presne na %1 (momentálne %2).</translation>
-    </message>
-    <message>
         <source>The early period must be at most %1 blocks (about two years).</source>
         <translation>Úvodné obdobie môže mať najviac %1 blokov (približne dva roky).</translation>
     </message>
     <message>
-        <source>The early penalty cannot be negative.</source>
-        <translation>Predčasná pokuta nemôže byť záporná.</translation>
+        <source>A shared masternode needs between %1 and %2 shares.</source>
+        <translation>Zdieľaný masternód potrebuje %1 až %2 podielov.</translation>
+    </message>
+    <message>
+        <source>Every share amount must be between %1 and %2.</source>
+        <translation>Suma každého podielu musí byť medzi %1 a %2.</translation>
+    </message>
+    <message>
+        <source>The share amounts must sum to exactly %1.</source>
+        <translation>Súčet súm podielov musí byť presne %1.</translation>
+    </message>
+    <message>
+        <source>Every share needs its own, non-empty owner address.</source>
+        <translation>Každý podiel potrebuje vlastnú, neprázdnu adresu vlastníka.</translation>
+    </message>
+    <message>
+        <source>Every refund address must be unique.</source>
+        <translation>Každá adresa na vrátenie musí byť jedinečná.</translation>
+    </message>
+    <message>
+        <source>Every refund and reward address must be a valid P2PKH or P2SH address.</source>
+        <translation>Každá adresa na vrátenie a adresa odmeny musí byť platná adresa P2PKH alebo P2SH.</translation>
+    </message>
+    <message>
+        <source>A refund or reward address must not be the voting address or any share's owner address.</source>
+        <translation>Adresa na vrátenie ani adresa odmeny nesmie byť hlasovacou adresou ani adresou vlastníka žiadneho podielu.</translation>
+    </message>
+    <message>
+        <source>Set the early penalty to 0 when there is no early period.</source>
+        <translation>Ak nie je úvodné obdobie, nastavte pokutu za predčasný odchod na 0.</translation>
     </message>
     <message>
         <source>The early penalty must be below the smallest share amount (%1).</source>
         <translation>Predčasná pokuta musí byť nižšia ako najmenšia suma podielu (%1).</translation>
+    </message>
+    <message>
+        <source>The share table is not valid (%1).</source>
+        <translation>Tabuľka podielov nie je platná (%1).</translation>
     </message>
     <message>
         <source>Funding can only be changed while the session is editable. Unlock the terms first (this discards all collected approvals).</source>
@@ -3268,10 +3327,6 @@ Počas migrácie sa pred jej začiatkom vytvorí záloha peňaženky. Tento zál
         <translation>Ponechať vlastnú &amp;adresu pre výdavok</translation>
     </message>
     <message>
-        <source>Show additional tab listing all your masternodes in first sub-tab&lt;br/&gt;and all masternodes on the network in second sub-tab.</source>
-        <translation>Zobraziť dodatočnú záložku, ktorá vypíše všetky vaše masternódy v prvej pod-zložke&lt;br/&gt;- a všetky masternódy v druhej pod-zložke. </translation>
-    </message>
-    <message>
         <source>Show Masternodes Tab</source>
         <translation>Ukázať záložku masternódov</translation>
     </message>
@@ -3408,14 +3463,6 @@ Počas migrácie sa pred jej začiatkom vytvorí záloha peňaženky. Tento zál
         <translation>Maximum</translation>
     </message>
     <message>
-        <source>Automatically open the Dash Core client port on the router. This only works when your router supports UPnP and it is enabled.</source>
-        <translation>Automaticky otvoriť na smerovači port pre Dash Core klient. Toto funguje iba ak váš smerovač  podporuje UPnP a je povolené</translation>
-    </message>
-    <message>
-        <source>Map port using NA&amp;T-PMP</source>
-        <translation>Mapovať port pomocou NA&amp;T-PMP</translation>
-    </message>
-    <message>
         <source>Accept connections from outside.</source>
         <translation>Prijímať spojenia zvonka.</translation>
     </message>
@@ -3486,14 +3533,6 @@ https://explore.transifex.com/dash/dash/</translation>
         <translation>Povolenie orezávania výrazne znižuje miesto na disku potrebné na ukladanie transakcií. Všetky bloky sú stále plne overené. Vrátenie tohto nastavenia si vyžaduje opätovné stiahnutie celého blockchainu.</translation>
     </message>
     <message>
-        <source>Map port using &amp;UPnP</source>
-        <translation>Mapovať port pomocou &amp;UPnP</translation>
-    </message>
-    <message>
-        <source>Automatically open the Dash Core client port on the router. This only works when your router supports NAT-PMP and it is enabled. The external port could be random.</source>
-        <translation>Automaticky otvoriť na smerovači port pre Dash Core klient. Toto funguje iba ak váš smerovač podporuje NAT-PMP a je povolené. Externý port môže byť náhodný.</translation>
-    </message>
-    <message>
         <source>Proxy &amp;IP:</source>
         <translation>Proxy &amp;IP:</translation>
     </message>
@@ -3542,6 +3581,14 @@ https://explore.transifex.com/dash/dash/</translation>
         <translation>&amp;Zobrazenie</translation>
     </message>
     <message>
+        <source>Automatically open the Dash Core client port on the router. This only works when your router supports PCP or NAT-PMP and it is enabled. The external port could be random.</source>
+        <translation>Automaticky otvoriť na smerovači port pre klienta Dash Core. Toto funguje iba vtedy, ak váš smerovač podporuje PCP alebo NAT-PMP a táto funkcia je povolená. Externý port môže byť náhodný.</translation>
+    </message>
+    <message>
+        <source>Map port using PCP or NA&amp;T-PMP</source>
+        <translation>Mapovať port pomocou PCP alebo NA&amp;T-PMP</translation>
+    </message>
+    <message>
         <source>Connect to the Dash network through a separate SOCKS5 proxy for Tor onion services.</source>
         <translation>Pripojiť sa k sieti Dash cez samostatné SOCKS5 proxy pre Tor onion služby.</translation>
     </message>
@@ -3556,6 +3603,10 @@ https://explore.transifex.com/dash/dash/</translation>
     <message>
         <source>The user interface language can be set here. This setting will take effect after restarting %1.</source>
         <translation>Jazyk uživateľského rozhrania sa dá nastaviť tu. Toto nastavenie sa uplatní až po reštarte %1.</translation>
+    </message>
+    <message>
+        <source>Show an additional tab listing all masternodes on the network. Use the Owned checkbox to show only masternodes this wallet has keys for.</source>
+        <translation>Zobraziť ďalšiu kartu so zoznamom všetkých masternódov v sieti. Zaškrtnutím políčka „Vlastnené“ zobrazíte iba masternódy, ku ktorým má táto peňaženka kľúče.</translation>
     </message>
     <message>
         <source>&amp;Unit to show amounts in:</source>
@@ -3941,6 +3992,10 @@ https://explore.transifex.com/dash/dash/</translation>
         <translation>Čiastočne podpísaná transakcia (binárna)</translation>
     </message>
     <message>
+        <source>Failed to save PSBT to disk.</source>
+        <translation>PSBT sa nepodarilo uložiť na disk.</translation>
+    </message>
+    <message>
         <source>PSBT saved to disk.</source>
         <translation>PSBT uložené na disk.</translation>
     </message>
@@ -4146,6 +4201,10 @@ Kvôli ukončeniu podpory by ste mali požiadať obchodníka, aby vám poskytol 
     <message>
         <source>Create Proposal</source>
         <translation>Vytvoriť návrh</translation>
+    </message>
+    <message>
+        <source>Voting deadline has passed for this date</source>
+        <translation>Termín hlasovania pre tento dátum uplynul</translation>
     </message>
     <message>
         <source>All fields are mandatory</source>
@@ -4585,6 +4644,10 @@ Chcete pokračovať?</translation>
         <translation>Pripravené na vysielanie, skontrolujte dialóg "Obnoviť návrh"</translation>
     </message>
     <message>
+        <source>Estimated superblocks left in the proposal's payment window</source>
+        <translation>Odhadovaný počet superblokov zostávajúcich v platobnom období návrhu</translation>
+    </message>
+    <message>
         <source>%1 Yes, %2 No, %3 Abstain, %4</source>
         <translation>%1 Áno, %2 Nie, %3 Zdržanie sa, %4</translation>
     </message>
@@ -4615,6 +4678,10 @@ Chcete pokračovať?</translation>
     <message>
         <source>End</source>
         <translation>Koniec</translation>
+    </message>
+    <message>
+        <source>Payments Left</source>
+        <translation>Zostávajúce platby</translation>
     </message>
     <message>
         <source>Amount</source>
@@ -4845,26 +4912,31 @@ Chcete pokračovať?</translation>
     </message>
     <message>
         <source>IPv4</source>
+        <comment>network name</comment>
         <extracomment>Name of IPv4 network in peer info</extracomment>
         <translation>IPv4</translation>
     </message>
     <message>
         <source>IPv6</source>
+        <comment>network name</comment>
         <extracomment>Name of IPv6 network in peer info</extracomment>
         <translation>IPv6</translation>
     </message>
     <message>
         <source>Onion</source>
+        <comment>network name</comment>
         <extracomment>Name of Tor network in peer info</extracomment>
         <translation>Onion</translation>
     </message>
     <message>
         <source>I2P</source>
+        <comment>network name</comment>
         <extracomment>Name of I2P network in peer info</extracomment>
         <translation>I2P</translation>
     </message>
     <message>
         <source>CJDNS</source>
+        <comment>network name</comment>
         <extracomment>Name of CJDNS network in peer info</extracomment>
         <translation>CJDNS</translation>
     </message>
@@ -4902,6 +4974,11 @@ Chcete pokračovať?</translation>
         <source>Address Fetch</source>
         <extracomment>Short-lived peer connection type that solicits known addresses from a peer.</extracomment>
         <translation>Získanie adries</translation>
+    </message>
+    <message>
+        <source>Private Broadcast</source>
+        <extracomment>Short-lived peer connection type that is used for broadcasting privacy-sensitive data.</extracomment>
+        <translation>Súkromné vysielanie</translation>
     </message>
     <message>
         <source>%1 d</source>
@@ -5036,8 +5113,16 @@ Chcete pokračovať?</translation>
         <translation>ŽIADNE</translation>
     </message>
     <message>
+        <source>Masternode</source>
+        <translation>Masternód</translation>
+    </message>
+    <message>
         <source>ProTx Hash</source>
         <translation>Hash ProTx</translation>
+    </message>
+    <message>
+        <source>Keys and Addresses</source>
+        <translation>Kľúče a adresy</translation>
     </message>
     <message>
         <source>Public Key Operator</source>
@@ -5054,6 +5139,10 @@ Chcete pokračovať?</translation>
     <message>
         <source>Voting Address</source>
         <translation>Adresa hlasovania</translation>
+    </message>
+    <message>
+        <source>Collateral</source>
+        <translation>Zábezpeka</translation>
     </message>
     <message>
         <source>Collateral Address</source>
@@ -5088,40 +5177,12 @@ Chcete pokračovať?</translation>
         <translation>Odmena operátora</translation>
     </message>
     <message>
-        <source>Shares</source>
-        <translation>Podiely</translation>
-    </message>
-    <message>
-        <source>Participant</source>
-        <translation>Účastník</translation>
-    </message>
-    <message>
-        <source>Addresses</source>
-        <translation>Adresy</translation>
-    </message>
-    <message>
         <source>Share %1</source>
         <translation>Podiel %1</translation>
     </message>
     <message>
-        <source>you</source>
-        <translation>vy</translation>
-    </message>
-    <message>
         <source>same as refund</source>
         <translation>rovnaká ako adresa na vrátenie</translation>
-    </message>
-    <message>
-        <source>Owner</source>
-        <translation>Vlastník</translation>
-    </message>
-    <message>
-        <source>Reward</source>
-        <translation>Odmena</translation>
-    </message>
-    <message>
-        <source>Refund</source>
-        <translation>Vrátenie</translation>
     </message>
     <message>
         <source>Early period</source>
@@ -5130,18 +5191,6 @@ Chcete pokračovať?</translation>
     <message>
         <source>none</source>
         <translation>žiadne</translation>
-    </message>
-    <message>
-        <source>ends block %1</source>
-        <translation>končí blokom %1</translation>
-    </message>
-    <message>
-        <source>ends block %1 (about %2 from now)</source>
-        <translation>končí blokom %1 (približne o %2)</translation>
-    </message>
-    <message>
-        <source>ended (block %1)</source>
-        <translation>skončilo (blok %1)</translation>
     </message>
     <message>
         <source>Early-exit penalty</source>
@@ -5160,6 +5209,38 @@ Chcete pokračovať?</translation>
         <translation>Záložné rozpustenie</translation>
     </message>
     <message>
+        <source>Share %1 (you)</source>
+        <translation>Podiel %1 (vy)</translation>
+    </message>
+    <message>
+        <source>Reward Address</source>
+        <translation>Adresa odmeny</translation>
+    </message>
+    <message>
+        <source>Refund Address</source>
+        <translation>Adresa na vrátenie</translation>
+    </message>
+    <message>
+        <source>Shared Masternode Terms</source>
+        <translation>Podmienky zdieľaného masternódu</translation>
+    </message>
+    <message>
+        <source>ended</source>
+        <translation>skončilo</translation>
+    </message>
+    <message>
+        <source>about %1 from now</source>
+        <translation>asi o %1</translation>
+    </message>
+    <message>
+        <source>Early Period Ends</source>
+        <translation>Koniec úvodného obdobia</translation>
+    </message>
+    <message>
+        <source>Network</source>
+        <translation>Sieť</translation>
+    </message>
+    <message>
         <source>Network Addresses</source>
         <translation>Sieťové adresy</translation>
     </message>
@@ -5174,6 +5255,10 @@ Chcete pokračovať?</translation>
     <message>
         <source>Platform Node ID</source>
         <translation>ID uzla platformy</translation>
+    </message>
+    <message>
+        <source>Proof of Service</source>
+        <translation>Dôkaz o službe</translation>
     </message>
     <message>
         <source>PoSe Penalty</source>
@@ -5747,6 +5832,11 @@ Chcete pokračovať?</translation>
         <translation>Vykonávanie príkazu použitím peňaženky "%1"</translation>
     </message>
     <message>
+        <source>Private broadcast: short-lived, for broadcasting privacy-sensitive transactions</source>
+        <extracomment>Explanatory text for a short-lived outbound peer connection that is used to broadcast privacy-sensitive data (like our transactions).</extracomment>
+        <translation>Súkromné vysielanie: krátkodobé spojenie na odvysielanie transakcií citlivých na súkromie</translation>
+    </message>
+    <message>
         <source>detecting: peer could be v1 or v2</source>
         <extracomment>Explanatory text for "detecting" transport type.</extracomment>
         <translation>detekuje sa: peer môže byť v1 alebo v2</translation>
@@ -5820,6 +5910,10 @@ Pre viac informácií o používaní tejto konzoly zadajte %6.
     <message>
         <source>Verified Masternode</source>
         <translation>Overený masternód</translation>
+    </message>
+    <message>
+        <source>Node window - [%1]</source>
+        <translation>Okno uzla - [%1]</translation>
     </message>
     <message>
         <source>Yes</source>
@@ -6784,6 +6878,10 @@ Pre viac informácií o používaní tejto konzoly zadajte %6.
         <translation>Kľúč operátora:</translation>
     </message>
     <message>
+        <source>The fee is paid from this address of your wallet.</source>
+        <translation>Poplatok sa hradí z tejto adresy vašej peňaženky.</translation>
+    </message>
+    <message>
         <source>Automatic uses the current operator payout, then the masternode payout. Select an address only to override that choice.</source>
         <translation>Automatická voľba použije aktuálnu výplatu operátora a potom výplatu masternódu. Adresu vyberte iba vtedy, ak chcete túto voľbu prepísať.</translation>
     </message>
@@ -6798,6 +6896,10 @@ Pre viac informácií o používaní tejto konzoly zadajte %6.
     <message>
         <source>Revoke</source>
         <translation>Odvolať</translation>
+    </message>
+    <message>
+        <source>Select a wallet address with funds to pay the transaction fee.</source>
+        <translation>Vyberte adresu peňaženky s prostriedkami na úhradu transakčného poplatku.</translation>
     </message>
 </context>
 <context>
@@ -7159,12 +7261,21 @@ Pre viac informácií o používaní tejto konzoly zadajte %6.
     </message>
     <message>
         <source>Unsigned Transaction</source>
+        <comment>PSBT copied</comment>
         <extracomment>Caption of "PSBT has been copied" messagebox</extracomment>
         <translation>Nepodpísaná transakcia</translation>
     </message>
     <message>
         <source>The PSBT has been copied to the clipboard. You can also save it.</source>
         <translation>PSBT bola skopírovaná do schránky. Môžete ju tiež uložiť.</translation>
+    </message>
+    <message>
+        <source>PSBT save failed</source>
+        <translation>Uloženie PSBT zlyhalo</translation>
+    </message>
+    <message>
+        <source>Failed to save PSBT to disk</source>
+        <translation>PSBT sa nepodarilo uložiť na disk</translation>
     </message>
     <message>
         <source>PSBT saved to disk</source>
@@ -7287,6 +7398,10 @@ Pre viac informácií o používaní tejto konzoly zadajte %6.
     <message>
         <source>Transaction creation failed!</source>
         <translation>Vytvorenie transakcie zlyhalo!</translation>
+    </message>
+    <message>
+        <source>The transaction was not sent: %1</source>
+        <translation>Transakcia nebola odoslaná: %1</translation>
     </message>
     <message>
         <source>A fee higher than %1 is considered an absurdly high fee.</source>
@@ -7532,6 +7647,10 @@ Pre viac informácií o používaní tejto konzoly zadajte %6.
     <message>
         <source>Remove</source>
         <translation>Odstrániť</translation>
+    </message>
+    <message>
+        <source>Your coins are reserved for this row. Release them on the contribution page before removing it.</source>
+        <translation>Vaše mince sú rezervované pre tento riadok. Pred jeho odstránením ich uvoľnite na stránke príspevku.</translation>
     </message>
     <message>
         <source>Masternode settings</source>
@@ -7806,6 +7925,14 @@ Pre viac informácií o používaní tejto konzoly zadajte %6.
         <translation>Uvoľniť moje mince</translation>
     </message>
     <message>
+        <source>%1 is already the service address of a registered masternode. Every service address must be unique on the network.</source>
+        <translation>%1 už je adresou služby zaregistrovaného masternódu. Každá adresa služby musí byť v sieti jedinečná.</translation>
+    </message>
+    <message>
+        <source>Copy My Reply</source>
+        <translation>Kopírovať moju odpoveď</translation>
+    </message>
+    <message>
         <source>Shared masternode registered</source>
         <translation>Zdieľaný masternód zaregistrovaný</translation>
     </message>
@@ -7890,24 +8017,12 @@ Pre viac informácií o používaní tejto konzoly zadajte %6.
         <translation>Táto peňaženka nemôže podpisovať. Môžete si to pozrieť, ale nemôžete sa zúčastniť.</translation>
     </message>
     <message>
-        <source>A shared masternode needs between %1 and %2 participants.</source>
-        <translation>Zdieľaný masternód potrebuje %1 až %2 účastníkov.</translation>
-    </message>
-    <message>
         <source>Enter a name for participant %1.</source>
         <translation>Zadajte meno účastníka %1.</translation>
     </message>
     <message>
         <source>The name "%1" is used twice.</source>
         <translation>Meno „%1“ sa použilo dvakrát.</translation>
-    </message>
-    <message>
-        <source>Each share is at least %1.</source>
-        <translation>Každý podiel je aspoň %1.</translation>
-    </message>
-    <message>
-        <source>The amounts add up to %1; they must be exactly %2.</source>
-        <translation>Sumy dávajú dokopy %1; musia byť presne %2.</translation>
     </message>
     <message>
         <source>Select the participant that is you.</source>
@@ -7922,14 +8037,6 @@ Pre viac informácií o používaní tejto konzoly zadajte %6.
         <translation>Zadajte platnú hlasovaciu adresu (P2PKH).</translation>
     </message>
     <message>
-        <source>Set the early-exit penalty to 0 when there is no early period.</source>
-        <translation>Ak nie je úvodné obdobie, nastavte pokutu za predčasný odchod na 0.</translation>
-    </message>
-    <message>
-        <source>The early-exit penalty must be less than the smallest share (%1).</source>
-        <translation>Pokuta za predčasný odchod musí byť menšia ako najmenší podiel (%1).</translation>
-    </message>
-    <message>
         <source>Enter a valid owner address (P2PKH).</source>
         <translation>Zadajte platnú adresu vlastníka (P2PKH).</translation>
     </message>
@@ -7940,6 +8047,18 @@ Pre viac informácií o používaní tejto konzoly zadajte %6.
     <message>
         <source>Enter a valid reward address (P2PKH or P2SH), or leave it empty.</source>
         <translation>Zadajte platnú adresu odmeny (P2PKH alebo P2SH) alebo ju ponechajte prázdnu.</translation>
+    </message>
+    <message>
+        <source>%1 already pays a refund or reward to this owner address. The owner address must differ from every refund and reward address.</source>
+        <translation>%1 už používa túto adresu vlastníka na vrátenie alebo odmenu. Adresa vlastníka sa musí líšiť od každej adresy na vrátenie a adresy odmeny.</translation>
+    </message>
+    <message>
+        <source>The refund address must differ from the voting address and every owner address.</source>
+        <translation>Adresa na vrátenie sa musí líšiť od hlasovacej adresy a od každej adresy vlastníka.</translation>
+    </message>
+    <message>
+        <source>%1 already uses this refund address. Every refund address must be unique.</source>
+        <translation>%1 už používa túto adresu na vrátenie. Každá adresa na vrátenie musí byť jedinečná.</translation>
     </message>
     <message>
         <source>The reward address must differ from the voting address and every owner address.</source>
@@ -7980,6 +8099,10 @@ Pre viac informácií o používaní tejto konzoly zadajte %6.
     <message>
         <source>Retry</source>
         <translation>Skúsiť znova</translation>
+    </message>
+    <message>
+        <source>Reserve and Sign</source>
+        <translation>Rezervovať a podpísať</translation>
     </message>
     <message>
         <source>Sign and Copy Reply</source>
@@ -8050,8 +8173,16 @@ Pre viac informácií o používaní tejto konzoly zadajte %6.
         <translation>Pri nulovej pokute úvodné obdobie nemá žiadny účinok: ktokoľvek môže masternód kedykoľvek rozpustiť samostatne a nič nezaplatí.</translation>
     </message>
     <message>
+        <source>Choose your share…</source>
+        <translation>Vyberte svoj podiel…</translation>
+    </message>
+    <message>
         <source>Share %1 of %2 — %3 — %4</source>
         <translation>Podiel %1 z %2 — %3 — %4</translation>
+    </message>
+    <message>
+        <source>%1 (taken)</source>
+        <translation>%1 (obsadený)</translation>
     </message>
     <message>
         <source>Share %1 of %2 — %3 (you)</source>
@@ -8072,6 +8203,26 @@ Pre viac informácií o používaní tejto konzoly zadajte %6.
     <message>
         <source>Uses %1 (%2), with no change left over.</source>
         <translation>Použije %1 (%2), bez zvyšku.</translation>
+    </message>
+    <message>
+        <source>These coins pay %1 beyond your share, not the %2 Network fee shown below.</source>
+        <translation>Tieto mince hradia %1 nad rámec vášho podielu, nie sieťový poplatok %2 uvedený nižšie.</translation>
+    </message>
+    <message>
+        <source>To change your addresses or the network fee, release the coins first.</source>
+        <translation>Ak chcete zmeniť svoje adresy alebo sieťový poplatok, najprv uvoľnite mince.</translation>
+    </message>
+    <message>
+        <source>To change your addresses, release the coins first.</source>
+        <translation>Ak chcete zmeniť svoje adresy, najprv uvoľnite mince.</translation>
+    </message>
+    <message>
+        <source>Uses %1 (%2) as reserved before; change %3 returns to the same address of yours.</source>
+        <translation>Použije %1 (%2) podľa predchádzajúcej rezervácie; zvyšok %3 sa vráti na tú istú vašu adresu.</translation>
+    </message>
+    <message>
+        <source>Uses %1 (%2) as reserved before, with no change left over.</source>
+        <translation>Použije %1 (%2) podľa predchádzajúcej rezervácie, bez zvyšku.</translation>
     </message>
     <message>
         <source>Everyone reviews these exact terms and approves once. Send the same message to all.</source>
@@ -8096,6 +8247,10 @@ Pre viac informácií o používaní tejto konzoly zadajte %6.
     <message>
         <source>Signs your %1 share. Nothing is broadcast by you.</source>
         <translation>Podpíše váš podiel %1. Vy nič nevysielate.</translation>
+    </message>
+    <message>
+        <source>✓ Your approval covers every amount, address, key and exit term below, and none of them has changed since. Participant names, "Node run by" and the Identity section are notes it does not cover.</source>
+        <translation>✓ Vaše schválenie sa vzťahuje na všetky sumy, adresy, kľúče a podmienky odchodu uvedené nižšie a nič z toho sa odvtedy nezmenilo. Mená účastníkov, údaj „Uzol prevádzkuje“ a sekcia „Identita“ sú poznámky, na ktoré sa nevzťahuje.</translation>
     </message>
     <message>
         <source>You sent: %1 · Code %2 · %3</source>
@@ -8250,6 +8405,10 @@ Pre viac informácií o používaní tejto konzoly zadajte %6.
         <translation>Podpísaný príspevok</translation>
     </message>
     <message>
+        <source>All participants approved. Your coins were released, so nothing was signed. Press "Reserve and Sign" to reserve them again and continue.</source>
+        <translation>Všetci účastníci schválili. Vaše mince boli uvoľnené, takže sa nič nepodpísalo. Stlačením „Rezervovať a podpísať“ ich znova rezervujte a pokračujte.</translation>
+    </message>
+    <message>
         <source>Unlock the terms?</source>
         <translation>Odomknúť podmienky?</translation>
     </message>
@@ -8266,16 +8425,16 @@ Pre viac informácií o používaní tejto konzoly zadajte %6.
         <translation>Účastníci: %1</translation>
     </message>
     <message>
+        <source>Transaction ID: %1</source>
+        <translation>ID transakcie: %1</translation>
+    </message>
+    <message>
         <source>Confirm shared masternode registration</source>
         <translation>Potvrdiť registráciu zdieľaného masternódu</translation>
     </message>
     <message>
         <source>Broadcast this shared masternode registration?</source>
         <translation>Odvysielať túto registráciu zdieľaného masternódu?</translation>
-    </message>
-    <message>
-        <source>Session %1 · Code %2</source>
-        <translation>Relácia %1 · Kód %2</translation>
     </message>
     <message>
         <source>Broadcast failed: %1</source>
@@ -8322,8 +8481,32 @@ Pre viac informácií o používaní tejto konzoly zadajte %6.
         <translation>Súbor %1 sa nepodarilo otvoriť na čítanie.</translation>
     </message>
     <message>
+        <source>These approvals carry no transaction of their own. Paste them into the window that is collecting approvals for it.</source>
+        <translation>Tieto schválenia neobsahujú samotnú transakciu. Vložte ich do okna, ktoré pre ňu zbiera schválenia.</translation>
+    </message>
+    <message>
         <source>This message is about an existing masternode. Open it from the Masternodes list.</source>
         <translation>Táto správa sa týka existujúceho masternódu. Otvorte ju zo zoznamu Masternódy.</translation>
+    </message>
+    <message>
+        <source>These approvals are for a registration whose terms are locked. Open the session that collects its approvals first.</source>
+        <translation>Tieto schválenia patria k registrácii, ktorej podmienky sú uzamknuté. Najprv otvorte reláciu, ktorá zbiera jej schválenia.</translation>
+    </message>
+    <message>
+        <source>This registration already has every approval.</source>
+        <translation>Táto registrácia už má všetky schválenia.</translation>
+    </message>
+    <message>
+        <source>An approval is missing its share number or its signature.</source>
+        <translation>Schváleniu chýba číslo podielu alebo podpis.</translation>
+    </message>
+    <message>
+        <source>An approval has an unreadable share number.</source>
+        <translation>Schválenie má nečitateľné číslo podielu.</translation>
+    </message>
+    <message>
+        <source>Received %1 from the console</source>
+        <translation>Prijaté z konzoly: %1</translation>
     </message>
     <message>
         <source>Signatures not counted</source>
@@ -8334,8 +8517,32 @@ Pre viac informácií o používaní tejto konzoly zadajte %6.
         <translation>Prijaté: %1 · Kód %2</translation>
     </message>
     <message>
+        <source>This newer invitation changes your share (%1), so it was not loaded. If you agreed to that change, close this window and open the new invitation to review it. Otherwise ask %2 to send an invitation with your share unchanged.</source>
+        <translation>Táto novšia pozvánka mení váš podiel (%1), preto nebola načítaná. Ak ste s touto zmenou súhlasili, zatvorte toto okno a otvorte novú pozvánku, aby ste ju skontrolovali. V opačnom prípade požiadajte o pozvánku, v ktorej sa váš podiel nemení: %2.</translation>
+    </message>
+    <message>
+        <source>This newer invitation gives %1's share an owner address from this wallet, so it was not loaded. Ask %2 to send an invitation in which only your own share uses this wallet's addresses.</source>
+        <translation>Táto novšia pozvánka priraďuje podielu účastníka %1 adresu vlastníka z tejto peňaženky, preto nebola načítaná. Požiadajte o pozvánku, v ktorej adresy tejto peňaženky používa iba váš vlastný podiel: %2.</translation>
+    </message>
+    <message>
+        <source>Loaded the newer invitation; your share is unchanged. Review it, then send your details again.</source>
+        <translation>Načítala sa novšia pozvánka; váš podiel sa nezmenil. Skontrolujte ju a potom znova odošlite svoje údaje.</translation>
+    </message>
+    <message>
+        <source>This invitation is older than the one you already have, so it was not loaded. Ask %1 for the latest invitation.</source>
+        <translation>Táto pozvánka je staršia ako tá, ktorú už máte, preto nebola načítaná. Požiadajte o najnovšiu pozvánku: %1.</translation>
+    </message>
+    <message>
         <source>This reply is older than your current terms (Code %1; yours is %2). Ask the sender to paste your latest message and reply again.</source>
         <translation>Táto odpoveď je staršia ako vaše aktuálne podmienky (Kód %1; váš je %2). Požiadajte odosielateľa, aby vložil vašu najnovšiu správu, a odpovedzte znova.</translation>
+    </message>
+    <message>
+        <source>This newer copy changes your share (%1), so it was not loaded. If you agreed to that change, close this window and open the copy again to review it. Otherwise ask %2 to send a copy with your share unchanged.</source>
+        <translation>Táto novšia kópia mení váš podiel (%1), preto nebola načítaná. Ak ste s touto zmenou súhlasili, zatvorte toto okno a kópiu znova otvorte, aby ste ju skontrolovali. V opačnom prípade požiadajte o kópiu, v ktorej sa váš podiel nemení: %2.</translation>
+    </message>
+    <message>
+        <source>whoever sent it</source>
+        <translation>ten, kto ju poslal</translation>
     </message>
     <message>
         <source>Received %1's %2 · Code %3</source>
@@ -8344,6 +8551,14 @@ Pre viac informácií o používaní tejto konzoly zadajte %6.
     <message>
         <source>This wallet needs at least %1 spendable to fund your %2 share.</source>
         <translation>Táto peňaženka potrebuje aspoň %1 použiteľných prostriedkov na financovanie vášho podielu %2.</translation>
+    </message>
+    <message>
+        <source>%1 has already been taken by another participant.</source>
+        <translation>%1: tento podiel už obsadil iný účastník.</translation>
+    </message>
+    <message>
+        <source>The owner address must belong to this wallet.</source>
+        <translation>Adresa vlastníka musí patriť tejto peňaženke.</translation>
     </message>
     <message>
         <source>Release your coins?</source>
@@ -8476,9 +8691,408 @@ Pre viac informácií o používaní tejto konzoly zadajte %6.
         <source>Approved %1 with this wallet.</source>
         <translation>Touto peňaženkou schválené: %1.</translation>
     </message>
+</context>
+<context>
+    <name>SharedMnRegistrationTxDialog</name>
     <message>
-        <source>Shared masternodes need the v24 upgrade, which is not active on this network yet.</source>
-        <translation>Zdieľané masternódy vyžadujú aktualizáciu v24, ktorá v tejto sieti zatiaľ nie je aktívna.</translation>
+        <source>Shared Masternode Registration</source>
+        <translation>Registrácia zdieľaného masternódu</translation>
+    </message>
+    <message>
+        <source>Shared masternode registration</source>
+        <translation>Registrácia zdieľaného masternódu</translation>
+    </message>
+    <message>
+        <source>A registration prepared with "protx shared_register_prepare". Check every term below before you approve it: your approval and your funding commit to exactly this transaction.</source>
+        <translation>Registrácia pripravená pomocou „protx shared_register_prepare“. Pred schválením skontrolujte každú podmienku nižšie: vaše schválenie a vaše financovanie sa viažu presne na túto transakciu.</translation>
+    </message>
+    <message>
+        <source>Approvals</source>
+        <translation>Schválenia</translation>
+    </message>
+    <message>
+        <source>Paste</source>
+        <translation>Vložiť</translation>
+    </message>
+    <message>
+        <source>Paste approvals from "protx shared_sign", or a copy of this registration that has come further</source>
+        <translation>Vložte schválenia z „protx shared_sign“ alebo kópiu tejto registrácie, ktorá pokročila ďalej</translation>
+    </message>
+    <message>
+        <source>Copy Approval</source>
+        <translation>Kopírovať schválenie</translation>
+    </message>
+    <message>
+        <source>Copy this wallet's approval in the form "protx shared_sign" returns; its signatures go into "protx shared_combine"</source>
+        <translation>Skopírovať schválenie tejto peňaženky v podobe, ktorú vracia „protx shared_sign“; podpisy z neho sa zadávajú do „protx shared_combine“</translation>
+    </message>
+    <message>
+        <source>Copy Transaction</source>
+        <translation>Kopírovať transakciu</translation>
+    </message>
+    <message>
+        <source>Copy the registration as it stands, to pass it on</source>
+        <translation>Skopírovať registráciu v aktuálnom stave, aby ste ju mohli odovzdať ďalej</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Zavrieť</translation>
+    </message>
+    <message>
+        <source>That message is too large to be a shared masternode message.</source>
+        <translation>Táto správa je príliš veľká na to, aby bola správou zdieľaného masternódu.</translation>
+    </message>
+    <message>
+        <source>These approvals are for a change to a registered masternode. Open them from the Masternodes list.</source>
+        <translation>Tieto schválenia sa týkajú zmeny zaregistrovaného masternódu. Otvorte ich zo zoznamu Masternódy.</translation>
+    </message>
+    <message>
+        <source>This message is not about this registration.</source>
+        <translation>Táto správa sa netýka tejto registrácie.</translation>
+    </message>
+    <message>
+        <source>This is not a valid transaction.</source>
+        <translation>Toto nie je platná transakcia.</translation>
+    </message>
+    <message>
+        <source>This transaction is not a shared masternode registration.</source>
+        <translation>Táto transakcia nie je registráciou zdieľaného masternódu.</translation>
+    </message>
+    <message>
+        <source>The network would reject this registration (%1). Ask whoever prepared it for a new one.</source>
+        <translation>Sieť by túto registráciu odmietla (%1). Požiadajte toho, kto ju pripravil, o novú.</translation>
+    </message>
+    <message>
+        <source>This registration does not pay the shared collateral to exactly the output its terms name. Ask whoever prepared it for a new one.</source>
+        <translation>Táto registrácia neplatí zdieľanú zábezpeku presne na ten výstup, ktorý uvádzajú jej podmienky. Požiadajte toho, kto ju pripravil, o novú.</translation>
+    </message>
+    <message>
+        <source>This is a different registration, or one whose terms or funding changed. Approvals given for one never apply to the other; open it in a window of its own.</source>
+        <translation>Toto je iná registrácia alebo registrácia, ktorej podmienky alebo financovanie sa zmenili. Schválenia udelené pre jednu nikdy neplatia pre druhú; otvorte ju v samostatnom okne.</translation>
+    </message>
+    <message>
+        <source>This copy differs from the registration here in details its approvals do not cover. Keep the one here and ask whoever sent it for a fresh copy.</source>
+        <translation>Táto kópia sa od tunajšej registrácie líši v podrobnostiach, na ktoré sa jej schválenia nevzťahujú. Ponechajte si tú, ktorá je tu, a požiadajte toho, kto kópiu poslal, o novú.</translation>
+    </message>
+    <message>
+        <source>Received the registration · %1 of %2 approved</source>
+        <translation>Registrácia prijatá · %1 z %2 schválilo</translation>
+    </message>
+    <message>
+        <source>Paste the registration itself before pasting approvals.</source>
+        <translation>Pred vložením schválení vložte samotnú registráciu.</translation>
+    </message>
+    <message>
+        <source>An approval is missing its share number or its signature.</source>
+        <translation>Schváleniu chýba číslo podielu alebo podpis.</translation>
+    </message>
+    <message>
+        <source>An approval has an unreadable share number.</source>
+        <translation>Schválenie má nečitateľné číslo podielu.</translation>
+    </message>
+    <message>
+        <source>An approval names share index %1, which this registration does not have.</source>
+        <translation>Schválenie uvádza index podielu %1, ktorý táto registrácia nemá.</translation>
+    </message>
+    <message>
+        <source>The approval for share %1 does not match this registration. It was made for different terms; ask its owner to approve this one.</source>
+        <translation>Schválenie podielu %1 nezodpovedá tejto registrácii. Bolo udelené pre iné podmienky; požiadajte vlastníka podielu, aby schválil túto registráciu.</translation>
+    </message>
+    <message>
+        <source>Share %1 already has a different approval.</source>
+        <translation>Podiel %1 už má iné schválenie.</translation>
+    </message>
+    <message>
+        <source>Received %1 · %2 of %3 approved</source>
+        <translation>Prijaté: %1 · %2 z %3 schválilo</translation>
+    </message>
+    <message>
+        <source>Already received · %1 of %2 approved</source>
+        <translation>Už prijaté · %1 z %2 schválilo</translation>
+    </message>
+    <message>
+        <source>Share %1 carries your owner key, but its refund goes to %2, which is not in this wallet.</source>
+        <translation>Podiel %1 obsahuje váš kľúč vlastníka, ale vrátenie z neho ide na adresu %2, ktorá nie je v tejto peňaženke.</translation>
+    </message>
+    <message>
+        <source>Share %1 carries your owner key, but its rewards go to %2, which is not in this wallet.</source>
+        <translation>Podiel %1 obsahuje váš kľúč vlastníka, ale odmeny z neho idú na adresu %2, ktorá nie je v tejto peňaženke.</translation>
+    </message>
+    <message>
+        <source>None of the shares in this registration has its owner key in this wallet, so nothing here says what this wallet's coins pay for. Do not fund it: ask whoever prepared it to put your share in the table.</source>
+        <translation>Kľúč vlastníka žiadneho z podielov v tejto registrácii nie je v tejto peňaženke, takže tu nič neukazuje, za čo mince tejto peňaženky platia. Nefinancujte ju: požiadajte toho, kto ju pripravil, aby zaradil váš podiel do tabuľky.</translation>
+    </message>
+    <message>
+        <source>This wallet counts more coins going into this transaction than can exist, so its records of these coins conflict and what it spends cannot be checked. Do not sign it.</source>
+        <translation>Podľa tejto peňaženky vstupuje do tejto transakcie viac mincí, než môže existovať, takže jej záznamy o týchto minciach si odporujú a nie je možné skontrolovať, čo transakcia míňa. Nepodpisujte ju.</translation>
+    </message>
+    <message>
+        <source>This transaction spends %1 of this wallet's coins for %2 of shares, but returns only %3 of change to this wallet. Do not sign it; ask whoever prepared it for a new transaction.</source>
+        <translation>Táto transakcia míňa %1 z mincí tejto peňaženky na podiely v hodnote %2, ale vracia do tejto peňaženky iba %3 zvyšku. Nepodpisujte ju; požiadajte toho, kto ju pripravil, o novú transakciu.</translation>
+    </message>
+    <message>
+        <source>This wallet is watch-only and cannot sign.</source>
+        <translation>Táto peňaženka je určená iba na sledovanie a nemôže podpisovať.</translation>
+    </message>
+    <message>
+        <source>%1
+
+Approve only if that address is yours, for example on a hardware wallet. Approve anyway?</source>
+        <translation>%1
+
+Schváľte iba vtedy, ak je táto adresa vaša, napríklad v hardvérovej peňaženke. Napriek tomu schváliť?</translation>
+    </message>
+    <message>
+        <source>Approve</source>
+        <translation>Schváliť</translation>
+    </message>
+    <message>
+        <source>Approving failed: %1</source>
+        <translation>Schválenie zlyhalo: %1</translation>
+    </message>
+    <message>
+        <source>the wallet stayed locked.</source>
+        <translation>peňaženka zostala zamknutá.</translation>
+    </message>
+    <message>
+        <source>Approved. Press "Copy Approval" and send it to whoever collects the approvals.</source>
+        <translation>Schválené. Stlačte „Kopírovať schválenie“ a pošlite ho tomu, kto zbiera schválenia.</translation>
+    </message>
+    <message>
+        <source>another operation is still running.</source>
+        <translation>iná operácia stále prebieha.</translation>
+    </message>
+    <message>
+        <source>Sign %1 of this wallet's coins into this registration? %2 goes in and %3 comes back as change.</source>
+        <translation>Podpísať mince tejto peňaženky (%1) do tejto registrácie? Vstupuje %2 a %3 sa vráti ako zvyšok.</translation>
+    </message>
+    <message>
+        <source>Sign funding</source>
+        <translation>Podpísať financovanie</translation>
+    </message>
+    <message>
+        <source>Signing failed: %1</source>
+        <translation>Podpisovanie zlyhalo: %1</translation>
+    </message>
+    <message>
+        <source>The signed transaction is not the one you reviewed. Do not use it.</source>
+        <translation>Podpísaná transakcia nie je tá, ktorú ste skontrolovali. Nepoužívajte ju.</translation>
+    </message>
+    <message>
+        <source>The wallet signed an input this review did not count. Close this window and review the registration again.</source>
+        <translation>Peňaženka podpísala vstup, ktorý táto kontrola nezapočítala. Zatvorte toto okno a registráciu znova skontrolujte.</translation>
+    </message>
+    <message>
+        <source>the wallet could not sign any of its inputs; they may already be spent.</source>
+        <translation>peňaženka nemohla podpísať žiadny zo svojich vstupov; možno už boli minuté.</translation>
+    </message>
+    <message>
+        <source>Every funding input is signed. Press "Broadcast" to send the registration.</source>
+        <translation>Všetky financujúce vstupy sú podpísané. Stlačením „Odvysielať“ odošlete registráciu.</translation>
+    </message>
+    <message>
+        <source>Signed. Press "Copy Transaction" and pass it on to whoever signs the next inputs.</source>
+        <translation>Podpísané. Stlačte „Kopírovať transakciu“ a odovzdajte ju tomu, kto podpisuje ďalšie vstupy.</translation>
+    </message>
+    <message>
+        <source>Broadcast failed: %1</source>
+        <translation>Vysielanie zlyhalo: %1</translation>
+    </message>
+    <message>
+        <source>The registration was sent. Transaction: %1</source>
+        <translation>Registrácia bola odoslaná. Transakcia: %1</translation>
+    </message>
+    <message>
+        <source>Copied this wallet's approval.</source>
+        <translation>Schválenie tejto peňaženky bolo skopírované.</translation>
+    </message>
+    <message>
+        <source>Copied the registration transaction.</source>
+        <translation>Registračná transakcia bola skopírovaná.</translation>
+    </message>
+    <message>
+        <source>✓ in this wallet</source>
+        <translation>✓ v tejto peňaženke</translation>
+    </message>
+    <message>
+        <source>Share %1 — %2 (%3%)</source>
+        <translation>Podiel %1 — %2 (%3%)</translation>
+    </message>
+    <message>
+        <source>(you)</source>
+        <translation>(vy)</translation>
+    </message>
+    <message>
+        <source>Owner:</source>
+        <translation>Vlastník:</translation>
+    </message>
+    <message>
+        <source>Refund:</source>
+        <translation>Vrátenie:</translation>
+    </message>
+    <message>
+        <source>Reward:</source>
+        <translation>Odmena:</translation>
+    </message>
+    <message>
+        <source>same as refund</source>
+        <translation>rovnaká ako adresa na vrátenie</translation>
+    </message>
+    <message>
+        <source>Participants</source>
+        <translation>Účastníci</translation>
+    </message>
+    <message>
+        <source>Not set — set later with a service update</source>
+        <translation>Nenastavené — nastaví sa neskôr aktualizáciou služby</translation>
+    </message>
+    <message>
+        <source>Type:</source>
+        <translation>Typ:</translation>
+    </message>
+    <message>
+        <source>Evolution masternode</source>
+        <translation>Masternód Evolution</translation>
+    </message>
+    <message>
+        <source>Regular</source>
+        <translation>Bežný</translation>
+    </message>
+    <message>
+        <source>Core P2P:</source>
+        <translation>Core P2P:</translation>
+    </message>
+    <message>
+        <source>Platform P2P:</source>
+        <translation>P2P platformy:</translation>
+    </message>
+    <message>
+        <source>Platform HTTPS:</source>
+        <translation>HTTPS platformy:</translation>
+    </message>
+    <message>
+        <source>Platform node ID:</source>
+        <translation>ID uzla platformy:</translation>
+    </message>
+    <message>
+        <source>Service:</source>
+        <translation>Služba:</translation>
+    </message>
+    <message>
+        <source>Operator key:</source>
+        <translation>Kľúč operátora:</translation>
+    </message>
+    <message>
+        <source>Voting address:</source>
+        <translation>Hlasovacia adresa:</translation>
+    </message>
+    <message>
+        <source>Operator reward:</source>
+        <translation>Odmena operátora:</translation>
+    </message>
+    <message>
+        <source>Masternode</source>
+        <translation>Masternód</translation>
+    </message>
+    <message>
+        <source>Early period:</source>
+        <translation>Úvodné obdobie:</translation>
+    </message>
+    <message>
+        <source>%1 blocks (%2)</source>
+        <translation>%1 blokov (%2)</translation>
+    </message>
+    <message>
+        <source>Early-exit penalty:</source>
+        <translation>Pokuta za predčasný odchod:</translation>
+    </message>
+    <message>
+        <source>⚠ There is no early-exit penalty: any participant can force an early exit at no cost beyond the transaction fee.</source>
+        <translation>⚠ Neexistuje žiadna pokuta za predčasný odchod: ktorýkoľvek účastník môže vynútiť predčasný odchod bez nákladov okrem transakčného poplatku.</translation>
+    </message>
+    <message>
+        <source>Exit terms</source>
+        <translation>Podmienky odchodu</translation>
+    </message>
+    <message>
+        <source>This wallet pays:</source>
+        <translation>Táto peňaženka platí:</translation>
+    </message>
+    <message>
+        <source>nothing</source>
+        <translation>nič</translation>
+    </message>
+    <message>
+        <source>%1 (%2 in, %3 change back)</source>
+        <translation>%1 (vstupuje %2, zvyšok %3)</translation>
+    </message>
+    <message>
+        <source>Inputs:</source>
+        <translation>Vstupy:</translation>
+    </message>
+    <message>
+        <source>%1, %2 signed</source>
+        <translation>%1, podpísané: %2</translation>
+    </message>
+    <message>
+        <source>shared collateral</source>
+        <translation>zdieľaná zábezpeka</translation>
+    </message>
+    <message>
+        <source>Outputs:</source>
+        <translation>Výstupy:</translation>
+    </message>
+    <message>
+        <source>⚠ This transaction carries a lock time (%1); it cannot confirm before that block height or time.</source>
+        <translation>⚠ Táto transakcia obsahuje čas uzamknutia (%1); nemôže byť potvrdená pred touto výškou bloku alebo týmto časom.</translation>
+    </message>
+    <message>
+        <source>⚠ An input carries a relative lock; the transaction cannot confirm until that input's coin is old enough.</source>
+        <translation>⚠ Niektorý vstup obsahuje relatívne uzamknutie; transakcia nemôže byť potvrdená, kým minca tohto vstupu nebude dostatočne stará.</translation>
+    </message>
+    <message>
+        <source>Funding</source>
+        <translation>Financovanie</translation>
+    </message>
+    <message>
+        <source>Share %1</source>
+        <translation>Podiel %1</translation>
+    </message>
+    <message>
+        <source>Approved</source>
+        <translation>Schválené</translation>
+    </message>
+    <message>
+        <source>%1 of %2 approved</source>
+        <translation>%1 z %2 schválilo</translation>
+    </message>
+    <message>
+        <source>Waiting for Approvals</source>
+        <translation>Čaká sa na schválenia</translation>
+    </message>
+    <message>
+        <source>Paste the other participants' approvals, or send yours to whoever collects them.</source>
+        <translation>Vložte schválenia ostatných účastníkov alebo pošlite svoje tomu, kto ich zbiera.</translation>
+    </message>
+    <message>
+        <source>Sign Funding</source>
+        <translation>Podpísať financovanie</translation>
+    </message>
+    <message>
+        <source>Waiting for Funding</source>
+        <translation>Čaká sa na financovanie</translation>
+    </message>
+    <message>
+        <source>Pass the transaction on to the participants whose inputs are still unsigned.</source>
+        <translation>Odovzdajte transakciu účastníkom, ktorých vstupy ešte nie sú podpísané.</translation>
+    </message>
+    <message>
+        <source>Broadcast</source>
+        <translation>Odvysielať</translation>
+    </message>
+    <message>
+        <source>Sent</source>
+        <translation>Odoslané</translation>
     </message>
 </context>
 <context>
@@ -8527,8 +9141,12 @@ Pre viac informácií o používaní tejto konzoly zadajte %6.
         <translation>Táto správa nie je správou zdieľaného masternódu.</translation>
     </message>
     <message>
-        <source>This transaction is not a shared masternode dissolution.</source>
-        <translation>Táto transakcia nie je rozpustením zdieľaného masternódu.</translation>
+        <source>This transaction is not a shared masternode registration or dissolution.</source>
+        <translation>Táto transakcia nie je registráciou ani rozpustením zdieľaného masternódu.</translation>
+    </message>
+    <message>
+        <source>✓ in this wallet</source>
+        <translation>✓ v tejto peňaženke</translation>
     </message>
     <message>
         <source>unnamed</source>
@@ -8625,6 +9243,26 @@ Pre viac informácií o používaní tejto konzoly zadajte %6.
     <message>
         <source>Exit terms</source>
         <translation>Podmienky odchodu</translation>
+    </message>
+    <message>
+        <source>cannot be valued on this node yet</source>
+        <translation>na tomto uzle zatiaľ nie je možné určiť hodnotu</translation>
+    </message>
+    <message>
+        <source>no coins reserved yet</source>
+        <translation>zatiaľ nie sú rezervované žiadne mince</translation>
+    </message>
+    <message>
+        <source>%1 (%2 in, %3 change back)</source>
+        <translation>%1 (vstupuje %2, zvyšok %3)</translation>
+    </message>
+    <message>
+        <source>⚠ That is at least %1 more than your %2 share. Do not approve unless you meant to pay it.</source>
+        <translation>⚠ To je aspoň o %1 viac ako váš podiel %2. Neschvaľujte, pokiaľ ste to nemali v úmysle zaplatiť.</translation>
+    </message>
+    <message>
+        <source>Your contribution:</source>
+        <translation>Váš príspevok:</translation>
     </message>
     <message>
         <source>Contributions:</source>
@@ -9726,6 +10364,10 @@ Pre viac informácií o používaní tejto konzoly zadajte %6.
         <translation>Adresa výplaty operátora:</translation>
     </message>
     <message>
+        <source>The fee is paid from this address of your wallet.</source>
+        <translation>Poplatok sa hradí z tejto adresy vašej peňaženky.</translation>
+    </message>
+    <message>
         <source>Automatic uses the current operator payout, then the masternode payout. Select an address only to override that choice.</source>
         <translation>Automatická voľba použije aktuálnu výplatu operátora a potom výplatu masternódu. Adresu vyberte iba vtedy, ak chcete túto voľbu prepísať.</translation>
     </message>
@@ -9744,6 +10386,10 @@ Pre viac informácií o používaní tejto konzoly zadajte %6.
     <message>
         <source>Send Update</source>
         <translation>Odoslať aktualizáciu</translation>
+    </message>
+    <message>
+        <source>Select a wallet address with funds to pay the transaction fee.</source>
+        <translation>Vyberte adresu peňaženky s prostriedkami na úhradu transakčného poplatku.</translation>
     </message>
     <message>
         <source>Enter a valid Platform node ID (40 hexadecimal characters).</source>
@@ -10265,6 +10911,10 @@ Nepodarilo sa obnoviť zálohu peňaženky.</translation>
         <translation>-maxmempool musí byť najmenej %d MB</translation>
     </message>
     <message>
+        <source>A fatal internal error occurred, see debug.log for details</source>
+        <translation>Vyskytla sa závažná interná chyba, podrobnosti nájdete v debug.log</translation>
+    </message>
+    <message>
         <source>Cannot set -forcednsseed to true when setting -dnsseed to false.</source>
         <translation>Nie je možné nastaviť -forcednsseed na true, keď je -dnsseed nastavené na false.</translation>
     </message>
@@ -10297,14 +10947,6 @@ Nepodarilo sa obnoviť zálohu peňaženky.</translation>
         <translation>Chyba: Nie je možné extrahovať cieľ z vygenerovaného scriptpubkey</translation>
     </message>
     <message>
-        <source>Error: Could not add watchonly tx to watchonly wallet</source>
-        <translation>Chyba: Do peňaženky iba na sledovanie sa nepodarilo pridať transakciu iba na sledovanie</translation>
-    </message>
-    <message>
-        <source>Error: Could not delete watchonly transactions</source>
-        <translation>Chyba: Nepodarilo sa odstrániť transakcie iba na sledovanie</translation>
-    </message>
-    <message>
         <source>Error: Couldn't create cursor into database</source>
         <translation>Chyba: Nepodarilo sa vytvoriť kurzor do databázy</translation>
     </message>
@@ -10335,10 +10977,6 @@ Nepodarilo sa obnoviť zálohu peňaženky.</translation>
     <message>
         <source>Error: No addresses available.</source>
         <translation>Chyba: Nie sú dostupné žiadne adresy.</translation>
-    </message>
-    <message>
-        <source>Error: Not all watchonly txs could be deleted</source>
-        <translation>Chyba: Nepodarilo sa odstrániť všetky transakcie iba na sledovanie</translation>
     </message>
     <message>
         <source>Error: This wallet already uses SQLite</source>
@@ -10377,18 +11015,6 @@ Nepodarilo sa obnoviť zálohu peňaženky.</translation>
         <translation>Nepodarilo sa vymazať zálohu, chyba: %s</translation>
     </message>
     <message>
-        <source>Failed to finish interrupted invalid snapshot cleanup.</source>
-        <translation>Nepodarilo sa dokončiť prerušené čistenie neplatnej snímky.</translation>
-    </message>
-    <message>
-        <source>Failed to finish interrupted snapshot marker promotion.</source>
-        <translation>Nepodarilo sa dokončiť prerušené povýšenie značky snímky.</translation>
-    </message>
-    <message>
-        <source>Failed to inspect interrupted snapshot cleanup: %s</source>
-        <translation>Nepodarilo sa skontrolovať prerušené čistenie snímky: %s</translation>
-    </message>
-    <message>
         <source>Failed to recover interrupted snapshot cleanup: %s</source>
         <translation>Nepodarilo sa obnoviť prerušené čistenie snímky: %s</translation>
     </message>
@@ -10419,14 +11045,6 @@ Nepodarilo sa obnoviť zálohu peňaženky.</translation>
     <message>
         <source>Insufficient dbcache for block verification</source>
         <translation>Nedostatočná dbcache na overovanie blokov</translation>
-    </message>
-    <message>
-        <source>Interrupted snapshot cleanup has inconsistent coins and EvoDB tips.</source>
-        <translation>Prerušené čistenie snímky má nekonzistentné hroty mincí a EvoDB.</translation>
-    </message>
-    <message>
-        <source>Interrupted snapshot cleanup is missing its snapshot EvoDB marker.</source>
-        <translation>Prerušenému čisteniu snímky chýba značka EvoDB snímky.</translation>
     </message>
     <message>
         <source>Invalid P2P permission: '%s'</source>
@@ -10513,10 +11131,6 @@ Nepodarilo sa obnoviť zálohu peňaženky.</translation>
         <translation>Orezávanie nie je kompatibilné s -addressindex.</translation>
     </message>
     <message>
-        <source>Prune mode is incompatible with -disablegovernance=false.</source>
-        <translation>Orezávanie nie je kompatibilné s -disablegovernance=false.</translation>
-    </message>
-    <message>
         <source>Prune mode is incompatible with -spentindex.</source>
         <translation>Orezávanie nie je kompatibilné s -spentindex.</translation>
     </message>
@@ -10561,10 +11175,6 @@ Nepodarilo sa obnoviť zálohu peňaženky.</translation>
         <translation>Podpisovateľ vrátil chybu: %s</translation>
     </message>
     <message>
-        <source>Snapshot chainstate EvoDB marker is missing. Reindex is required.</source>
-        <translation>Chýba značka EvoDB stavu reťazca snímky. Vyžaduje sa reindexácia.</translation>
-    </message>
-    <message>
         <source>Specified -walletdir "%s" does not exist</source>
         <translation>Zadaný -walletdir "%s" neexistuje</translation>
     </message>
@@ -10587,10 +11197,6 @@ Nepodarilo sa obnoviť zálohu peňaženky.</translation>
     <message>
         <source>There is no ScriptPubKeyManager for this address</source>
         <translation>Pre túto adresu neexistuje ScriptPubKeyManager</translation>
-    </message>
-    <message>
-        <source>This is expected because you are running a pruned node.</source>
-        <translation>Toto je očakávané, pretože používate orezaný uzol.</translation>
     </message>
     <message>
         <source>This is the minimum transaction fee you pay on every transaction.</source>
@@ -10701,10 +11307,6 @@ Nepodarilo sa obnoviť zálohu peňaženky.</translation>
         <translation>Chyba pri načítaní peňaženky. Peňaženka vyžaduje stiahnutie blokov a softvér v súčasnosti nepodporuje načítanie peňaženiek, keď sa bloky sťahujú v nesprávnom poradí pri používaní assumeutxo snímok. Peňaženka by sa mala úspešne načítať po dosiahnutí výšky %s synchronizácie uzla</translation>
     </message>
     <message>
-        <source>Error reading %s! All keys read correctly, but transaction data or address book entries might be missing or incorrect.</source>
-        <translation>Nastala chyba pri čítaní súboru %s! Všetky kľúče sa prečítali správne, ale dáta o transakciách alebo záznamy v adresári môžu chýbať alebo byť nesprávne.</translation>
-    </message>
-    <message>
         <source>Error reading %s! Transaction data may be missing or incorrect. Rescanning wallet.</source>
         <translation>Chyba pri čítaní %s! Údaje o transakciách môžu chýbať alebo byť nesprávne. Peňaženka sa znova prehľadáva.</translation>
     </message>
@@ -10801,10 +11403,6 @@ Nepodarilo sa obnoviť zálohu peňaženky.</translation>
         <translation>Príjemcov platformy nie je možné kombinovať s iným dátovým obsahom špeciálnej transakcie</translation>
     </message>
     <message>
-        <source>Please check that your computer's date and time are correct! If your clock is wrong, %s will not work properly.</source>
-        <translation>Prosím skontrolujte systémový čas a dátum. Keď je váš čas nesprávny, %s nebude fungovať správne.</translation>
-    </message>
-    <message>
         <source>Please contribute if you find %s useful. Visit %s for further information about the software.</source>
         <translation>Keď si myslíte, že %s je užitočný, podporte nás. Pre viac informácií o software navštívte %s.</translation>
     </message>
@@ -10819,10 +11417,6 @@ Nepodarilo sa obnoviť zálohu peňaženky.</translation>
     <message>
         <source>The automatic Tor onion service cannot use a wildcard onion bind because the Tor daemon wouldn't be able to forward incoming connections to us. Use a specific address such as -bind=127.0.0.1:&lt;port&gt;=onion, or disable the service with -listenonion=0.</source>
         <translation>Automatická služba Tor onion nemôže používať onion bind so zástupným znakom, pretože démon Tor by nevedel presmerovať prichádzajúce spojenia k nám. Použite konkrétnu adresu, napríklad -bind=127.0.0.1:&lt;port&gt;=onion, alebo službu vypnite pomocou -listenonion=0.</translation>
-    </message>
-    <message>
-        <source>The automatic Tor onion service requires a dedicated onion bind. Use a specific address such as -bind=127.0.0.1:&lt;port&gt;=onion, or disable the service with -listenonion=0.</source>
-        <translation>Automatická služba Tor onion vyžaduje vyhradený onion bind. Použite konkrétnu adresu, napríklad -bind=127.0.0.1:&lt;port&gt;=onion, alebo službu vypnite pomocou -listenonion=0.</translation>
     </message>
     <message>
         <source>The inputs size exceeds the maximum weight. Please try sending a smaller amount or manually consolidating your wallet's UTXOs</source>
@@ -10843,10 +11437,6 @@ Nepodarilo sa obnoviť zálohu peňaženky.</translation>
     <message>
         <source>This is the transaction fee you may pay when fee estimates are not available.</source>
         <translation>Toto je poplatok za transakciu keď odhad poplatkov ešte nie je k dispozícii.</translation>
-    </message>
-    <message>
-        <source>Transaction index can't be disabled with governance validation enabled. Either start with -disablegovernance command line switch or enable transaction index.</source>
-        <translation>Index transakcií nie je možné vypnúť, keď je zapnuté overovanie správy. Spustite buď s prepínačom príkazového riadka -disablegovernance, alebo zapnite index transakcií.</translation>
     </message>
     <message>
         <source>Transaction is non-standard (%s) and would not relay; sending to Platform addresses currently requires a node started with -acceptnonstdtxn=1</source>
@@ -10941,10 +11531,6 @@ Skúste spustiť najnovšiu verziu softvéru.
     <message>
         <source>-statsduration cannot be configured with a negative value.</source>
         <translation>-statsduration nemôže byť nastavené so zápornou hodnotou.</translation>
-    </message>
-    <message>
-        <source>A fatal internal error occurred, see debug.log for details</source>
-        <translation>Vyskytla sa závažná interná chyba, podrobnosti nájdete v debug.log</translation>
     </message>
     <message>
         <source>Block verification was interrupted</source>
@@ -11123,12 +11709,148 @@ Skúste spustiť najnovšiu verziu softvéru.
         <translation>%s je nastavené veľmi vysoko! Takto veľké poplatky by mohli byť zaplatené v jednej transakcii.</translation>
     </message>
     <message>
+        <source>-blockcompression=%d: levels above %d cost much more CPU per block for no measurable gain.</source>
+        <translation>-blockcompression=%d: úrovne nad %d stoja oveľa viac času procesora na blok bez merateľného prínosu.</translation>
+    </message>
+    <message>
+        <source>An assumeutxo snapshot chainstate is in use, which a masternode cannot run on. Restart without -masternodeblsprivkey until the snapshot has been validated and a restart has promoted it.</source>
+        <translation>Používa sa stav reťazca snímky assumeutxo, na ktorom masternód nemôže bežať. Reštartujte bez -masternodeblsprivkey, kým snímka nebude overená a reštart ju nepovýši na hlavný stav.</translation>
+    </message>
+    <message>
+        <source>An assumeutxo snapshot chainstate is in use, which a node watching quorums cannot run on. Restart without -watchquorums until the snapshot has been validated and a restart has promoted it.</source>
+        <translation>Používa sa stav reťazca snímky assumeutxo, na ktorom nemôže bežať uzol sledujúci kvóra. Reštartujte bez -watchquorums, kým snímka nebude overená a reštart ju nepovýši na hlavný stav.</translation>
+    </message>
+    <message>
+        <source>An assumeutxo snapshot chainstate is in use, which pruning would break. Restart without -prune until the snapshot has been validated and a restart has promoted it.</source>
+        <translation>Používa sa stav reťazca snímky assumeutxo, ktorý by orezávanie narušilo. Reštartujte bez -prune, kým snímka nebude overená a reštart ju nepovýši na hlavný stav.</translation>
+    </message>
+    <message>
         <source>Cannot provide specific connections and have addrman find outgoing connections at the same time.</source>
         <translation>Nie je možné poskytnúť špecifické pripojenia a zároveň nechať addrman vyhľadávať odchádzajúce pripojenia.</translation>
     </message>
     <message>
+        <source>Error reading %s! All keys read correctly, but transaction data or address metadata may be missing or incorrect.</source>
+        <translation>Chyba pri čítaní %s! Všetky kľúče sa prečítali správne, ale údaje o transakciách alebo metadáta adries môžu chýbať alebo byť nesprávne.</translation>
+    </message>
+    <message>
+        <source>Error starting/committing db txn for wallet transactions removal process</source>
+        <translation>Chyba pri začatí/potvrdení databázovej transakcie pre proces odstraňovania transakcií peňaženky</translation>
+    </message>
+    <message>
+        <source>Failed to remove the snapshot Evo state directory. Remove it manually before restarting.</source>
+        <translation>Nepodarilo sa odstrániť priečinok stavu Evo snímky. Pred reštartom ho odstráňte ručne.</translation>
+    </message>
+    <message>
+        <source>Governance is disabled because this node has already pruned the old blocks it needs to build the governance collateral index. Restart once with -reindex to enable governance; the blockchain will be downloaded again but the node stays pruned.</source>
+        <translation>Správa je vypnutá, pretože tento uzol už orezal staré bloky potrebné na vytvorenie indexu zábezpek správy. Ak chcete správu zapnúť, reštartujte raz s -reindex; blockchain sa stiahne znova, ale uzol zostane orezaný.</translation>
+    </message>
+    <message>
+        <source>Snapshot chainstate Evo state does not match its coins. Reindex is required.</source>
+        <translation>Stav Evo stavu reťazca snímky nezodpovedá jeho minciam. Vyžaduje sa reindexácia.</translation>
+    </message>
+    <message>
+        <source>The Evo state of a snapshot chainstate was merged, but its coins were not promoted. Restart with -reindex-chainstate.</source>
+        <translation>Stav Evo stavu reťazca snímky bol zlúčený, ale jeho mince neboli povýšené na hlavný stav. Reštartujte s -reindex-chainstate.</translation>
+    </message>
+    <message>
+        <source>The block files contain zstd-compressed records, but this build has no zstd support. Use a build with zstd support, or restart with -reindex to re-download the blocks.</source>
+        <translation>Súbory blokov obsahujú záznamy komprimované pomocou zstd, ale toto zostavenie nepodporuje zstd. Použite zostavenie s podporou zstd alebo reštartujte s -reindex, aby sa bloky znova stiahli.</translation>
+    </message>
+    <message>
+        <source>The combination of the pre-selected inputs and the wallet automatic inputs selection exceeds the transaction maximum weight. Please try sending a smaller amount or manually consolidating your wallet's UTXOs</source>
+        <translation>Kombinácia vopred vybraných vstupov a vstupov automaticky vybraných peňaženkou prekračuje maximálnu váhu transakcie. Skúste poslať menšiu sumu alebo ručne zlúčiť UTXO vo vašej peňaženke</translation>
+    </message>
+    <message>
+        <source>Unconfirmed UTXOs are available, but spending them creates a chain of transactions that will be rejected by the mempool</source>
+        <translation>K dispozícii sú nepotvrdené UTXO, ale ich minutie vytvorí reťazec transakcií, ktorý mempool odmietne</translation>
+    </message>
+    <message>
+        <source>Validating the -assumeutxo snapshot failed on this node's own data, which is unreadable or inconsistent (%s). The snapshot was not rejected. Restarting with -reindex-chainstate discards it and rebuilds the chainstate from blocks; restart with -reindex instead if block data is damaged.</source>
+        <translation>Overenie snímky -assumeutxo zlyhalo na vlastných údajoch tohto uzla, ktoré sú nečitateľné alebo nekonzistentné (%s). Snímka nebola odmietnutá. Reštart s -reindex-chainstate ju zahodí a stav reťazca znova vytvorí z blokov; ak sú poškodené údaje blokov, reštartujte namiesto toho s -reindex.</translation>
+    </message>
+    <message>
+        <source>Validating the -assumeutxo snapshot failed with an internal error (%s). The snapshot was not rejected. Please report this to %s. Restart with -reindex-chainstate to stop using the snapshot.</source>
+        <translation>Overenie snímky -assumeutxo zlyhalo s internou chybou (%s). Snímka nebola odmietnutá. Nahláste to na %s. Ak chcete snímku prestať používať, reštartujte s -reindex-chainstate.</translation>
+    </message>
+    <message>
+        <source>Your computer's date and time appear to be more than %d minutes out of sync with the network, this may lead to consensus failure. After you've confirmed your computer's clock, this message should no longer appear when you restart your node. Without a restart, it should stop showing automatically after you've connected to a sufficient number of new outbound peers, which may take some time. You can inspect the `timeoffset` field of the `getpeerinfo` and `getnetworkinfo` RPC methods to get more info.</source>
+        <translation>Zdá sa, že dátum a čas vášho počítača sa od siete líšia o viac ako %d minút, čo môže viesť k zlyhaniu konsenzu. Po overení hodín počítača by sa táto správa pri reštarte uzla už nemala zobrazovať. Bez reštartu by sa mala prestať zobrazovať automaticky po pripojení k dostatočnému počtu nových odchádzajúcich peerov, čo môže chvíľu trvať. Viac informácií nájdete v poli `timeoffset` metód RPC `getpeerinfo` a `getnetworkinfo`.</translation>
+    </message>
+    <message>
+        <source>whitebind may only be used for incoming connections ("out" was passed)</source>
+        <translation>whitebind je možné použiť iba pre prichádzajúce pripojenia (zadané bolo "out")</translation>
+    </message>
+    <message>
+        <source>-assumeutxodata is only available on regtest.</source>
+        <translation>-assumeutxodata je k dispozícii iba na regtest.</translation>
+    </message>
+    <message>
+        <source>-blockcompression must be between 0 and %d.</source>
+        <translation>-blockcompression musí byť medzi 0 a %d.</translation>
+    </message>
+    <message>
+        <source>-blockcompression requires a build with zstd support.</source>
+        <translation>-blockcompression vyžaduje zostavenie s podporou zstd.</translation>
+    </message>
+    <message>
+        <source>Amount for a Platform address must be at least %s</source>
+        <translation>Suma pre adresu Platform musí byť aspoň %s</translation>
+    </message>
+    <message>
+        <source>Could not derive the asset lock funding key</source>
+        <translation>Nepodarilo sa odvodiť kľúč na financovanie uzamknutia aktív</translation>
+    </message>
+    <message>
+        <source>Error: Could not add watchonly tx %s to watchonly wallet</source>
+        <translation>Chyba: Do peňaženky iba na sledovanie sa nepodarilo pridať transakciu iba na sledovanie %s</translation>
+    </message>
+    <message>
+        <source>Error: Could not delete watchonly transactions. </source>
+        <translation>Chyba: Nepodarilo sa odstrániť transakcie iba na sledovanie. </translation>
+    </message>
+    <message>
+        <source>Error: Unable to read wallet's best block locator record</source>
+        <translation>Chyba: Nepodarilo sa prečítať záznam lokátora najlepšieho bloku peňaženky</translation>
+    </message>
+    <message>
+        <source>Error: Unable to write data to disk for wallet %s</source>
+        <translation>Chyba: Nepodarilo sa zapísať údaje na disk pre peňaženku %s</translation>
+    </message>
+    <message>
+        <source>Error: Unable to write solvable wallet best block locator record</source>
+        <translation>Chyba: Nepodarilo sa zapísať záznam lokátora najlepšieho bloku peňaženky s riešiteľnými skriptmi</translation>
+    </message>
+    <message>
+        <source>Error: Unable to write watchonly wallet best block locator record</source>
+        <translation>Chyba: Nepodarilo sa zapísať záznam lokátora najlepšieho bloku peňaženky iba na sledovanie</translation>
+    </message>
+    <message>
+        <source>Error: cannot remove legacy wallet records</source>
+        <translation>Chyba: nie je možné odstrániť staršie záznamy peňaženky</translation>
+    </message>
+    <message>
+        <source>Error: database transaction cannot be executed for wallet %s</source>
+        <translation>Chyba: databázovú transakciu pre peňaženku %s nie je možné vykonať</translation>
+    </message>
+    <message>
+        <source>Failed to acquire rescan reserver during wallet initialization</source>
+        <translation>Počas inicializácie peňaženky sa nepodarilo rezervovať opätovné skenovanie</translation>
+    </message>
+    <message>
+        <source>Failed to finish the promotion of the snapshot Evo state.</source>
+        <translation>Nepodarilo sa dokončiť povýšenie stavu Evo snímky.</translation>
+    </message>
+    <message>
+        <source>Failed to start indexes, shutting down..</source>
+        <translation>Nepodarilo sa spustiť indexy, ukončuje sa..</translation>
+    </message>
+    <message>
         <source>Failed to upgrade Evo database</source>
         <translation>Zlyhala aktualizácia Evo databázy</translation>
+    </message>
+    <message>
+        <source>Failure removing transaction: %s</source>
+        <translation>Odstránenie transakcie zlyhalo: %s</translation>
     </message>
     <message>
         <source>Host %s on unsupported network</source>
@@ -11141,6 +11863,10 @@ Skúste spustiť najnovšiu verziu softvéru.
     <message>
         <source>Invalid amount for %s=&lt;amount&gt;: '%s'</source>
         <translation>Neplatná suma pre %s=&lt;amount&gt;: '%s'</translation>
+    </message>
+    <message>
+        <source>Invalid amount</source>
+        <translation>Neplatná suma</translation>
     </message>
     <message>
         <source>Invalid port specified in %s: '%s'</source>
@@ -11163,8 +11889,16 @@ Skúste spustiť najnovšiu verziu softvéru.
         <translation>Žiadny text pred oddeľovačom schémy, nesprávne formátovaná URL</translation>
     </message>
     <message>
+        <source>Only direction was set, no permissions: '%s'</source>
+        <translation>Bol nastavený iba smer, žiadne povolenia: '%s'</translation>
+    </message>
+    <message>
         <source>Port must be between %d and %d, supplied %d</source>
         <translation>Port musí byť medzi %d a %d, zadané %d</translation>
+    </message>
+    <message>
+        <source>Snapshot chainstate Evo state is missing. Reindex is required.</source>
+        <translation>Chýba stav Evo stavu reťazca snímky. Vyžaduje sa reindexácia.</translation>
     </message>
     <message>
         <source>Socket not initialized, cannot send message</source>
@@ -11183,12 +11917,24 @@ Skúste spustiť najnovšiu verziu softvéru.
         <translation>Suma transakcie je príliš malá na zaplatenie poplatku</translation>
     </message>
     <message>
+        <source>The transactions removal process can only be executed within a db txn</source>
+        <translation>Proces odstraňovania transakcií je možné vykonať iba v rámci databázovej transakcie</translation>
+    </message>
+    <message>
         <source>This is experimental software.</source>
         <translation>Toto je experimentálny softvér. </translation>
     </message>
     <message>
+        <source>Transaction %s does not belong to this wallet</source>
+        <translation>Transakcia %s nepatrí do tejto peňaženky</translation>
+    </message>
+    <message>
         <source>Transaction amount too small</source>
         <translation>Suma transakcie je príliš malá</translation>
+    </message>
+    <message>
+        <source>Transaction could not be broadcast</source>
+        <translation>Transakciu sa nepodarilo odvysielať</translation>
     </message>
     <message>
         <source>Transaction created successfully.</source>
@@ -11197,6 +11943,10 @@ Skúste spustiť najnovšiu verziu softvéru.
     <message>
         <source>Transaction fees are too high.</source>
         <translation>Transakčné poplatky sú príliš vysoké</translation>
+    </message>
+    <message>
+        <source>Transaction is non-standard (%s) and would not relay</source>
+        <translation>Transakcia je neštandardná (%s) a nebola by preposlaná</translation>
     </message>
     <message>
         <source>Transaction needs a change address, but we can't generate it.</source>
@@ -11243,6 +11993,10 @@ Skúste spustiť najnovšiu verziu softvéru.
         <translation>Nedá sa podpísať spork správa, žeby zlý kľúč?</translation>
     </message>
     <message>
+        <source>Unable to store the operator public keys</source>
+        <translation>Nepodarilo sa uložiť verejné kľúče operátora</translation>
+    </message>
+    <message>
         <source>Unable to unload the wallet before migrating</source>
         <translation>Peňaženku sa pred migráciou nepodarilo uvoľniť z pamäte</translation>
     </message>
@@ -11265,6 +12019,10 @@ Skúste spustiť najnovšiu verziu softvéru.
     <message>
         <source>Unsupported logging category %s=%s.</source>
         <translation>Nepodporovaná záznamová kategória %s =%s.</translation>
+    </message>
+    <message>
+        <source>Wallet file creation failed: %s</source>
+        <translation>Vytvorenie súboru peňaženky zlyhalo: %s</translation>
     </message>
     <message>
         <source>Wallet is locked.</source>

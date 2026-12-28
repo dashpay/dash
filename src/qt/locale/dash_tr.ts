@@ -790,6 +790,42 @@
         <translation>Ctrl+Shift+D</translation>
     </message>
     <message>
+        <source>Zoom &amp;In</source>
+        <translation>&amp;Yakınlaştır</translation>
+    </message>
+    <message>
+        <source>Increase the font size</source>
+        <translation>Yazı tipi boyutunu büyüt</translation>
+    </message>
+    <message>
+        <source>Zoom &amp;Out</source>
+        <translation>&amp;Uzaklaştır</translation>
+    </message>
+    <message>
+        <source>Decrease the font size</source>
+        <translation>Yazı tipi boyutunu küçült</translation>
+    </message>
+    <message>
+        <source>Ctrl+=</source>
+        <translation>Ctrl+=</translation>
+    </message>
+    <message>
+        <source>Ctrl+_</source>
+        <translation>Ctrl+_</translation>
+    </message>
+    <message>
+        <source>Reset &amp;Zoom</source>
+        <translation>Yakınlaştırmayı &amp;Sıfırla</translation>
+    </message>
+    <message>
+        <source>Ctrl+0</source>
+        <translation>Ctrl+0</translation>
+    </message>
+    <message>
+        <source>Reset the font size to default</source>
+        <translation>Yazı tipi boyutunu varsayılana sıfırla</translation>
+    </message>
+    <message>
         <source>Ctrl+M</source>
         <translation>Ctrl+M</translation>
     </message>
@@ -1426,6 +1462,10 @@
         <translation>Önce bir istek hazırlayın veya yapıştırın.</translation>
     </message>
     <message>
+        <source>This dissolution cannot be approved.</source>
+        <translation>Bu fesih onaylanamaz.</translation>
+    </message>
+    <message>
         <source>Every share must approve first (%1 of %2 so far).</source>
         <translation>Önce her payın onaylaması gerekir (şu ana kadar %1 / %2).</translation>
     </message>
@@ -1879,6 +1919,17 @@
     </message>
 </context>
 <context>
+    <name>MasternodeDetailsDialog</name>
+    <message>
+        <source>Copy %1</source>
+        <translation>Kopyala: %1</translation>
+    </message>
+    <message>
+        <source>Copy all details</source>
+        <translation>Tüm ayrıntıları kopyala</translation>
+    </message>
+</context>
+<context>
     <name>MasternodeList</name>
     <message>
         <source>Form</source>
@@ -2025,10 +2076,6 @@
         <translation>Paylaşımlı masternode yönetimi, düğüm hazır olana kadar kullanılamaz.</translation>
     </message>
     <message>
-        <source>Shared masternodes require the v24 hard fork, which is not active on this network yet.</source>
-        <translation>Paylaşımlı masternode'lar, bu ağda henüz etkin olmayan v24 hard fork'unu gerektirir.</translation>
-    </message>
-    <message>
         <source>Create or continue a multi-party shared masternode registration session</source>
         <translation>Çok taraflı bir paylaşımlı masternode kayıt oturumu oluştur veya devam et</translation>
     </message>
@@ -2107,6 +2154,10 @@
     <message>
         <source>Standby dissolution sent</source>
         <translation>Yedek fesih gönderildi</translation>
+    </message>
+    <message>
+        <source>These approvals carry no transaction of their own. Paste them into the window that is collecting approvals for it.</source>
+        <translation>Bu onaylar kendilerine ait bir işlem taşımıyor. Onları, bu işlem için onay toplayan pencereye yapıştırın.</translation>
     </message>
     <message>
         <source>Masternode not found</source>
@@ -2247,12 +2298,16 @@
         <translation>Ağ bu işlem sürümünü henüz kabul etmiyor. Bunu getiren ağ yükseltmesinin etkinleşmesini bekleyin.</translation>
     </message>
     <message>
-        <source>This feature is not active on the network yet. Wait for the network upgrade that introduces it to activate.</source>
-        <translation>Bu özellik ağda henüz etkin değil. Bunu getiren ağ yükseltmesinin etkinleşmesini bekleyin.</translation>
-    </message>
-    <message>
         <source>A dissolution for this masternode is already pending.</source>
         <translation>Bu masternode için bir fesih işlemi zaten beklemede.</translation>
+    </message>
+    <message>
+        <source>This transaction carries a lock time or a relative lock, which would delay when it can confirm, so this wallet does not approve it. Ask whoever prepared it for a transaction without one.</source>
+        <translation>Bu işlem, ağda onaylanmasını geciktirecek bir kilit zamanı veya göreli kilit taşıyor; bu nedenle bu cüzdan onu onaylamıyor. Hazırlayan kişiden bunları içermeyen bir işlem isteyin.</translation>
+    </message>
+    <message>
+        <source>This dissolution pays a share less than the network requires: its full principal plus its part of any early-exit penalty. A dissolution that pays no penalty is accepted only once the early period has ended; if it has already ended, prepare a new dissolution.</source>
+        <translation>Bu fesih, bir paya ağın gerektirdiğinden daha az ödüyor: anaparasının tamamı artı varsa erken çıkış cezasından düşen kısmı. Ceza ödemeyen bir fesih yalnızca erken dönem sona erdikten sonra kabul edilir; dönem zaten sona erdiyse yeni bir fesih hazırlayın.</translation>
     </message>
     <message>
         <source>The transaction could not be funded.</source>
@@ -2290,12 +2345,12 @@ Ağ reddi: %1</translation>
 If this wallet contains any watchonly scripts, a new wallet will be created which contains those watchonly scripts.
 If this wallet contains any solvable but not watched scripts, a different and new wallet will be created which contains those scripts.
 
-The migration process will create a backup of the wallet before migrating. This backup file will be named &lt;wallet name&gt;-&lt;timestamp&gt;.legacy.bak and can be found in the directory for this wallet. In the event of an incorrect migration, the backup can be restored with the "Restore Wallet" functionality.</source>
+The migration process will create a backup of the wallet before migrating. This backup file will be named &lt;wallet name&gt;_&lt;timestamp&gt;.legacy.bak and can be found in the directory for this wallet. In the event of an incorrect migration, the backup can be restored with the "Restore Wallet" functionality.</source>
         <translation>Cüzdanı taşımak, bu cüzdanı bir veya daha fazla tanımlayıcı (descriptor) cüzdanına dönüştürecektir. Yeni bir cüzdan yedeği alınması gerekecektir.
 Bu cüzdan yalnızca izlenen (watchonly) betikler içeriyorsa, bu betikleri içeren yeni bir cüzdan oluşturulur.
 Bu cüzdan çözülebilir ancak izlenmeyen betikler içeriyorsa, bu betikleri içeren farklı ve yeni bir cüzdan oluşturulur.
 
-Taşıma işlemi, taşımadan önce cüzdanın bir yedeğini oluşturur. Bu yedek dosyası &lt;cüzdan adı&gt;-&lt;zaman damgası&gt;.legacy.bak olarak adlandırılır ve bu cüzdanın klasöründe bulunabilir. Yanlış bir taşıma durumunda yedek, "Cüzdanı Geri Yükle" işleviyle geri yüklenebilir.</translation>
+Taşıma işlemi, taşımadan önce cüzdanın bir yedeğini oluşturur. Bu yedek dosyası &lt;cüzdan adı&gt;_&lt;zaman damgası&gt;.legacy.bak olarak adlandırılır ve bu cüzdanın klasöründe bulunabilir. Yanlış bir taşıma durumunda yedek, "Cüzdanı Geri Yükle" işleviyle geri yüklenebilir.</translation>
     </message>
     <message>
         <source>Migrate Wallet</source>
@@ -2477,10 +2532,6 @@ Taşıma işlemi, taşımadan önce cüzdanın bir yedeğini oluşturur. Bu yede
         <translation>Oturum dosyası ayrıştırılamadı: %1</translation>
     </message>
     <message>
-        <source>A shared masternode needs between %1 and %2 shares (currently %3).</source>
-        <translation>Bir paylaşımlı masternode %1 ile %2 arasında pay gerektirir (şu anda %3).</translation>
-    </message>
-    <message>
         <source>The voting address must be a valid P2PKH address.</source>
         <translation>Oylama adresi geçerli bir P2PKH adresi olmalıdır.</translation>
     </message>
@@ -2491,14 +2542,6 @@ Taşıma işlemi, taşımadan önce cüzdanın bir yedeğini oluşturur. Bu yede
     <message>
         <source>the owner address must be a valid P2PKH address.</source>
         <translation>sahip adresi geçerli bir P2PKH adresi olmalıdır.</translation>
-    </message>
-    <message>
-        <source>the owner address is already used by share %1. Every owner key must be unique.</source>
-        <translation>sahip adresi zaten %1 numaralı pay tarafından kullanılıyor. Her sahip anahtarı benzersiz olmalıdır.</translation>
-    </message>
-    <message>
-        <source>the amount must be between %1 and %2.</source>
-        <translation>tutar %1 ile %2 arasında olmalıdır.</translation>
     </message>
     <message>
         <source>refund</source>
@@ -2513,32 +2556,48 @@ Taşıma işlemi, taşımadan önce cüzdanın bir yedeğini oluşturur. Bu yede
         <translation>%1 adresi geçerli bir P2PKH veya P2SH adresi olmalıdır.</translation>
     </message>
     <message>
-        <source>the refund address is already used by share %1. Every refund address must be unique.</source>
-        <translation>iade adresi zaten %1 numaralı pay tarafından kullanılıyor. Her iade adresi benzersiz olmalıdır.</translation>
-    </message>
-    <message>
-        <source>the %1 address must not be the voting address.</source>
-        <translation>%1 adresi oylama adresi olmamalıdır.</translation>
-    </message>
-    <message>
-        <source>the %1 address must not be share %2's owner address.</source>
-        <translation>%1 adresi, %2 numaralı payın sahip adresi olmamalıdır.</translation>
-    </message>
-    <message>
-        <source>The share amounts must sum to exactly %1 (currently %2).</source>
-        <translation>Pay tutarlarının toplamı tam olarak %1 olmalıdır (şu anda %2).</translation>
-    </message>
-    <message>
         <source>The early period must be at most %1 blocks (about two years).</source>
         <translation>Erken dönem en fazla %1 blok (yaklaşık iki yıl) olabilir.</translation>
     </message>
     <message>
-        <source>The early penalty cannot be negative.</source>
-        <translation>Erken çıkış cezası negatif olamaz.</translation>
+        <source>A shared masternode needs between %1 and %2 shares.</source>
+        <translation>Bir paylaşımlı masternode %1 ile %2 arasında pay gerektirir.</translation>
+    </message>
+    <message>
+        <source>Every share amount must be between %1 and %2.</source>
+        <translation>Her payın tutarı %1 ile %2 arasında olmalıdır.</translation>
+    </message>
+    <message>
+        <source>The share amounts must sum to exactly %1.</source>
+        <translation>Pay tutarlarının toplamı tam olarak %1 olmalıdır.</translation>
+    </message>
+    <message>
+        <source>Every share needs its own, non-empty owner address.</source>
+        <translation>Her payın kendine ait, boş olmayan bir sahip adresi olmalıdır.</translation>
+    </message>
+    <message>
+        <source>Every refund address must be unique.</source>
+        <translation>Her iade adresi benzersiz olmalıdır.</translation>
+    </message>
+    <message>
+        <source>Every refund and reward address must be a valid P2PKH or P2SH address.</source>
+        <translation>Her iade ve ödül adresi geçerli bir P2PKH veya P2SH adresi olmalıdır.</translation>
+    </message>
+    <message>
+        <source>A refund or reward address must not be the voting address or any share's owner address.</source>
+        <translation>İade veya ödül adresi, oylama adresi ya da herhangi bir payın sahip adresi olmamalıdır.</translation>
+    </message>
+    <message>
+        <source>Set the early penalty to 0 when there is no early period.</source>
+        <translation>Erken dönem yoksa erken çıkış cezasını 0 yapın.</translation>
     </message>
     <message>
         <source>The early penalty must be below the smallest share amount (%1).</source>
         <translation>Erken çıkış cezası, en küçük pay tutarından (%1) düşük olmalıdır.</translation>
+    </message>
+    <message>
+        <source>The share table is not valid (%1).</source>
+        <translation>Pay tablosu geçerli değil (%1).</translation>
     </message>
     <message>
         <source>Funding can only be changed while the session is editable. Unlock the terms first (this discards all collected approvals).</source>
@@ -3268,10 +3327,6 @@ Taşıma işlemi, taşımadan önce cüzdanın bir yedeğini oluşturur. Bu yede
         <translation>Özel para üstü &amp;adresini tut</translation>
     </message>
     <message>
-        <source>Show additional tab listing all your masternodes in first sub-tab&lt;br/&gt;and all masternodes on the network in second sub-tab.</source>
-        <translation>İlk alt sekmede tüm ana düğümlerinizi gösteren ve&lt;br/&gt;ikinci alt sekmede tüm ana düğümleri gösteren ek bir sekme göster.</translation>
-    </message>
-    <message>
         <source>Show Masternodes Tab</source>
         <translation>Ana Düğümler Sekmesini Göster</translation>
     </message>
@@ -3408,14 +3463,6 @@ Taşıma işlemi, taşımadan önce cüzdanın bir yedeğini oluşturur. Bu yede
         <translation>Maksimum</translation>
     </message>
     <message>
-        <source>Automatically open the Dash Core client port on the router. This only works when your router supports UPnP and it is enabled.</source>
-        <translation>Router'da otomatik olarak Dash Core istemcisi portu aç. Bu sadece router'ınız UPnP destekliyorsa ve etkinse çalışır.</translation>
-    </message>
-    <message>
-        <source>Map port using NA&amp;T-PMP</source>
-        <translation>NA&amp;T-PMP kullanarak bağlantı noktasını eşleyin</translation>
-    </message>
-    <message>
         <source>Accept connections from outside.</source>
         <translation>Dışarıdan bağlantı kabul et</translation>
     </message>
@@ -3486,14 +3533,6 @@ https://explore.transifex.com/dash/dash/</translation>
         <translation>Budamanın etkinleştirilmesi, işlemleri depolamak için gereken disk alanını önemli ölçüde azaltır. Tüm bloklar hala tam olarak doğrulanmıştır. Bu ayarın geri alınması, tüm blok zincirinin yeniden indirilmesini gerektirir.</translation>
     </message>
     <message>
-        <source>Map port using &amp;UPnP</source>
-        <translation>Portları &amp;UPnP kullanarak haritala</translation>
-    </message>
-    <message>
-        <source>Automatically open the Dash Core client port on the router. This only works when your router supports NAT-PMP and it is enabled. The external port could be random.</source>
-        <translation>Yönlendiricide Dash Core istemci portunu otomatik olarak açın. Bu yalnızca yönlendiriciniz NAT-PMP'yi desteklediğinde ve etkinleştirildiğinde çalışır. Harici port rastgele olabilir.</translation>
-    </message>
-    <message>
         <source>Proxy &amp;IP:</source>
         <translation>Vekil &amp;İP:</translation>
     </message>
@@ -3542,6 +3581,14 @@ https://explore.transifex.com/dash/dash/</translation>
         <translation>&amp;Görünüm</translation>
     </message>
     <message>
+        <source>Automatically open the Dash Core client port on the router. This only works when your router supports PCP or NAT-PMP and it is enabled. The external port could be random.</source>
+        <translation>Yönlendiricide Dash Core istemci portunu otomatik olarak açın. Bu yalnızca yönlendiriciniz PCP veya NAT-PMP'yi desteklediğinde ve etkinleştirildiğinde çalışır. Harici port rastgele olabilir.</translation>
+    </message>
+    <message>
+        <source>Map port using PCP or NA&amp;T-PMP</source>
+        <translation>PCP veya NA&amp;T-PMP kullanarak bağlantı noktasını eşleyin</translation>
+    </message>
+    <message>
         <source>Connect to the Dash network through a separate SOCKS5 proxy for Tor onion services.</source>
         <translation>Tor onion servisleri için ayrı bir SOCKS5 proxy üzerinden Dash ağına bağlanın.</translation>
     </message>
@@ -3556,6 +3603,10 @@ https://explore.transifex.com/dash/dash/</translation>
     <message>
         <source>The user interface language can be set here. This setting will take effect after restarting %1.</source>
         <translation>Kullanıcı arayüzünün dili burada belirtilebilir. Bu ayar %1 tekrar başlatıldığında etkinleşecektir.</translation>
+    </message>
+    <message>
+        <source>Show an additional tab listing all masternodes on the network. Use the Owned checkbox to show only masternodes this wallet has keys for.</source>
+        <translation>Ağdaki tüm masternode'ları listeleyen ek bir sekme göster. Yalnızca bu cüzdanın anahtarlarına sahip olduğu masternode'ları göstermek için "Sahip olunan" onay kutusunu kullanın.</translation>
     </message>
     <message>
         <source>&amp;Unit to show amounts in:</source>
@@ -3941,6 +3992,10 @@ https://explore.transifex.com/dash/dash/</translation>
         <translation>Kısmen İmzalanmış İşlem (İkili)</translation>
     </message>
     <message>
+        <source>Failed to save PSBT to disk.</source>
+        <translation>PSBT diske kaydedilemedi.</translation>
+    </message>
+    <message>
         <source>PSBT saved to disk.</source>
         <translation>PSBT diske kaydedildi.</translation>
     </message>
@@ -4146,6 +4201,10 @@ Desteğin sonlandırılması nedeniyle, satıcıdan size BIP21 uyumlu bir URI sa
     <message>
         <source>Create Proposal</source>
         <translation>Teklif Oluştur</translation>
+    </message>
+    <message>
+        <source>Voting deadline has passed for this date</source>
+        <translation>Bu tarih için oylama son tarihi geçti</translation>
     </message>
     <message>
         <source>All fields are mandatory</source>
@@ -4585,6 +4644,10 @@ Devam etmek istiyor musunuz?</translation>
         <translation>Yayınlamaya hazır, "Teklifi Sürdür" iletişim kutusunu kontrol edin</translation>
     </message>
     <message>
+        <source>Estimated superblocks left in the proposal's payment window</source>
+        <translation>Teklifin ödeme döneminde kalan tahmini süper blok sayısı</translation>
+    </message>
+    <message>
         <source>%1 Yes, %2 No, %3 Abstain, %4</source>
         <translation>%1 Evet, %2 Hayır, %3 Çekimser, %4</translation>
     </message>
@@ -4615,6 +4678,10 @@ Devam etmek istiyor musunuz?</translation>
     <message>
         <source>End</source>
         <translation>Son</translation>
+    </message>
+    <message>
+        <source>Payments Left</source>
+        <translation>Kalan Ödemeler</translation>
     </message>
     <message>
         <source>Amount</source>
@@ -4845,26 +4912,31 @@ Devam etmek istiyor musunuz?</translation>
     </message>
     <message>
         <source>IPv4</source>
+        <comment>network name</comment>
         <extracomment>Name of IPv4 network in peer info</extracomment>
         <translation>IPv4</translation>
     </message>
     <message>
         <source>IPv6</source>
+        <comment>network name</comment>
         <extracomment>Name of IPv6 network in peer info</extracomment>
         <translation>IPv6</translation>
     </message>
     <message>
         <source>Onion</source>
+        <comment>network name</comment>
         <extracomment>Name of Tor network in peer info</extracomment>
         <translation>Onion</translation>
     </message>
     <message>
         <source>I2P</source>
+        <comment>network name</comment>
         <extracomment>Name of I2P network in peer info</extracomment>
         <translation>I2P</translation>
     </message>
     <message>
         <source>CJDNS</source>
+        <comment>network name</comment>
         <extracomment>Name of CJDNS network in peer info</extracomment>
         <translation>CJDNS</translation>
     </message>
@@ -4902,6 +4974,11 @@ Devam etmek istiyor musunuz?</translation>
         <source>Address Fetch</source>
         <extracomment>Short-lived peer connection type that solicits known addresses from a peer.</extracomment>
         <translation>Adres Getirme</translation>
+    </message>
+    <message>
+        <source>Private Broadcast</source>
+        <extracomment>Short-lived peer connection type that is used for broadcasting privacy-sensitive data.</extracomment>
+        <translation>Özel Yayın</translation>
     </message>
     <message>
         <source>%1 d</source>
@@ -5036,8 +5113,16 @@ Devam etmek istiyor musunuz?</translation>
         <translation>HİÇBİRİ</translation>
     </message>
     <message>
+        <source>Masternode</source>
+        <translation>Masternode</translation>
+    </message>
+    <message>
         <source>ProTx Hash</source>
         <translation>ProTx Karması</translation>
+    </message>
+    <message>
+        <source>Keys and Addresses</source>
+        <translation>Anahtarlar ve Adresler</translation>
     </message>
     <message>
         <source>Public Key Operator</source>
@@ -5054,6 +5139,10 @@ Devam etmek istiyor musunuz?</translation>
     <message>
         <source>Voting Address</source>
         <translation>Oylama Adresi</translation>
+    </message>
+    <message>
+        <source>Collateral</source>
+        <translation>Teminat</translation>
     </message>
     <message>
         <source>Collateral Address</source>
@@ -5088,40 +5177,12 @@ Devam etmek istiyor musunuz?</translation>
         <translation>Operatör Ödülü</translation>
     </message>
     <message>
-        <source>Shares</source>
-        <translation>Paylar</translation>
-    </message>
-    <message>
-        <source>Participant</source>
-        <translation>Katılımcı</translation>
-    </message>
-    <message>
-        <source>Addresses</source>
-        <translation>Adresler</translation>
-    </message>
-    <message>
         <source>Share %1</source>
         <translation>Pay %1</translation>
     </message>
     <message>
-        <source>you</source>
-        <translation>siz</translation>
-    </message>
-    <message>
         <source>same as refund</source>
         <translation>iade ile aynı</translation>
-    </message>
-    <message>
-        <source>Owner</source>
-        <translation>Sahip</translation>
-    </message>
-    <message>
-        <source>Reward</source>
-        <translation>Ödül</translation>
-    </message>
-    <message>
-        <source>Refund</source>
-        <translation>İade</translation>
     </message>
     <message>
         <source>Early period</source>
@@ -5130,18 +5191,6 @@ Devam etmek istiyor musunuz?</translation>
     <message>
         <source>none</source>
         <translation>yok</translation>
-    </message>
-    <message>
-        <source>ends block %1</source>
-        <translation>%1. blokta biter</translation>
-    </message>
-    <message>
-        <source>ends block %1 (about %2 from now)</source>
-        <translation>%1. blokta biter (şu andan yaklaşık %2 sonra)</translation>
-    </message>
-    <message>
-        <source>ended (block %1)</source>
-        <translation>sona erdi (%1. blok)</translation>
     </message>
     <message>
         <source>Early-exit penalty</source>
@@ -5160,6 +5209,38 @@ Devam etmek istiyor musunuz?</translation>
         <translation>Yedek fesih</translation>
     </message>
     <message>
+        <source>Share %1 (you)</source>
+        <translation>Pay %1 (siz)</translation>
+    </message>
+    <message>
+        <source>Reward Address</source>
+        <translation>Ödül Adresi</translation>
+    </message>
+    <message>
+        <source>Refund Address</source>
+        <translation>İade Adresi</translation>
+    </message>
+    <message>
+        <source>Shared Masternode Terms</source>
+        <translation>Paylaşımlı Masternode Şartları</translation>
+    </message>
+    <message>
+        <source>ended</source>
+        <translation>sona erdi</translation>
+    </message>
+    <message>
+        <source>about %1 from now</source>
+        <translation>yaklaşık %1 sonra</translation>
+    </message>
+    <message>
+        <source>Early Period Ends</source>
+        <translation>Erken Dönemin Bitişi</translation>
+    </message>
+    <message>
+        <source>Network</source>
+        <translation>Ağ</translation>
+    </message>
+    <message>
         <source>Network Addresses</source>
         <translation>Ağ Adresleri</translation>
     </message>
@@ -5174,6 +5255,10 @@ Devam etmek istiyor musunuz?</translation>
     <message>
         <source>Platform Node ID</source>
         <translation>Platform Düğüm Kimliği</translation>
+    </message>
+    <message>
+        <source>Proof of Service</source>
+        <translation>Hizmet Kanıtı</translation>
     </message>
     <message>
         <source>PoSe Penalty</source>
@@ -5747,6 +5832,11 @@ Devam etmek istiyor musunuz?</translation>
         <translation>"%1" cüzdanı kullanılarak komut yürütülüyor</translation>
     </message>
     <message>
+        <source>Private broadcast: short-lived, for broadcasting privacy-sensitive transactions</source>
+        <extracomment>Explanatory text for a short-lived outbound peer connection that is used to broadcast privacy-sensitive data (like our transactions).</extracomment>
+        <translation>Özel yayın: kısa ömürlü, gizlilik açısından hassas işlemleri yayınlamak için</translation>
+    </message>
+    <message>
         <source>detecting: peer could be v1 or v2</source>
         <extracomment>Explanatory text for "detecting" transport type.</extracomment>
         <translation>tespit ediliyor: eş v1 veya v2 olabilir</translation>
@@ -5820,6 +5910,10 @@ Bu konsolu kullanma hakkında daha fazla bilgi için %6 yazın.
     <message>
         <source>Verified Masternode</source>
         <translation>Doğrulanmış Ana Düğüm</translation>
+    </message>
+    <message>
+        <source>Node window - [%1]</source>
+        <translation>Düğüm penceresi - [%1]</translation>
     </message>
     <message>
         <source>Yes</source>
@@ -6784,6 +6878,10 @@ Bu konsolu kullanma hakkında daha fazla bilgi için %6 yazın.
         <translation>Operatör anahtarı:</translation>
     </message>
     <message>
+        <source>The fee is paid from this address of your wallet.</source>
+        <translation>Ücret, cüzdanınızın bu adresinden ödenir.</translation>
+    </message>
+    <message>
         <source>Automatic uses the current operator payout, then the masternode payout. Select an address only to override that choice.</source>
         <translation>Otomatik, önce güncel operatör ödeme adresini, ardından masternode ödeme adresini kullanır. Bu seçimi geçersiz kılmak için yalnızca bir adres seçin.</translation>
     </message>
@@ -6798,6 +6896,10 @@ Bu konsolu kullanma hakkında daha fazla bilgi için %6 yazın.
     <message>
         <source>Revoke</source>
         <translation>Geçersiz Kıl</translation>
+    </message>
+    <message>
+        <source>Select a wallet address with funds to pay the transaction fee.</source>
+        <translation>İşlem ücretini ödemek için bakiyesi olan bir cüzdan adresi seçin.</translation>
     </message>
 </context>
 <context>
@@ -7159,12 +7261,21 @@ Bu konsolu kullanma hakkında daha fazla bilgi için %6 yazın.
     </message>
     <message>
         <source>Unsigned Transaction</source>
+        <comment>PSBT copied</comment>
         <extracomment>Caption of "PSBT has been copied" messagebox</extracomment>
         <translation>İmzasız İşlem</translation>
     </message>
     <message>
         <source>The PSBT has been copied to the clipboard. You can also save it.</source>
         <translation>PSBT panoya kopyalandı. Ayrıca kaydedebilirsiniz.</translation>
+    </message>
+    <message>
+        <source>PSBT save failed</source>
+        <translation>PSBT kaydedilemedi</translation>
+    </message>
+    <message>
+        <source>Failed to save PSBT to disk</source>
+        <translation>PSBT diske kaydedilemedi</translation>
     </message>
     <message>
         <source>PSBT saved to disk</source>
@@ -7287,6 +7398,10 @@ Bu konsolu kullanma hakkında daha fazla bilgi için %6 yazın.
     <message>
         <source>Transaction creation failed!</source>
         <translation>İşlem oluşturma başarısız!</translation>
+    </message>
+    <message>
+        <source>The transaction was not sent: %1</source>
+        <translation>İşlem gönderilmedi: %1</translation>
     </message>
     <message>
         <source>A fee higher than %1 is considered an absurdly high fee.</source>
@@ -7532,6 +7647,10 @@ Bu konsolu kullanma hakkında daha fazla bilgi için %6 yazın.
     <message>
         <source>Remove</source>
         <translation>Kaldır</translation>
+    </message>
+    <message>
+        <source>Your coins are reserved for this row. Release them on the contribution page before removing it.</source>
+        <translation>Koinleriniz bu satır için rezerve edildi. Satırı kaldırmadan önce katkı sayfasında koinleri serbest bırakın.</translation>
     </message>
     <message>
         <source>Masternode settings</source>
@@ -7806,6 +7925,14 @@ Bu konsolu kullanma hakkında daha fazla bilgi için %6 yazın.
         <translation>Koinlerimi serbest bırak</translation>
     </message>
     <message>
+        <source>%1 is already the service address of a registered masternode. Every service address must be unique on the network.</source>
+        <translation>%1 zaten kayıtlı bir masternode'un hizmet adresi. Her hizmet adresi ağda benzersiz olmalıdır.</translation>
+    </message>
+    <message>
+        <source>Copy My Reply</source>
+        <translation>Yanıtımı Kopyala</translation>
+    </message>
+    <message>
         <source>Shared masternode registered</source>
         <translation>Paylaşımlı masternode kaydedildi</translation>
     </message>
@@ -7890,24 +8017,12 @@ Bu konsolu kullanma hakkında daha fazla bilgi için %6 yazın.
         <translation>Bu cüzdan imzalayamaz. Görüntüleyebilirsiniz ancak katılamazsınız.</translation>
     </message>
     <message>
-        <source>A shared masternode needs between %1 and %2 participants.</source>
-        <translation>Bir paylaşımlı masternode %1 ile %2 arasında katılımcı gerektirir.</translation>
-    </message>
-    <message>
         <source>Enter a name for participant %1.</source>
         <translation>%1. katılımcı için bir ad girin.</translation>
     </message>
     <message>
         <source>The name "%1" is used twice.</source>
         <translation>"%1" adı iki kez kullanılmış.</translation>
-    </message>
-    <message>
-        <source>Each share is at least %1.</source>
-        <translation>Her pay en az %1 olmalıdır.</translation>
-    </message>
-    <message>
-        <source>The amounts add up to %1; they must be exactly %2.</source>
-        <translation>Tutarların toplamı %1; tam olarak %2 olmalıdır.</translation>
     </message>
     <message>
         <source>Select the participant that is you.</source>
@@ -7922,14 +8037,6 @@ Bu konsolu kullanma hakkında daha fazla bilgi için %6 yazın.
         <translation>Geçerli bir oylama adresi girin (P2PKH).</translation>
     </message>
     <message>
-        <source>Set the early-exit penalty to 0 when there is no early period.</source>
-        <translation>Erken dönem yoksa erken çıkış cezasını 0 yapın.</translation>
-    </message>
-    <message>
-        <source>The early-exit penalty must be less than the smallest share (%1).</source>
-        <translation>Erken çıkış cezası en küçük paydan (%1) düşük olmalıdır.</translation>
-    </message>
-    <message>
         <source>Enter a valid owner address (P2PKH).</source>
         <translation>Geçerli bir sahip adresi girin (P2PKH).</translation>
     </message>
@@ -7940,6 +8047,18 @@ Bu konsolu kullanma hakkında daha fazla bilgi için %6 yazın.
     <message>
         <source>Enter a valid reward address (P2PKH or P2SH), or leave it empty.</source>
         <translation>Geçerli bir ödül adresi girin (P2PKH veya P2SH) veya boş bırakın.</translation>
+    </message>
+    <message>
+        <source>%1 already pays a refund or reward to this owner address. The owner address must differ from every refund and reward address.</source>
+        <translation>%1 bu sahip adresine zaten bir iade veya ödül ödüyor. Sahip adresi, tüm iade ve ödül adreslerinden farklı olmalıdır.</translation>
+    </message>
+    <message>
+        <source>The refund address must differ from the voting address and every owner address.</source>
+        <translation>İade adresi, oylama adresinden ve tüm sahip adreslerinden farklı olmalıdır.</translation>
+    </message>
+    <message>
+        <source>%1 already uses this refund address. Every refund address must be unique.</source>
+        <translation>%1 bu iade adresini zaten kullanıyor. Her iade adresi benzersiz olmalıdır.</translation>
     </message>
     <message>
         <source>The reward address must differ from the voting address and every owner address.</source>
@@ -7980,6 +8099,10 @@ Bu konsolu kullanma hakkında daha fazla bilgi için %6 yazın.
     <message>
         <source>Retry</source>
         <translation>Yeniden Dene</translation>
+    </message>
+    <message>
+        <source>Reserve and Sign</source>
+        <translation>Rezerve Et ve İmzala</translation>
     </message>
     <message>
         <source>Sign and Copy Reply</source>
@@ -8050,8 +8173,16 @@ Bu konsolu kullanma hakkında daha fazla bilgi için %6 yazın.
         <translation>Ceza sıfır olduğunda erken dönemin etkisi yoktur: herkes masternode'u istediği zaman tek başına feshedebilir ve hiçbir şey ödemez.</translation>
     </message>
     <message>
+        <source>Choose your share…</source>
+        <translation>Payınızı seçin…</translation>
+    </message>
+    <message>
         <source>Share %1 of %2 — %3 — %4</source>
         <translation>Pay %1 / %2 — %3 — %4</translation>
+    </message>
+    <message>
+        <source>%1 (taken)</source>
+        <translation>%1 (alınmış)</translation>
     </message>
     <message>
         <source>Share %1 of %2 — %3 (you)</source>
@@ -8072,6 +8203,26 @@ Bu konsolu kullanma hakkında daha fazla bilgi için %6 yazın.
     <message>
         <source>Uses %1 (%2), with no change left over.</source>
         <translation>%1 kullanır (%2), para üstü kalmaz.</translation>
+    </message>
+    <message>
+        <source>These coins pay %1 beyond your share, not the %2 Network fee shown below.</source>
+        <translation>Bu koinler payınızın üzerine %1 ödüyor; bu, aşağıda gösterilen %2 Ağ ücreti değildir.</translation>
+    </message>
+    <message>
+        <source>To change your addresses or the network fee, release the coins first.</source>
+        <translation>Adreslerinizi veya ağ ücretini değiştirmek için önce koinleri serbest bırakın.</translation>
+    </message>
+    <message>
+        <source>To change your addresses, release the coins first.</source>
+        <translation>Adreslerinizi değiştirmek için önce koinleri serbest bırakın.</translation>
+    </message>
+    <message>
+        <source>Uses %1 (%2) as reserved before; change %3 returns to the same address of yours.</source>
+        <translation>Daha önce rezerve edildiği gibi %1 kullanır (%2); %3 para üstü size ait aynı adrese döner.</translation>
+    </message>
+    <message>
+        <source>Uses %1 (%2) as reserved before, with no change left over.</source>
+        <translation>Daha önce rezerve edildiği gibi %1 kullanır (%2), para üstü kalmaz.</translation>
     </message>
     <message>
         <source>Everyone reviews these exact terms and approves once. Send the same message to all.</source>
@@ -8096,6 +8247,10 @@ Bu konsolu kullanma hakkında daha fazla bilgi için %6 yazın.
     <message>
         <source>Signs your %1 share. Nothing is broadcast by you.</source>
         <translation>%1 payınızı imzalar. Siz hiçbir şey yayınlamazsınız.</translation>
+    </message>
+    <message>
+        <source>✓ Your approval covers every amount, address, key and exit term below, and none of them has changed since. Participant names, "Node run by" and the Identity section are notes it does not cover.</source>
+        <translation>✓ Onayınız aşağıdaki her tutarı, adresi, anahtarı ve çıkış şartını kapsar ve bunların hiçbiri o zamandan beri değişmedi. Katılımcı adları, "Düğümü çalıştıran" ve Kimlik bölümü, onayın kapsamadığı notlardır.</translation>
     </message>
     <message>
         <source>You sent: %1 · Code %2 · %3</source>
@@ -8250,6 +8405,10 @@ Bu konsolu kullanma hakkında daha fazla bilgi için %6 yazın.
         <translation>İmzalı Katkı</translation>
     </message>
     <message>
+        <source>All participants approved. Your coins were released, so nothing was signed. Press "Reserve and Sign" to reserve them again and continue.</source>
+        <translation>Tüm katılımcılar onayladı. Koinleriniz serbest bırakılmıştı, bu nedenle hiçbir şey imzalanmadı. Onları yeniden rezerve edip devam etmek için "Rezerve Et ve İmzala" düğmesine basın.</translation>
+    </message>
+    <message>
         <source>Unlock the terms?</source>
         <translation>Şartların kilidi açılsın mı?</translation>
     </message>
@@ -8266,16 +8425,16 @@ Bu konsolu kullanma hakkında daha fazla bilgi için %6 yazın.
         <translation>Katılımcılar: %1</translation>
     </message>
     <message>
+        <source>Transaction ID: %1</source>
+        <translation>İşlem ID'si: %1</translation>
+    </message>
+    <message>
         <source>Confirm shared masternode registration</source>
         <translation>Paylaşımlı masternode kaydını onayla</translation>
     </message>
     <message>
         <source>Broadcast this shared masternode registration?</source>
         <translation>Bu paylaşımlı masternode kaydı yayınlansın mı?</translation>
-    </message>
-    <message>
-        <source>Session %1 · Code %2</source>
-        <translation>Oturum %1 · Kod %2</translation>
     </message>
     <message>
         <source>Broadcast failed: %1</source>
@@ -8322,8 +8481,32 @@ Bu konsolu kullanma hakkında daha fazla bilgi için %6 yazın.
         <translation>%1 okumak için açılamadı.</translation>
     </message>
     <message>
+        <source>These approvals carry no transaction of their own. Paste them into the window that is collecting approvals for it.</source>
+        <translation>Bu onaylar kendilerine ait bir işlem taşımıyor. Onları, bu işlem için onay toplayan pencereye yapıştırın.</translation>
+    </message>
+    <message>
         <source>This message is about an existing masternode. Open it from the Masternodes list.</source>
         <translation>Bu ileti mevcut bir masternode ile ilgili. Masternode'lar listesinden açın.</translation>
+    </message>
+    <message>
+        <source>These approvals are for a registration whose terms are locked. Open the session that collects its approvals first.</source>
+        <translation>Bu onaylar, şartları kilitli olan bir kayıt için. Önce o kaydın onaylarını toplayan oturumu açın.</translation>
+    </message>
+    <message>
+        <source>This registration already has every approval.</source>
+        <translation>Bu kayıtta zaten tüm onaylar var.</translation>
+    </message>
+    <message>
+        <source>An approval is missing its share number or its signature.</source>
+        <translation>Bir onayda pay numarası veya imza eksik.</translation>
+    </message>
+    <message>
+        <source>An approval has an unreadable share number.</source>
+        <translation>Bir onayın pay numarası okunamıyor.</translation>
+    </message>
+    <message>
+        <source>Received %1 from the console</source>
+        <translation>Konsoldan %1 alındı</translation>
     </message>
     <message>
         <source>Signatures not counted</source>
@@ -8334,8 +8517,32 @@ Bu konsolu kullanma hakkında daha fazla bilgi için %6 yazın.
         <translation>Alındı: %1 · Kod %2</translation>
     </message>
     <message>
+        <source>This newer invitation changes your share (%1), so it was not loaded. If you agreed to that change, close this window and open the new invitation to review it. Otherwise ask %2 to send an invitation with your share unchanged.</source>
+        <translation>Bu daha yeni davet payınızı (%1) değiştirdiği için yüklenmedi. Bu değişikliği kabul ettiyseniz bu pencereyi kapatın ve incelemek için yeni daveti açın. Aksi takdirde %2 kişisinden payınızın değişmediği bir davet göndermesini isteyin.</translation>
+    </message>
+    <message>
+        <source>This newer invitation gives %1's share an owner address from this wallet, so it was not loaded. Ask %2 to send an invitation in which only your own share uses this wallet's addresses.</source>
+        <translation>Bu daha yeni davet, %1 adlı kişinin payına bu cüzdandan bir sahip adresi verdiği için yüklenmedi. %2 kişisinden, bu cüzdanın adreslerini yalnızca kendi payınızın kullandığı bir davet göndermesini isteyin.</translation>
+    </message>
+    <message>
+        <source>Loaded the newer invitation; your share is unchanged. Review it, then send your details again.</source>
+        <translation>Daha yeni davet yüklendi; payınız değişmedi. Gözden geçirin, ardından ayrıntılarınızı yeniden gönderin.</translation>
+    </message>
+    <message>
+        <source>This invitation is older than the one you already have, so it was not loaded. Ask %1 for the latest invitation.</source>
+        <translation>Bu davet elinizdekinden daha eski olduğu için yüklenmedi. %1 kişisinden en son daveti isteyin.</translation>
+    </message>
+    <message>
         <source>This reply is older than your current terms (Code %1; yours is %2). Ask the sender to paste your latest message and reply again.</source>
         <translation>Bu yanıt güncel şartlarınızdan eski (Kod %1; sizinki %2). Gönderenden en son iletinizi yapıştırmasını isteyin ve yeniden yanıtlayın.</translation>
+    </message>
+    <message>
+        <source>This newer copy changes your share (%1), so it was not loaded. If you agreed to that change, close this window and open the copy again to review it. Otherwise ask %2 to send a copy with your share unchanged.</source>
+        <translation>Bu daha yeni kopya payınızı (%1) değiştirdiği için yüklenmedi. Bu değişikliği kabul ettiyseniz bu pencereyi kapatın ve incelemek için kopyayı yeniden açın. Aksi takdirde payınızın değişmediği bir kopyayı şu kişiden isteyin: %2.</translation>
+    </message>
+    <message>
+        <source>whoever sent it</source>
+        <translation>gönderen kişi</translation>
     </message>
     <message>
         <source>Received %1's %2 · Code %3</source>
@@ -8344,6 +8551,14 @@ Bu konsolu kullanma hakkında daha fazla bilgi için %6 yazın.
     <message>
         <source>This wallet needs at least %1 spendable to fund your %2 share.</source>
         <translation>Bu cüzdanda %2 payınızı fonlamak için harcanabilir en az %1 olmalıdır.</translation>
+    </message>
+    <message>
+        <source>%1 has already been taken by another participant.</source>
+        <translation>%1 zaten başka bir katılımcı tarafından alınmış.</translation>
+    </message>
+    <message>
+        <source>The owner address must belong to this wallet.</source>
+        <translation>Sahip adresi bu cüzdana ait olmalıdır.</translation>
     </message>
     <message>
         <source>Release your coins?</source>
@@ -8476,9 +8691,408 @@ Bu konsolu kullanma hakkında daha fazla bilgi için %6 yazın.
         <source>Approved %1 with this wallet.</source>
         <translation>%1 bu cüzdanla onaylandı.</translation>
     </message>
+</context>
+<context>
+    <name>SharedMnRegistrationTxDialog</name>
     <message>
-        <source>Shared masternodes need the v24 upgrade, which is not active on this network yet.</source>
-        <translation>Paylaşımlı masternode'lar, bu ağda henüz etkin olmayan v24 yükseltmesini gerektirir.</translation>
+        <source>Shared Masternode Registration</source>
+        <translation>Paylaşımlı Masternode Kaydı</translation>
+    </message>
+    <message>
+        <source>Shared masternode registration</source>
+        <translation>Paylaşımlı masternode kaydı</translation>
+    </message>
+    <message>
+        <source>A registration prepared with "protx shared_register_prepare". Check every term below before you approve it: your approval and your funding commit to exactly this transaction.</source>
+        <translation>"protx shared_register_prepare" ile hazırlanmış bir kayıt. Onaylamadan önce aşağıdaki her şartı kontrol edin: onayınız ve fonlamanız tam olarak bu işlem için bağlayıcıdır.</translation>
+    </message>
+    <message>
+        <source>Approvals</source>
+        <translation>Onaylar</translation>
+    </message>
+    <message>
+        <source>Paste</source>
+        <translation>Yapıştır</translation>
+    </message>
+    <message>
+        <source>Paste approvals from "protx shared_sign", or a copy of this registration that has come further</source>
+        <translation>"protx shared_sign" çıktısındaki onayları veya bu kaydın daha ileri aşamadaki bir kopyasını yapıştırın</translation>
+    </message>
+    <message>
+        <source>Copy Approval</source>
+        <translation>Onayı Kopyala</translation>
+    </message>
+    <message>
+        <source>Copy this wallet's approval in the form "protx shared_sign" returns; its signatures go into "protx shared_combine"</source>
+        <translation>Bu cüzdanın onayını "protx shared_sign" komutunun döndürdüğü biçimde kopyalar; imzaları "protx shared_combine" komutuna girilir</translation>
+    </message>
+    <message>
+        <source>Copy Transaction</source>
+        <translation>İşlemi Kopyala</translation>
+    </message>
+    <message>
+        <source>Copy the registration as it stands, to pass it on</source>
+        <translation>Başkasına iletmek üzere kaydı şu anki haliyle kopyala</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Kapat</translation>
+    </message>
+    <message>
+        <source>That message is too large to be a shared masternode message.</source>
+        <translation>Bu ileti, bir paylaşımlı masternode iletisi olamayacak kadar büyük.</translation>
+    </message>
+    <message>
+        <source>These approvals are for a change to a registered masternode. Open them from the Masternodes list.</source>
+        <translation>Bu onaylar, kayıtlı bir masternode'da yapılacak değişiklik için. Onları Masternode'lar listesinden açın.</translation>
+    </message>
+    <message>
+        <source>This message is not about this registration.</source>
+        <translation>Bu ileti bu kayıtla ilgili değil.</translation>
+    </message>
+    <message>
+        <source>This is not a valid transaction.</source>
+        <translation>Bu geçerli bir işlem değil.</translation>
+    </message>
+    <message>
+        <source>This transaction is not a shared masternode registration.</source>
+        <translation>Bu işlem bir paylaşımlı masternode kaydı değil.</translation>
+    </message>
+    <message>
+        <source>The network would reject this registration (%1). Ask whoever prepared it for a new one.</source>
+        <translation>Ağ bu kaydı reddeder (%1). Hazırlayan kişiden yeni bir kayıt isteyin.</translation>
+    </message>
+    <message>
+        <source>This registration does not pay the shared collateral to exactly the output its terms name. Ask whoever prepared it for a new one.</source>
+        <translation>Bu kayıt, paylaşımlı teminatı tam olarak şartlarında belirtilen çıktıya ödemiyor. Hazırlayan kişiden yeni bir kayıt isteyin.</translation>
+    </message>
+    <message>
+        <source>This is a different registration, or one whose terms or funding changed. Approvals given for one never apply to the other; open it in a window of its own.</source>
+        <translation>Bu farklı bir kayıt ya da şartları veya fonlaması değişmiş bir kayıt. Biri için verilen onaylar diğeri için asla geçerli olmaz; bunu ayrı bir pencerede açın.</translation>
+    </message>
+    <message>
+        <source>This copy differs from the registration here in details its approvals do not cover. Keep the one here and ask whoever sent it for a fresh copy.</source>
+        <translation>Bu kopya, buradaki kayıttan onayların kapsamadığı ayrıntılarda farklı. Buradakini koruyun ve gönderen kişiden yeni bir kopya isteyin.</translation>
+    </message>
+    <message>
+        <source>Received the registration · %1 of %2 approved</source>
+        <translation>Kayıt alındı · %1 / %2 onayladı</translation>
+    </message>
+    <message>
+        <source>Paste the registration itself before pasting approvals.</source>
+        <translation>Onayları yapıştırmadan önce kaydın kendisini yapıştırın.</translation>
+    </message>
+    <message>
+        <source>An approval is missing its share number or its signature.</source>
+        <translation>Bir onayda pay numarası veya imza eksik.</translation>
+    </message>
+    <message>
+        <source>An approval has an unreadable share number.</source>
+        <translation>Bir onayın pay numarası okunamıyor.</translation>
+    </message>
+    <message>
+        <source>An approval names share index %1, which this registration does not have.</source>
+        <translation>Bir onay, bu kayıtta bulunmayan %1 pay dizininden söz ediyor.</translation>
+    </message>
+    <message>
+        <source>The approval for share %1 does not match this registration. It was made for different terms; ask its owner to approve this one.</source>
+        <translation>Pay %1 için verilen onay bu kayıtla eşleşmiyor. Farklı şartlar için verilmiş; sahibinden bu kaydı onaylamasını isteyin.</translation>
+    </message>
+    <message>
+        <source>Share %1 already has a different approval.</source>
+        <translation>Pay %1 için zaten farklı bir onay var.</translation>
+    </message>
+    <message>
+        <source>Received %1 · %2 of %3 approved</source>
+        <translation>Alındı: %1 · %2 / %3 onayladı</translation>
+    </message>
+    <message>
+        <source>Already received · %1 of %2 approved</source>
+        <translation>Zaten alınmıştı · %1 / %2 onayladı</translation>
+    </message>
+    <message>
+        <source>Share %1 carries your owner key, but its refund goes to %2, which is not in this wallet.</source>
+        <translation>Pay %1 sahip anahtarınızı taşıyor, ancak iadesi bu cüzdanda bulunmayan %2 adresine gidiyor.</translation>
+    </message>
+    <message>
+        <source>Share %1 carries your owner key, but its rewards go to %2, which is not in this wallet.</source>
+        <translation>Pay %1 sahip anahtarınızı taşıyor, ancak ödülleri bu cüzdanda bulunmayan %2 adresine gidiyor.</translation>
+    </message>
+    <message>
+        <source>None of the shares in this registration has its owner key in this wallet, so nothing here says what this wallet's coins pay for. Do not fund it: ask whoever prepared it to put your share in the table.</source>
+        <translation>Bu kayıttaki payların hiçbirinin sahip anahtarı bu cüzdanda değil; bu nedenle bu cüzdanın koinlerinin ne için ödeme yaptığını burada hiçbir şey göstermiyor. Fonlamayın: hazırlayan kişiden payınızı tabloya eklemesini isteyin.</translation>
+    </message>
+    <message>
+        <source>This wallet counts more coins going into this transaction than can exist, so its records of these coins conflict and what it spends cannot be checked. Do not sign it.</source>
+        <translation>Bu cüzdan, bu işleme var olabilecekten daha fazla koin girdiğini hesaplıyor; yani bu koinlere ilişkin kayıtları çelişiyor ve cüzdanın ne harcadığı kontrol edilemiyor. İmzalamayın.</translation>
+    </message>
+    <message>
+        <source>This transaction spends %1 of this wallet's coins for %2 of shares, but returns only %3 of change to this wallet. Do not sign it; ask whoever prepared it for a new transaction.</source>
+        <translation>Bu işlem, %2 tutarındaki paylar için bu cüzdanın koinlerinden %1 harcıyor ancak bu cüzdana yalnızca %3 para üstü iade ediyor. İmzalamayın; hazırlayan kişiden yeni bir işlem isteyin.</translation>
+    </message>
+    <message>
+        <source>This wallet is watch-only and cannot sign.</source>
+        <translation>Bu cüzdan yalnızca izleme amaçlıdır ve imzalayamaz.</translation>
+    </message>
+    <message>
+        <source>%1
+
+Approve only if that address is yours, for example on a hardware wallet. Approve anyway?</source>
+        <translation>%1
+
+Yalnızca bu adres size aitse, örneğin bir donanım cüzdanındaysa onaylayın. Yine de onaylansın mı?</translation>
+    </message>
+    <message>
+        <source>Approve</source>
+        <translation>Onayla</translation>
+    </message>
+    <message>
+        <source>Approving failed: %1</source>
+        <translation>Onaylama başarısız oldu: %1</translation>
+    </message>
+    <message>
+        <source>the wallet stayed locked.</source>
+        <translation>cüzdan kilitli kaldı.</translation>
+    </message>
+    <message>
+        <source>Approved. Press "Copy Approval" and send it to whoever collects the approvals.</source>
+        <translation>Onaylandı. "Onayı Kopyala" düğmesine basın ve onayları toplayan kişiye gönderin.</translation>
+    </message>
+    <message>
+        <source>another operation is still running.</source>
+        <translation>başka bir işlem hâlâ çalışıyor.</translation>
+    </message>
+    <message>
+        <source>Sign %1 of this wallet's coins into this registration? %2 goes in and %3 comes back as change.</source>
+        <translation>Bu cüzdanın koinlerinden %1 bu kayda imzalansın mı? %2 giriyor ve %3 para üstü olarak geri dönüyor.</translation>
+    </message>
+    <message>
+        <source>Sign funding</source>
+        <translation>Fonlamayı imzala</translation>
+    </message>
+    <message>
+        <source>Signing failed: %1</source>
+        <translation>İmzalama başarısız oldu: %1</translation>
+    </message>
+    <message>
+        <source>The signed transaction is not the one you reviewed. Do not use it.</source>
+        <translation>İmzalanan işlem, incelediğiniz işlem değil. Kullanmayın.</translation>
+    </message>
+    <message>
+        <source>The wallet signed an input this review did not count. Close this window and review the registration again.</source>
+        <translation>Cüzdan, bu incelemede hesaba katılmayan bir girdiyi imzaladı. Bu pencereyi kapatın ve kaydı yeniden inceleyin.</translation>
+    </message>
+    <message>
+        <source>the wallet could not sign any of its inputs; they may already be spent.</source>
+        <translation>cüzdan girdilerinin hiçbirini imzalayamadı; bunlar zaten harcanmış olabilir.</translation>
+    </message>
+    <message>
+        <source>Every funding input is signed. Press "Broadcast" to send the registration.</source>
+        <translation>Tüm fonlama girdileri imzalandı. Kaydı göndermek için "Yayınla" düğmesine basın.</translation>
+    </message>
+    <message>
+        <source>Signed. Press "Copy Transaction" and pass it on to whoever signs the next inputs.</source>
+        <translation>İmzalandı. "İşlemi Kopyala" düğmesine basın ve işlemi sonraki girdileri imzalayacak kişiye iletin.</translation>
+    </message>
+    <message>
+        <source>Broadcast failed: %1</source>
+        <translation>Yayınlama başarısız oldu: %1</translation>
+    </message>
+    <message>
+        <source>The registration was sent. Transaction: %1</source>
+        <translation>Kayıt gönderildi. İşlem: %1</translation>
+    </message>
+    <message>
+        <source>Copied this wallet's approval.</source>
+        <translation>Bu cüzdanın onayı kopyalandı.</translation>
+    </message>
+    <message>
+        <source>Copied the registration transaction.</source>
+        <translation>Kayıt işlemi kopyalandı.</translation>
+    </message>
+    <message>
+        <source>✓ in this wallet</source>
+        <translation>✓ bu cüzdanda</translation>
+    </message>
+    <message>
+        <source>Share %1 — %2 (%3%)</source>
+        <translation>Pay %1 — %2 (%3%)</translation>
+    </message>
+    <message>
+        <source>(you)</source>
+        <translation>(siz)</translation>
+    </message>
+    <message>
+        <source>Owner:</source>
+        <translation>Sahip:</translation>
+    </message>
+    <message>
+        <source>Refund:</source>
+        <translation>İade:</translation>
+    </message>
+    <message>
+        <source>Reward:</source>
+        <translation>Ödül:</translation>
+    </message>
+    <message>
+        <source>same as refund</source>
+        <translation>iade ile aynı</translation>
+    </message>
+    <message>
+        <source>Participants</source>
+        <translation>Katılımcılar</translation>
+    </message>
+    <message>
+        <source>Not set — set later with a service update</source>
+        <translation>Ayarlanmadı — daha sonra bir hizmet güncellemesiyle ayarlanır</translation>
+    </message>
+    <message>
+        <source>Type:</source>
+        <translation>Tür:</translation>
+    </message>
+    <message>
+        <source>Evolution masternode</source>
+        <translation>Evolution masternode'u</translation>
+    </message>
+    <message>
+        <source>Regular</source>
+        <translation>Normal</translation>
+    </message>
+    <message>
+        <source>Core P2P:</source>
+        <translation>Core P2P:</translation>
+    </message>
+    <message>
+        <source>Platform P2P:</source>
+        <translation>Platform P2P:</translation>
+    </message>
+    <message>
+        <source>Platform HTTPS:</source>
+        <translation>Platform HTTPS:</translation>
+    </message>
+    <message>
+        <source>Platform node ID:</source>
+        <translation>Platform düğüm kimliği:</translation>
+    </message>
+    <message>
+        <source>Service:</source>
+        <translation>Hizmet:</translation>
+    </message>
+    <message>
+        <source>Operator key:</source>
+        <translation>Operatör anahtarı:</translation>
+    </message>
+    <message>
+        <source>Voting address:</source>
+        <translation>Oylama adresi:</translation>
+    </message>
+    <message>
+        <source>Operator reward:</source>
+        <translation>Operatör ödülü:</translation>
+    </message>
+    <message>
+        <source>Masternode</source>
+        <translation>Masternode</translation>
+    </message>
+    <message>
+        <source>Early period:</source>
+        <translation>Erken dönem:</translation>
+    </message>
+    <message>
+        <source>%1 blocks (%2)</source>
+        <translation>%1 blok (%2)</translation>
+    </message>
+    <message>
+        <source>Early-exit penalty:</source>
+        <translation>Erken çıkış cezası:</translation>
+    </message>
+    <message>
+        <source>⚠ There is no early-exit penalty: any participant can force an early exit at no cost beyond the transaction fee.</source>
+        <translation>⚠ Erken çıkış cezası yok: herhangi bir katılımcı, işlem ücreti dışında hiçbir bedel ödemeden erken çıkışı zorlayabilir.</translation>
+    </message>
+    <message>
+        <source>Exit terms</source>
+        <translation>Çıkış şartları</translation>
+    </message>
+    <message>
+        <source>This wallet pays:</source>
+        <translation>Bu cüzdan öder:</translation>
+    </message>
+    <message>
+        <source>nothing</source>
+        <translation>hiçbir şey</translation>
+    </message>
+    <message>
+        <source>%1 (%2 in, %3 change back)</source>
+        <translation>%1 (%2 giriyor, %3 para üstü dönüyor)</translation>
+    </message>
+    <message>
+        <source>Inputs:</source>
+        <translation>Girdiler:</translation>
+    </message>
+    <message>
+        <source>%1, %2 signed</source>
+        <translation>%1, %2 imzalı</translation>
+    </message>
+    <message>
+        <source>shared collateral</source>
+        <translation>paylaşımlı teminat</translation>
+    </message>
+    <message>
+        <source>Outputs:</source>
+        <translation>Çıktılar:</translation>
+    </message>
+    <message>
+        <source>⚠ This transaction carries a lock time (%1); it cannot confirm before that block height or time.</source>
+        <translation>⚠ Bu işlem bir kilit zamanı (%1) taşıyor; bu blok yüksekliğinden veya zamandan önce ağda onaylanamaz.</translation>
+    </message>
+    <message>
+        <source>⚠ An input carries a relative lock; the transaction cannot confirm until that input's coin is old enough.</source>
+        <translation>⚠ Bir girdi göreli kilit taşıyor; o girdinin koini yeterince eskiyene kadar işlem ağda onaylanamaz.</translation>
+    </message>
+    <message>
+        <source>Funding</source>
+        <translation>Fonlama</translation>
+    </message>
+    <message>
+        <source>Share %1</source>
+        <translation>Pay %1</translation>
+    </message>
+    <message>
+        <source>Approved</source>
+        <translation>Onaylandı</translation>
+    </message>
+    <message>
+        <source>%1 of %2 approved</source>
+        <translation>%1 / %2 onayladı</translation>
+    </message>
+    <message>
+        <source>Waiting for Approvals</source>
+        <translation>Onaylar Bekleniyor</translation>
+    </message>
+    <message>
+        <source>Paste the other participants' approvals, or send yours to whoever collects them.</source>
+        <translation>Diğer katılımcıların onaylarını yapıştırın veya kendi onayınızı onayları toplayan kişiye gönderin.</translation>
+    </message>
+    <message>
+        <source>Sign Funding</source>
+        <translation>Fonlamayı İmzala</translation>
+    </message>
+    <message>
+        <source>Waiting for Funding</source>
+        <translation>Fonlama Bekleniyor</translation>
+    </message>
+    <message>
+        <source>Pass the transaction on to the participants whose inputs are still unsigned.</source>
+        <translation>İşlemi, girdileri hâlâ imzasız olan katılımcılara iletin.</translation>
+    </message>
+    <message>
+        <source>Broadcast</source>
+        <translation>Yayınla</translation>
+    </message>
+    <message>
+        <source>Sent</source>
+        <translation>Gönderildi</translation>
     </message>
 </context>
 <context>
@@ -8527,8 +9141,12 @@ Bu konsolu kullanma hakkında daha fazla bilgi için %6 yazın.
         <translation>Bu ileti bir paylaşımlı masternode iletisi değil.</translation>
     </message>
     <message>
-        <source>This transaction is not a shared masternode dissolution.</source>
-        <translation>Bu işlem bir paylaşımlı masternode feshi değil.</translation>
+        <source>This transaction is not a shared masternode registration or dissolution.</source>
+        <translation>Bu işlem bir paylaşımlı masternode kaydı veya feshi değil.</translation>
+    </message>
+    <message>
+        <source>✓ in this wallet</source>
+        <translation>✓ bu cüzdanda</translation>
     </message>
     <message>
         <source>unnamed</source>
@@ -8625,6 +9243,26 @@ Bu konsolu kullanma hakkında daha fazla bilgi için %6 yazın.
     <message>
         <source>Exit terms</source>
         <translation>Çıkış şartları</translation>
+    </message>
+    <message>
+        <source>cannot be valued on this node yet</source>
+        <translation>değeri bu düğümde henüz belirlenemiyor</translation>
+    </message>
+    <message>
+        <source>no coins reserved yet</source>
+        <translation>henüz rezerve edilmiş koin yok</translation>
+    </message>
+    <message>
+        <source>%1 (%2 in, %3 change back)</source>
+        <translation>%1 (%2 giriyor, %3 para üstü dönüyor)</translation>
+    </message>
+    <message>
+        <source>⚠ That is at least %1 more than your %2 share. Do not approve unless you meant to pay it.</source>
+        <translation>⚠ Bu, %2 tutarındaki payınızdan en az %1 daha fazla. Bu tutarı ödemeyi amaçlamadıysanız onaylamayın.</translation>
+    </message>
+    <message>
+        <source>Your contribution:</source>
+        <translation>Katkınız:</translation>
     </message>
     <message>
         <source>Contributions:</source>
@@ -9726,6 +10364,10 @@ Bu konsolu kullanma hakkında daha fazla bilgi için %6 yazın.
         <translation>Operatör ödeme adresi:</translation>
     </message>
     <message>
+        <source>The fee is paid from this address of your wallet.</source>
+        <translation>Ücret, cüzdanınızın bu adresinden ödenir.</translation>
+    </message>
+    <message>
         <source>Automatic uses the current operator payout, then the masternode payout. Select an address only to override that choice.</source>
         <translation>Otomatik, önce güncel operatör ödeme adresini, ardından masternode ödeme adresini kullanır. Bu seçimi geçersiz kılmak için yalnızca bir adres seçin.</translation>
     </message>
@@ -9744,6 +10386,10 @@ Bu konsolu kullanma hakkında daha fazla bilgi için %6 yazın.
     <message>
         <source>Send Update</source>
         <translation>Güncellemeyi Gönder</translation>
+    </message>
+    <message>
+        <source>Select a wallet address with funds to pay the transaction fee.</source>
+        <translation>İşlem ücretini ödemek için bakiyesi olan bir cüzdan adresi seçin.</translation>
     </message>
     <message>
         <source>Enter a valid Platform node ID (40 hexadecimal characters).</source>
@@ -10265,6 +10911,10 @@ Cüzdan yedeği geri yüklenemiyor.</translation>
         <translation>-maxmempool en az %d MB olmalıdır</translation>
     </message>
     <message>
+        <source>A fatal internal error occurred, see debug.log for details</source>
+        <translation>Önemli bir dahili hata oluştu, ayrıntılar için debug.log'a bakın</translation>
+    </message>
+    <message>
         <source>Cannot set -forcednsseed to true when setting -dnsseed to false.</source>
         <translation>-dnsseed false olarak ayarlandığında -forcednsseed true olarak ayarlanamaz.</translation>
     </message>
@@ -10297,14 +10947,6 @@ Cüzdan yedeği geri yüklenemiyor.</translation>
         <translation>Hata: Oluşturulan scriptpubkey'den hedef çıkarılamıyor</translation>
     </message>
     <message>
-        <source>Error: Could not add watchonly tx to watchonly wallet</source>
-        <translation>Hata: Yalnızca izlenen işlem, yalnızca izlenen cüzdana eklenemedi</translation>
-    </message>
-    <message>
-        <source>Error: Could not delete watchonly transactions</source>
-        <translation>Hata: Yalnızca izlenen işlemler silinemedi</translation>
-    </message>
-    <message>
         <source>Error: Couldn't create cursor into database</source>
         <translation>Hata: Veritabanında imleç oluşturulamadı</translation>
     </message>
@@ -10335,10 +10977,6 @@ Cüzdan yedeği geri yüklenemiyor.</translation>
     <message>
         <source>Error: No addresses available.</source>
         <translation>Hata: Kullanılabilir adres yok.</translation>
-    </message>
-    <message>
-        <source>Error: Not all watchonly txs could be deleted</source>
-        <translation>Hata: Tüm yalnızca izlenen işlemler silinemedi</translation>
     </message>
     <message>
         <source>Error: This wallet already uses SQLite</source>
@@ -10377,18 +11015,6 @@ Cüzdan yedeği geri yüklenemiyor.</translation>
         <translation>Yedek silinemedi, hata: %s</translation>
     </message>
     <message>
-        <source>Failed to finish interrupted invalid snapshot cleanup.</source>
-        <translation>Yarıda kalan geçersiz anlık görüntü temizliği tamamlanamadı.</translation>
-    </message>
-    <message>
-        <source>Failed to finish interrupted snapshot marker promotion.</source>
-        <translation>Yarıda kalan anlık görüntü işaretçisi yükseltmesi tamamlanamadı.</translation>
-    </message>
-    <message>
-        <source>Failed to inspect interrupted snapshot cleanup: %s</source>
-        <translation>Yarıda kalan anlık görüntü temizliği incelenemedi: %s</translation>
-    </message>
-    <message>
         <source>Failed to recover interrupted snapshot cleanup: %s</source>
         <translation>Yarıda kalan anlık görüntü temizliği kurtarılamadı: %s</translation>
     </message>
@@ -10419,14 +11045,6 @@ Cüzdan yedeği geri yüklenemiyor.</translation>
     <message>
         <source>Insufficient dbcache for block verification</source>
         <translation>Blok doğrulaması için yetersiz dbcache</translation>
-    </message>
-    <message>
-        <source>Interrupted snapshot cleanup has inconsistent coins and EvoDB tips.</source>
-        <translation>Yarıda kalan anlık görüntü temizliğinde koin ve EvoDB uçları tutarsız.</translation>
-    </message>
-    <message>
-        <source>Interrupted snapshot cleanup is missing its snapshot EvoDB marker.</source>
-        <translation>Yarıda kalan anlık görüntü temizliğinde anlık görüntü EvoDB işaretçisi eksik.</translation>
     </message>
     <message>
         <source>Invalid P2P permission: '%s'</source>
@@ -10513,10 +11131,6 @@ Cüzdan yedeği geri yüklenemiyor.</translation>
         <translation>Prune modu -addressindex ile uyumsuz.</translation>
     </message>
     <message>
-        <source>Prune mode is incompatible with -disablegovernance=false.</source>
-        <translation>Prune modu -disablegovernance=false ile uyumsuz.</translation>
-    </message>
-    <message>
         <source>Prune mode is incompatible with -spentindex.</source>
         <translation>Prune modu -spentindex ile uyumsuz.</translation>
     </message>
@@ -10561,10 +11175,6 @@ Cüzdan yedeği geri yüklenemiyor.</translation>
         <translation>İmzalayıcı hata döndürdü: %s</translation>
     </message>
     <message>
-        <source>Snapshot chainstate EvoDB marker is missing. Reindex is required.</source>
-        <translation>Anlık görüntü zincir durumu EvoDB işaretçisi eksik. Yeniden dizinleme gerekli.</translation>
-    </message>
-    <message>
         <source>Specified -walletdir "%s" does not exist</source>
         <translation>Belirtilen -walletdir "%s" mevcut değil.</translation>
     </message>
@@ -10587,10 +11197,6 @@ Cüzdan yedeği geri yüklenemiyor.</translation>
     <message>
         <source>There is no ScriptPubKeyManager for this address</source>
         <translation>Bu adres için ScriptPubKeyManager yok</translation>
-    </message>
-    <message>
-        <source>This is expected because you are running a pruned node.</source>
-        <translation>Bu pruned düğümü çalıştırdığınız için beklenen bir durumdur.</translation>
     </message>
     <message>
         <source>This is the minimum transaction fee you pay on every transaction.</source>
@@ -10701,10 +11307,6 @@ Cüzdan yedeği geri yüklenemiyor.</translation>
         <translation>Cüzdan yüklenirken hata. Cüzdan blokların indirilmesini gerektiriyor ve yazılım şu anda assumeutxo anlık görüntüleri kullanılırken bloklar sıra dışı indirilirken cüzdanları yüklemeyi desteklemiyor. Düğüm senkronizasyonu %s yüksekliğine ulaştıktan sonra cüzdan başarıyla yüklenebilmelidir</translation>
     </message>
     <message>
-        <source>Error reading %s! All keys read correctly, but transaction data or address book entries might be missing or incorrect.</source>
-        <translation>%s dosyasının okunması sırasında bir hata meydana geldi! Tüm anahtarlar doğru bir şekilde okundu, ancak işlem verileri ya da adres defteri ögeleri hatalı veya eksik olabilir.</translation>
-    </message>
-    <message>
         <source>Error reading %s! Transaction data may be missing or incorrect. Rescanning wallet.</source>
         <translation>%s okunurken hata! İşlem verileri eksik veya yanlış olabilir. Cüzdan yeniden taranıyor.</translation>
     </message>
@@ -10801,10 +11403,6 @@ Cüzdan yedeği geri yüklenemiyor.</translation>
         <translation>Platform alıcıları başka bir özel işlem yüküyle birleştirilemez</translation>
     </message>
     <message>
-        <source>Please check that your computer's date and time are correct! If your clock is wrong, %s will not work properly.</source>
-        <translation>Lütfen bilgisayarınızın saat ve tarihinin doğru olduğunu kontrol ediniz! Saatinizde gecikme varsa %s doğru şekilde çalışamaz.</translation>
-    </message>
-    <message>
         <source>Please contribute if you find %s useful. Visit %s for further information about the software.</source>
         <translation>%s programını faydalı buluyorsanız lütfen katkıda bulununuz. Yazılım hakkında daha fazla bilgi için %s adresini ziyaret ediniz.</translation>
     </message>
@@ -10819,10 +11417,6 @@ Cüzdan yedeği geri yüklenemiyor.</translation>
     <message>
         <source>The automatic Tor onion service cannot use a wildcard onion bind because the Tor daemon wouldn't be able to forward incoming connections to us. Use a specific address such as -bind=127.0.0.1:&lt;port&gt;=onion, or disable the service with -listenonion=0.</source>
         <translation>Otomatik Tor onion hizmeti, Tor arka plan programı gelen bağlantıları bize iletemeyeceği için joker karakterli bir onion bağlamasını kullanamaz. -bind=127.0.0.1:&lt;port&gt;=onion gibi belirli bir adres kullanın veya hizmeti -listenonion=0 ile devre dışı bırakın.</translation>
-    </message>
-    <message>
-        <source>The automatic Tor onion service requires a dedicated onion bind. Use a specific address such as -bind=127.0.0.1:&lt;port&gt;=onion, or disable the service with -listenonion=0.</source>
-        <translation>Otomatik Tor onion hizmeti özel bir onion bağlaması gerektirir. -bind=127.0.0.1:&lt;port&gt;=onion gibi belirli bir adres kullanın veya hizmeti -listenonion=0 ile devre dışı bırakın.</translation>
     </message>
     <message>
         <source>The inputs size exceeds the maximum weight. Please try sending a smaller amount or manually consolidating your wallet's UTXOs</source>
@@ -10843,10 +11437,6 @@ Cüzdan yedeği geri yüklenemiyor.</translation>
     <message>
         <source>This is the transaction fee you may pay when fee estimates are not available.</source>
         <translation>İşlem ücret tahminleri mevcut olmadığında ödeyebileceğiniz işlem ücreti budur.</translation>
-    </message>
-    <message>
-        <source>Transaction index can't be disabled with governance validation enabled. Either start with -disablegovernance command line switch or enable transaction index.</source>
-        <translation>Yönetim doğrulaması etkinken işlem dizini devre dışı bırakılamaz. Ya -disablegovernance komut satırı anahtarıyla başlatın ya da işlem dizinini etkinleştirin.</translation>
     </message>
     <message>
         <source>Transaction is non-standard (%s) and would not relay; sending to Platform addresses currently requires a node started with -acceptnonstdtxn=1</source>
@@ -10941,10 +11531,6 @@ Lütfen yazılımın en son sürümünü çalıştırmayı deneyin.
     <message>
         <source>-statsduration cannot be configured with a negative value.</source>
         <translation>-statsduration negatif bir değerle yapılandırılamaz.</translation>
-    </message>
-    <message>
-        <source>A fatal internal error occurred, see debug.log for details</source>
-        <translation>Önemli bir dahili hata oluştu, ayrıntılar için debug.log'a bakın</translation>
     </message>
     <message>
         <source>Block verification was interrupted</source>
@@ -11123,12 +11709,148 @@ Lütfen yazılımın en son sürümünü çalıştırmayı deneyin.
         <translation>%s çok yüksek ayarlanmış! Bu kadar büyük ücretler tek bir işlemde ödenebilir.</translation>
     </message>
     <message>
+        <source>-blockcompression=%d: levels above %d cost much more CPU per block for no measurable gain.</source>
+        <translation>-blockcompression=%d: %d üzerindeki seviyeler, ölçülebilir bir kazanç sağlamadan blok başına çok daha fazla CPU harcar.</translation>
+    </message>
+    <message>
+        <source>An assumeutxo snapshot chainstate is in use, which a masternode cannot run on. Restart without -masternodeblsprivkey until the snapshot has been validated and a restart has promoted it.</source>
+        <translation>Bir assumeutxo anlık görüntü zincir durumu kullanılıyor ve bir masternode bunun üzerinde çalışamaz. Anlık görüntü doğrulanana ve bir yeniden başlatma onu yükseltene kadar -masternodeblsprivkey olmadan yeniden başlatın.</translation>
+    </message>
+    <message>
+        <source>An assumeutxo snapshot chainstate is in use, which a node watching quorums cannot run on. Restart without -watchquorums until the snapshot has been validated and a restart has promoted it.</source>
+        <translation>Bir assumeutxo anlık görüntü zincir durumu kullanılıyor ve quorum'ları izleyen bir düğüm bunun üzerinde çalışamaz. Anlık görüntü doğrulanana ve bir yeniden başlatma onu yükseltene kadar -watchquorums olmadan yeniden başlatın.</translation>
+    </message>
+    <message>
+        <source>An assumeutxo snapshot chainstate is in use, which pruning would break. Restart without -prune until the snapshot has been validated and a restart has promoted it.</source>
+        <translation>Bir assumeutxo anlık görüntü zincir durumu kullanılıyor ve budama bunu bozar. Anlık görüntü doğrulanana ve bir yeniden başlatma onu yükseltene kadar -prune olmadan yeniden başlatın.</translation>
+    </message>
+    <message>
         <source>Cannot provide specific connections and have addrman find outgoing connections at the same time.</source>
         <translation>Belirli bağlantılar sağlanamaz ve addrman aynı anda giden bağlantıları bulamaz.</translation>
     </message>
     <message>
+        <source>Error reading %s! All keys read correctly, but transaction data or address metadata may be missing or incorrect.</source>
+        <translation>%s okunurken hata! Tüm anahtarlar doğru okundu, ancak işlem verileri veya adres meta verileri eksik ya da yanlış olabilir.</translation>
+    </message>
+    <message>
+        <source>Error starting/committing db txn for wallet transactions removal process</source>
+        <translation>Cüzdan işlemlerini kaldırma süreci için veritabanı işlemi başlatılırken/işlenirken hata oluştu</translation>
+    </message>
+    <message>
+        <source>Failed to remove the snapshot Evo state directory. Remove it manually before restarting.</source>
+        <translation>Anlık görüntü Evo durumu klasörü kaldırılamadı. Yeniden başlatmadan önce elle kaldırın.</translation>
+    </message>
+    <message>
+        <source>Governance is disabled because this node has already pruned the old blocks it needs to build the governance collateral index. Restart once with -reindex to enable governance; the blockchain will be downloaded again but the node stays pruned.</source>
+        <translation>Bu düğüm, yönetim teminat dizinini oluşturmak için gereken eski blokları zaten budadığından yönetim devre dışı. Yönetimi etkinleştirmek için bir kez -reindex ile yeniden başlatın; blok zinciri yeniden indirilir ancak düğüm budanmış kalır.</translation>
+    </message>
+    <message>
+        <source>Snapshot chainstate Evo state does not match its coins. Reindex is required.</source>
+        <translation>Anlık görüntü zincir durumunun Evo durumu, koinleriyle eşleşmiyor. Yeniden dizinleme gerekli.</translation>
+    </message>
+    <message>
+        <source>The Evo state of a snapshot chainstate was merged, but its coins were not promoted. Restart with -reindex-chainstate.</source>
+        <translation>Bir anlık görüntü zincir durumunun Evo durumu birleştirildi, ancak koinleri yükseltilmedi. -reindex-chainstate ile yeniden başlatın.</translation>
+    </message>
+    <message>
+        <source>The block files contain zstd-compressed records, but this build has no zstd support. Use a build with zstd support, or restart with -reindex to re-download the blocks.</source>
+        <translation>Blok dosyaları zstd ile sıkıştırılmış kayıtlar içeriyor, ancak bu derlemede zstd desteği yok. zstd destekli bir derleme kullanın veya blokları yeniden indirmek için -reindex ile yeniden başlatın.</translation>
+    </message>
+    <message>
+        <source>The combination of the pre-selected inputs and the wallet automatic inputs selection exceeds the transaction maximum weight. Please try sending a smaller amount or manually consolidating your wallet's UTXOs</source>
+        <translation>Önceden seçilmiş girdiler ile cüzdanın otomatik girdi seçiminin toplamı azami işlem ağırlığını aşıyor. Lütfen daha küçük bir tutar göndermeyi deneyin veya cüzdanınızın UTXO'larını elle birleştirin</translation>
+    </message>
+    <message>
+        <source>Unconfirmed UTXOs are available, but spending them creates a chain of transactions that will be rejected by the mempool</source>
+        <translation>Onaylanmamış UTXO'lar mevcut, ancak bunları harcamak mempool tarafından reddedilecek bir işlem zinciri oluşturur</translation>
+    </message>
+    <message>
+        <source>Validating the -assumeutxo snapshot failed on this node's own data, which is unreadable or inconsistent (%s). The snapshot was not rejected. Restarting with -reindex-chainstate discards it and rebuilds the chainstate from blocks; restart with -reindex instead if block data is damaged.</source>
+        <translation>-assumeutxo anlık görüntüsünün doğrulanması, bu düğümün okunamayan veya tutarsız olan kendi verileri nedeniyle başarısız oldu (%s). Anlık görüntü reddedilmedi. -reindex-chainstate ile yeniden başlatmak onu atar ve zincir durumunu bloklardan yeniden oluşturur; blok verileri hasarlıysa bunun yerine -reindex ile yeniden başlatın.</translation>
+    </message>
+    <message>
+        <source>Validating the -assumeutxo snapshot failed with an internal error (%s). The snapshot was not rejected. Please report this to %s. Restart with -reindex-chainstate to stop using the snapshot.</source>
+        <translation>-assumeutxo anlık görüntüsünün doğrulanması dahili bir hatayla başarısız oldu (%s). Anlık görüntü reddedilmedi. Lütfen bunu şuraya bildirin: %s. Anlık görüntüyü kullanmayı bırakmak için -reindex-chainstate ile yeniden başlatın.</translation>
+    </message>
+    <message>
+        <source>Your computer's date and time appear to be more than %d minutes out of sync with the network, this may lead to consensus failure. After you've confirmed your computer's clock, this message should no longer appear when you restart your node. Without a restart, it should stop showing automatically after you've connected to a sufficient number of new outbound peers, which may take some time. You can inspect the `timeoffset` field of the `getpeerinfo` and `getnetworkinfo` RPC methods to get more info.</source>
+        <translation>Bilgisayarınızın tarihi ve saati ağdan %d dakikadan fazla sapmış görünüyor, bu durum mutabakat hatasına yol açabilir. Bilgisayarınızın saatini doğruladıktan sonra düğümünüzü yeniden başlattığınızda bu ileti artık görünmemelidir. Yeniden başlatmasanız da yeterli sayıda yeni giden eşe bağlandıktan sonra ileti kendiliğinden kaybolmalıdır; bu biraz zaman alabilir. Daha fazla bilgi için `getpeerinfo` ve `getnetworkinfo` RPC yöntemlerinin `timeoffset` alanını inceleyebilirsiniz.</translation>
+    </message>
+    <message>
+        <source>whitebind may only be used for incoming connections ("out" was passed)</source>
+        <translation>whitebind yalnızca gelen bağlantılar için kullanılabilir ("out" verildi)</translation>
+    </message>
+    <message>
+        <source>-assumeutxodata is only available on regtest.</source>
+        <translation>-assumeutxodata yalnızca regtest üzerinde kullanılabilir.</translation>
+    </message>
+    <message>
+        <source>-blockcompression must be between 0 and %d.</source>
+        <translation>-blockcompression 0 ile %d arasında olmalıdır.</translation>
+    </message>
+    <message>
+        <source>-blockcompression requires a build with zstd support.</source>
+        <translation>-blockcompression, zstd destekli bir derleme gerektirir.</translation>
+    </message>
+    <message>
+        <source>Amount for a Platform address must be at least %s</source>
+        <translation>Bir Platform adresi için tutar en az %s olmalıdır</translation>
+    </message>
+    <message>
+        <source>Could not derive the asset lock funding key</source>
+        <translation>Varlık kilidi fonlama anahtarı türetilemedi</translation>
+    </message>
+    <message>
+        <source>Error: Could not add watchonly tx %s to watchonly wallet</source>
+        <translation>Hata: Yalnızca izlenen %s işlemi, yalnızca izlenen cüzdana eklenemedi</translation>
+    </message>
+    <message>
+        <source>Error: Could not delete watchonly transactions. </source>
+        <translation>Hata: Yalnızca izlenen işlemler silinemedi. </translation>
+    </message>
+    <message>
+        <source>Error: Unable to read wallet's best block locator record</source>
+        <translation>Hata: Cüzdanın en iyi blok konumlandırıcı kaydı okunamıyor</translation>
+    </message>
+    <message>
+        <source>Error: Unable to write data to disk for wallet %s</source>
+        <translation>Hata: %s cüzdanının verileri diske yazılamıyor</translation>
+    </message>
+    <message>
+        <source>Error: Unable to write solvable wallet best block locator record</source>
+        <translation>Hata: Çözülebilir cüzdanın en iyi blok konumlandırıcı kaydı yazılamıyor</translation>
+    </message>
+    <message>
+        <source>Error: Unable to write watchonly wallet best block locator record</source>
+        <translation>Hata: Yalnızca izlenen cüzdanın en iyi blok konumlandırıcı kaydı yazılamıyor</translation>
+    </message>
+    <message>
+        <source>Error: cannot remove legacy wallet records</source>
+        <translation>Hata: eski cüzdan kayıtları kaldırılamıyor</translation>
+    </message>
+    <message>
+        <source>Error: database transaction cannot be executed for wallet %s</source>
+        <translation>Hata: %s cüzdanı için veritabanı işlemi yürütülemiyor</translation>
+    </message>
+    <message>
+        <source>Failed to acquire rescan reserver during wallet initialization</source>
+        <translation>Cüzdan başlatılırken yeniden tarama rezervasyonu alınamadı</translation>
+    </message>
+    <message>
+        <source>Failed to finish the promotion of the snapshot Evo state.</source>
+        <translation>Anlık görüntü Evo durumunun yükseltilmesi tamamlanamadı.</translation>
+    </message>
+    <message>
+        <source>Failed to start indexes, shutting down..</source>
+        <translation>Dizinler başlatılamadı, kapatılıyor..</translation>
+    </message>
+    <message>
         <source>Failed to upgrade Evo database</source>
         <translation>Evo veritabanı yükseltilemedi</translation>
+    </message>
+    <message>
+        <source>Failure removing transaction: %s</source>
+        <translation>İşlem kaldırılamadı: %s</translation>
     </message>
     <message>
         <source>Host %s on unsupported network</source>
@@ -11141,6 +11863,10 @@ Lütfen yazılımın en son sürümünü çalıştırmayı deneyin.
     <message>
         <source>Invalid amount for %s=&lt;amount&gt;: '%s'</source>
         <translation>%s=&lt;amount&gt; için geçersiz miktar: '%s'</translation>
+    </message>
+    <message>
+        <source>Invalid amount</source>
+        <translation>Geçersiz tutar</translation>
     </message>
     <message>
         <source>Invalid port specified in %s: '%s'</source>
@@ -11163,8 +11889,16 @@ Lütfen yazılımın en son sürümünü çalıştırmayı deneyin.
         <translation>Şema sınırlayıcısından önce metin yok, bozuk URL</translation>
     </message>
     <message>
+        <source>Only direction was set, no permissions: '%s'</source>
+        <translation>Yalnızca yön ayarlandı, izin belirtilmedi: '%s'</translation>
+    </message>
+    <message>
         <source>Port must be between %d and %d, supplied %d</source>
         <translation>Port %d ile %d arasında olmalıdır, sağlanan %d</translation>
+    </message>
+    <message>
+        <source>Snapshot chainstate Evo state is missing. Reindex is required.</source>
+        <translation>Anlık görüntü zincir durumunun Evo durumu eksik. Yeniden dizinleme gerekli.</translation>
     </message>
     <message>
         <source>Socket not initialized, cannot send message</source>
@@ -11183,12 +11917,24 @@ Lütfen yazılımın en son sürümünü çalıştırmayı deneyin.
         <translation>İşlemdeki bitcoin tutarı ücreti ödemek için çok düşük</translation>
     </message>
     <message>
+        <source>The transactions removal process can only be executed within a db txn</source>
+        <translation>İşlemleri kaldırma süreci yalnızca bir veritabanı işlemi içinde yürütülebilir</translation>
+    </message>
+    <message>
         <source>This is experimental software.</source>
         <translation>Bu, deneysel bir yazılımdır.</translation>
     </message>
     <message>
+        <source>Transaction %s does not belong to this wallet</source>
+        <translation>%s işlemi bu cüzdana ait değil</translation>
+    </message>
+    <message>
         <source>Transaction amount too small</source>
         <translation>Muamele meblağı çok düşük</translation>
+    </message>
+    <message>
+        <source>Transaction could not be broadcast</source>
+        <translation>İşlem yayınlanamadı</translation>
     </message>
     <message>
         <source>Transaction created successfully.</source>
@@ -11197,6 +11943,10 @@ Lütfen yazılımın en son sürümünü çalıştırmayı deneyin.
     <message>
         <source>Transaction fees are too high.</source>
         <translation>İşlem ücretleri çok yüksek.</translation>
+    </message>
+    <message>
+        <source>Transaction is non-standard (%s) and would not relay</source>
+        <translation>İşlem standart dışı (%s) ve aktarılmaz</translation>
     </message>
     <message>
         <source>Transaction needs a change address, but we can't generate it.</source>
@@ -11243,6 +11993,10 @@ Lütfen yazılımın en son sürümünü çalıştırmayı deneyin.
         <translation>Spork mesajı imzalanamadı, anahtar mı yanlış?</translation>
     </message>
     <message>
+        <source>Unable to store the operator public keys</source>
+        <translation>Operatör genel anahtarları depolanamıyor</translation>
+    </message>
+    <message>
         <source>Unable to unload the wallet before migrating</source>
         <translation>Taşımadan önce cüzdan yüklemesi kaldırılamıyor</translation>
     </message>
@@ -11265,6 +12019,10 @@ Lütfen yazılımın en son sürümünü çalıştırmayı deneyin.
     <message>
         <source>Unsupported logging category %s=%s.</source>
         <translation>Desteklenmeyen günlük kaydı kategorisi %s=%s.</translation>
+    </message>
+    <message>
+        <source>Wallet file creation failed: %s</source>
+        <translation>Cüzdan dosyası oluşturulamadı: %s</translation>
     </message>
     <message>
         <source>Wallet is locked.</source>

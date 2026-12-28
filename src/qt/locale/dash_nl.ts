@@ -790,6 +790,42 @@
         <translation>Ctrl+Shift+D</translation>
     </message>
     <message>
+        <source>Zoom &amp;In</source>
+        <translation>&amp;Inzoomen</translation>
+    </message>
+    <message>
+        <source>Increase the font size</source>
+        <translation>Lettergrootte vergroten</translation>
+    </message>
+    <message>
+        <source>Zoom &amp;Out</source>
+        <translation>&amp;Uitzoomen</translation>
+    </message>
+    <message>
+        <source>Decrease the font size</source>
+        <translation>Lettergrootte verkleinen</translation>
+    </message>
+    <message>
+        <source>Ctrl+=</source>
+        <translation>Ctrl+=</translation>
+    </message>
+    <message>
+        <source>Ctrl+_</source>
+        <translation>Ctrl+_</translation>
+    </message>
+    <message>
+        <source>Reset &amp;Zoom</source>
+        <translation>&amp;Zoom herstellen</translation>
+    </message>
+    <message>
+        <source>Ctrl+0</source>
+        <translation>Ctrl+0</translation>
+    </message>
+    <message>
+        <source>Reset the font size to default</source>
+        <translation>Lettergrootte terugzetten naar de standaardwaarde</translation>
+    </message>
+    <message>
         <source>Ctrl+M</source>
         <translation>Ctrl+M</translation>
     </message>
@@ -1426,6 +1462,10 @@
         <translation>Bereid eerst een verzoek voor of plak er een.</translation>
     </message>
     <message>
+        <source>This dissolution cannot be approved.</source>
+        <translation>Deze ontbinding kan niet worden goedgekeurd.</translation>
+    </message>
+    <message>
         <source>Every share must approve first (%1 of %2 so far).</source>
         <translation>Elk aandeel moet eerst goedkeuren (tot nu toe %1 van %2).</translation>
     </message>
@@ -1879,6 +1919,17 @@
     </message>
 </context>
 <context>
+    <name>MasternodeDetailsDialog</name>
+    <message>
+        <source>Copy %1</source>
+        <translation>%1 kopiëren</translation>
+    </message>
+    <message>
+        <source>Copy all details</source>
+        <translation>Alle gegevens kopiëren</translation>
+    </message>
+</context>
+<context>
     <name>MasternodeList</name>
     <message>
         <source>Form</source>
@@ -2025,10 +2076,6 @@
         <translation>Beheer van gedeelde masternodes is niet beschikbaar totdat de node gereed is.</translation>
     </message>
     <message>
-        <source>Shared masternodes require the v24 hard fork, which is not active on this network yet.</source>
-        <translation>Gedeelde masternodes vereisen de v24-hardfork, die op dit netwerk nog niet actief is.</translation>
-    </message>
-    <message>
         <source>Create or continue a multi-party shared masternode registration session</source>
         <translation>Maak een registratiesessie voor een gedeelde masternode met meerdere partijen, of ga ermee verder</translation>
     </message>
@@ -2107,6 +2154,10 @@
     <message>
         <source>Standby dissolution sent</source>
         <translation>Reserve-ontbinding verzonden</translation>
+    </message>
+    <message>
+        <source>These approvals carry no transaction of their own. Paste them into the window that is collecting approvals for it.</source>
+        <translation>Deze goedkeuringen bevatten zelf geen transactie. Plak ze in het venster dat er goedkeuringen voor verzamelt.</translation>
     </message>
     <message>
         <source>Masternode not found</source>
@@ -2247,12 +2298,16 @@
         <translation>Het netwerk accepteert deze transactieversie nog niet. Wacht tot de netwerkupgrade die haar invoert actief wordt.</translation>
     </message>
     <message>
-        <source>This feature is not active on the network yet. Wait for the network upgrade that introduces it to activate.</source>
-        <translation>Deze functie is nog niet actief op het netwerk. Wacht tot de netwerkupgrade die haar invoert actief wordt.</translation>
-    </message>
-    <message>
         <source>A dissolution for this masternode is already pending.</source>
         <translation>Er is al een ontbinding voor deze masternode in behandeling.</translation>
+    </message>
+    <message>
+        <source>This transaction carries a lock time or a relative lock, which would delay when it can confirm, so this wallet does not approve it. Ask whoever prepared it for a transaction without one.</source>
+        <translation>Deze transactie bevat een locktijd of een relatieve vergrendeling, waardoor ze pas later kan worden bevestigd. Daarom keurt deze portemonnee haar niet goed. Vraag degene die haar heeft voorbereid om een transactie zonder zo'n vergrendeling.</translation>
+    </message>
+    <message>
+        <source>This dissolution pays a share less than the network requires: its full principal plus its part of any early-exit penalty. A dissolution that pays no penalty is accepted only once the early period has ended; if it has already ended, prepare a new dissolution.</source>
+        <translation>Deze ontbinding betaalt een aandeel minder uit dan het netwerk vereist: de volledige inleg plus het bijbehorende deel van een eventuele boete voor vroegtijdig vertrek. Een ontbinding zonder boete wordt pas geaccepteerd als de beginperiode is afgelopen; als die al is afgelopen, bereid dan een nieuwe ontbinding voor.</translation>
     </message>
     <message>
         <source>The transaction could not be funded.</source>
@@ -2290,12 +2345,12 @@ Afwijzing door het netwerk: %1</translation>
 If this wallet contains any watchonly scripts, a new wallet will be created which contains those watchonly scripts.
 If this wallet contains any solvable but not watched scripts, a different and new wallet will be created which contains those scripts.
 
-The migration process will create a backup of the wallet before migrating. This backup file will be named &lt;wallet name&gt;-&lt;timestamp&gt;.legacy.bak and can be found in the directory for this wallet. In the event of an incorrect migration, the backup can be restored with the "Restore Wallet" functionality.</source>
+The migration process will create a backup of the wallet before migrating. This backup file will be named &lt;wallet name&gt;_&lt;timestamp&gt;.legacy.bak and can be found in the directory for this wallet. In the event of an incorrect migration, the backup can be restored with the "Restore Wallet" functionality.</source>
         <translation>Bij het migreren wordt deze portemonnee omgezet naar een of meer descriptor-portemonnees. Er moet een nieuwe back-up van de portemonnee worden gemaakt.
 Als deze portemonnee watch-only-scripts bevat, wordt een nieuwe portemonnee aangemaakt met die watch-only-scripts.
 Als deze portemonnee oplosbare maar niet bewaakte scripts bevat, wordt een andere, nieuwe portemonnee aangemaakt met die scripts.
 
-Het migratieproces maakt vóór het migreren een back-up van de portemonnee. Dit back-upbestand krijgt de naam &lt;portemonneenaam&gt;-&lt;tijdstempel&gt;.legacy.bak en staat in de map van deze portemonnee. Bij een onjuiste migratie kan de back-up worden hersteld met de functie "Portemonnee herstellen".</translation>
+Het migratieproces maakt vóór het migreren een back-up van de portemonnee. Dit back-upbestand krijgt de naam &lt;portemonneenaam&gt;_&lt;tijdstempel&gt;.legacy.bak en staat in de map van deze portemonnee. Bij een onjuiste migratie kan de back-up worden hersteld met de functie "Portemonnee herstellen".</translation>
     </message>
     <message>
         <source>Migrate Wallet</source>
@@ -2477,10 +2532,6 @@ Het migratieproces maakt vóór het migreren een back-up van de portemonnee. Dit
         <translation>Het sessiebestand kon niet worden verwerkt: %1</translation>
     </message>
     <message>
-        <source>A shared masternode needs between %1 and %2 shares (currently %3).</source>
-        <translation>Een gedeelde masternode heeft tussen %1 en %2 aandelen nodig (nu %3).</translation>
-    </message>
-    <message>
         <source>The voting address must be a valid P2PKH address.</source>
         <translation>Het stemadres moet een geldig P2PKH-adres zijn.</translation>
     </message>
@@ -2491,14 +2542,6 @@ Het migratieproces maakt vóór het migreren een back-up van de portemonnee. Dit
     <message>
         <source>the owner address must be a valid P2PKH address.</source>
         <translation>het eigenaarsadres moet een geldig P2PKH-adres zijn.</translation>
-    </message>
-    <message>
-        <source>the owner address is already used by share %1. Every owner key must be unique.</source>
-        <translation>het eigenaarsadres wordt al gebruikt door aandeel %1. Elke eigenaarssleutel moet uniek zijn.</translation>
-    </message>
-    <message>
-        <source>the amount must be between %1 and %2.</source>
-        <translation>het bedrag moet tussen %1 en %2 liggen.</translation>
     </message>
     <message>
         <source>refund</source>
@@ -2513,32 +2556,48 @@ Het migratieproces maakt vóór het migreren een back-up van de portemonnee. Dit
         <translation>het %1adres moet een geldig P2PKH- of P2SH-adres zijn.</translation>
     </message>
     <message>
-        <source>the refund address is already used by share %1. Every refund address must be unique.</source>
-        <translation>het terugbetalingsadres wordt al gebruikt door aandeel %1. Elk terugbetalingsadres moet uniek zijn.</translation>
-    </message>
-    <message>
-        <source>the %1 address must not be the voting address.</source>
-        <translation>het %1adres mag niet het stemadres zijn.</translation>
-    </message>
-    <message>
-        <source>the %1 address must not be share %2's owner address.</source>
-        <translation>het %1adres mag niet het eigenaarsadres van aandeel %2 zijn.</translation>
-    </message>
-    <message>
-        <source>The share amounts must sum to exactly %1 (currently %2).</source>
-        <translation>De aandeelbedragen moeten samen precies %1 bedragen (nu %2).</translation>
-    </message>
-    <message>
         <source>The early period must be at most %1 blocks (about two years).</source>
         <translation>De beginperiode mag maximaal %1 blokken duren (ongeveer twee jaar).</translation>
     </message>
     <message>
-        <source>The early penalty cannot be negative.</source>
-        <translation>De vroege boete mag niet negatief zijn.</translation>
+        <source>A shared masternode needs between %1 and %2 shares.</source>
+        <translation>Een gedeelde masternode heeft tussen %1 en %2 aandelen nodig.</translation>
+    </message>
+    <message>
+        <source>Every share amount must be between %1 and %2.</source>
+        <translation>Elk aandeelbedrag moet tussen %1 en %2 liggen.</translation>
+    </message>
+    <message>
+        <source>The share amounts must sum to exactly %1.</source>
+        <translation>De aandeelbedragen moeten samen precies %1 zijn.</translation>
+    </message>
+    <message>
+        <source>Every share needs its own, non-empty owner address.</source>
+        <translation>Elk aandeel heeft een eigen, niet-leeg eigenaarsadres nodig.</translation>
+    </message>
+    <message>
+        <source>Every refund address must be unique.</source>
+        <translation>Elk terugbetalingsadres moet uniek zijn.</translation>
+    </message>
+    <message>
+        <source>Every refund and reward address must be a valid P2PKH or P2SH address.</source>
+        <translation>Elk terugbetalings- en beloningsadres moet een geldig P2PKH- of P2SH-adres zijn.</translation>
+    </message>
+    <message>
+        <source>A refund or reward address must not be the voting address or any share's owner address.</source>
+        <translation>Een terugbetalings- of beloningsadres mag niet het stemadres of het eigenaarsadres van een aandeel zijn.</translation>
+    </message>
+    <message>
+        <source>Set the early penalty to 0 when there is no early period.</source>
+        <translation>Stel de vroege boete in op 0 als er geen beginperiode is.</translation>
     </message>
     <message>
         <source>The early penalty must be below the smallest share amount (%1).</source>
         <translation>De vroege boete moet lager zijn dan het kleinste aandeelbedrag (%1).</translation>
+    </message>
+    <message>
+        <source>The share table is not valid (%1).</source>
+        <translation>De aandelentabel is niet geldig (%1).</translation>
     </message>
     <message>
         <source>Funding can only be changed while the session is editable. Unlock the terms first (this discards all collected approvals).</source>
@@ -3268,10 +3327,6 @@ Het migratieproces maakt vóór het migreren een back-up van de portemonnee. Dit
         <translation>Houd aangepast wisselgeld&amp;adres</translation>
     </message>
     <message>
-        <source>Show additional tab listing all your masternodes in first sub-tab&lt;br/&gt;and all masternodes on the network in second sub-tab.</source>
-        <translation>Toon extra tabblad waarin je al jouw masternodes toont in de eerste sub-tab&lt;br/&gt; en alle masternodes op het netwerk in het tweede sub-tabblad.</translation>
-    </message>
-    <message>
         <source>Show Masternodes Tab</source>
         <translation>Toon Masternodes tab</translation>
     </message>
@@ -3408,14 +3463,6 @@ Het migratieproces maakt vóór het migreren een back-up van de portemonnee. Dit
         <translation>Maximum</translation>
     </message>
     <message>
-        <source>Automatically open the Dash Core client port on the router. This only works when your router supports UPnP and it is enabled.</source>
-        <translation>Open automatisch de Dash client poort op de router. Dit werkt alleen als uw router UPnP ondersteunt en dit is ingeschakeld.</translation>
-    </message>
-    <message>
-        <source>Map port using NA&amp;T-PMP</source>
-        <translation>Map de poort door middel van  NA&amp;T-PMP</translation>
-    </message>
-    <message>
         <source>Accept connections from outside.</source>
         <translation>Accepteer verbindingen van buitenaf.</translation>
     </message>
@@ -3486,14 +3533,6 @@ https://explore.transifex.com/dash/dash/</translation>
         <translation>Door terugsnoeien in te schakelen, wordt de schijfruimte die nodig is om transacties op te slaan aanzienlijk verminderd. Alle blocks zijn nog volledig gevalideerd. Om deze instelling terug te zetten, moet de hele blockchain opnieuw worden gedownload.</translation>
     </message>
     <message>
-        <source>Map port using &amp;UPnP</source>
-        <translation>Portmapping via &amp;UPnP</translation>
-    </message>
-    <message>
-        <source>Automatically open the Dash Core client port on the router. This only works when your router supports NAT-PMP and it is enabled. The external port could be random.</source>
-        <translation>Open automatisch de Dash Core poort op de router. Dit werkt alleen wanneer je router NAT-PMP ondersteunt en ingeschakeld is. De externe poort kan willekeurig zijn.</translation>
-    </message>
-    <message>
         <source>Proxy &amp;IP:</source>
         <translation>Proxy &amp;IP:</translation>
     </message>
@@ -3542,6 +3581,14 @@ https://explore.transifex.com/dash/dash/</translation>
         <translation>&amp;Interface</translation>
     </message>
     <message>
+        <source>Automatically open the Dash Core client port on the router. This only works when your router supports PCP or NAT-PMP and it is enabled. The external port could be random.</source>
+        <translation>Open automatisch de poort van de Dash Core-client op de router. Dit werkt alleen als uw router PCP of NAT-PMP ondersteunt en dit is ingeschakeld. De externe poort kan willekeurig zijn.</translation>
+    </message>
+    <message>
+        <source>Map port using PCP or NA&amp;T-PMP</source>
+        <translation>Portmapping via PCP of NA&amp;T-PMP</translation>
+    </message>
+    <message>
         <source>Connect to the Dash network through a separate SOCKS5 proxy for Tor onion services.</source>
         <translation>Verbind met het Dash netwerk via een aparte SOCKS5 proxy voor Tor Onion diensten.</translation>
     </message>
@@ -3556,6 +3603,10 @@ https://explore.transifex.com/dash/dash/</translation>
     <message>
         <source>The user interface language can be set here. This setting will take effect after restarting %1.</source>
         <translation>De taal van de gebruikersinterface kan hier ingesteld worden. Deze instelling zal pas van kracht worden nadat %1 herstart wordt.</translation>
+    </message>
+    <message>
+        <source>Show an additional tab listing all masternodes on the network. Use the Owned checkbox to show only masternodes this wallet has keys for.</source>
+        <translation>Toon een extra tabblad met alle masternodes op het netwerk. Gebruik het selectievakje "Eigen" om alleen masternodes te tonen waarvoor deze portemonnee sleutels heeft.</translation>
     </message>
     <message>
         <source>&amp;Unit to show amounts in:</source>
@@ -3942,6 +3993,10 @@ Om te mixen moeten andere gebruikers exact dezelfde denominaties inbrengen.</tra
         <translation>Deels ondertekende transactie (Binair)</translation>
     </message>
     <message>
+        <source>Failed to save PSBT to disk.</source>
+        <translation>Opslaan van PSBT op schijf mislukt.</translation>
+    </message>
+    <message>
         <source>PSBT saved to disk.</source>
         <translation>PSBT opgeslagen op schijf.</translation>
     </message>
@@ -4146,6 +4201,10 @@ Due to discontinued support, you should request the merchant to provide you with
     <message>
         <source>Create Proposal</source>
         <translation>Voorstel aanmaken</translation>
+    </message>
+    <message>
+        <source>Voting deadline has passed for this date</source>
+        <translation>De stemdeadline voor deze datum is verstreken</translation>
     </message>
     <message>
         <source>All fields are mandatory</source>
@@ -4585,6 +4644,10 @@ Wilt u doorgaan?</translation>
         <translation>Klaar om uit te zenden, controleer het "Voorstel hervatten"-dialoogvenster</translation>
     </message>
     <message>
+        <source>Estimated superblocks left in the proposal's payment window</source>
+        <translation>Geschat aantal resterende superblokken in de betalingsperiode van het voorstel</translation>
+    </message>
+    <message>
         <source>%1 Yes, %2 No, %3 Abstain, %4</source>
         <translation>%1 Ja, %2 Nee, %3 Onthouding, %4</translation>
     </message>
@@ -4615,6 +4678,10 @@ Wilt u doorgaan?</translation>
     <message>
         <source>End</source>
         <translation>Einde</translation>
+    </message>
+    <message>
+        <source>Payments Left</source>
+        <translation>Resterende betalingen</translation>
     </message>
     <message>
         <source>Amount</source>
@@ -4845,26 +4912,31 @@ Wilt u doorgaan?</translation>
     </message>
     <message>
         <source>IPv4</source>
+        <comment>network name</comment>
         <extracomment>Name of IPv4 network in peer info</extracomment>
         <translation>IPv4</translation>
     </message>
     <message>
         <source>IPv6</source>
+        <comment>network name</comment>
         <extracomment>Name of IPv6 network in peer info</extracomment>
         <translation>IPv6</translation>
     </message>
     <message>
         <source>Onion</source>
+        <comment>network name</comment>
         <extracomment>Name of Tor network in peer info</extracomment>
         <translation>Onion</translation>
     </message>
     <message>
         <source>I2P</source>
+        <comment>network name</comment>
         <extracomment>Name of I2P network in peer info</extracomment>
         <translation>I2P</translation>
     </message>
     <message>
         <source>CJDNS</source>
+        <comment>network name</comment>
         <extracomment>Name of CJDNS network in peer info</extracomment>
         <translation>CJDNS</translation>
     </message>
@@ -4902,6 +4974,11 @@ Wilt u doorgaan?</translation>
         <source>Address Fetch</source>
         <extracomment>Short-lived peer connection type that solicits known addresses from a peer.</extracomment>
         <translation>Adres Ophalen</translation>
+    </message>
+    <message>
+        <source>Private Broadcast</source>
+        <extracomment>Short-lived peer connection type that is used for broadcasting privacy-sensitive data.</extracomment>
+        <translation>Privé-uitzending</translation>
     </message>
     <message>
         <source>%1 d</source>
@@ -5036,8 +5113,16 @@ Wilt u doorgaan?</translation>
         <translation>GEEN</translation>
     </message>
     <message>
+        <source>Masternode</source>
+        <translation>Masternode</translation>
+    </message>
+    <message>
         <source>ProTx Hash</source>
         <translation>ProTx-hash</translation>
+    </message>
+    <message>
+        <source>Keys and Addresses</source>
+        <translation>Sleutels en adressen</translation>
     </message>
     <message>
         <source>Public Key Operator</source>
@@ -5054,6 +5139,10 @@ Wilt u doorgaan?</translation>
     <message>
         <source>Voting Address</source>
         <translation>Stemadres</translation>
+    </message>
+    <message>
+        <source>Collateral</source>
+        <translation>Onderpand</translation>
     </message>
     <message>
         <source>Collateral Address</source>
@@ -5088,40 +5177,12 @@ Wilt u doorgaan?</translation>
         <translation>Operatorbeloning</translation>
     </message>
     <message>
-        <source>Shares</source>
-        <translation>Aandelen</translation>
-    </message>
-    <message>
-        <source>Participant</source>
-        <translation>Deelnemer</translation>
-    </message>
-    <message>
-        <source>Addresses</source>
-        <translation>Adressen</translation>
-    </message>
-    <message>
         <source>Share %1</source>
         <translation>Aandeel %1</translation>
     </message>
     <message>
-        <source>you</source>
-        <translation>u</translation>
-    </message>
-    <message>
         <source>same as refund</source>
         <translation>gelijk aan terugbetaling</translation>
-    </message>
-    <message>
-        <source>Owner</source>
-        <translation>Eigenaar</translation>
-    </message>
-    <message>
-        <source>Reward</source>
-        <translation>Beloning</translation>
-    </message>
-    <message>
-        <source>Refund</source>
-        <translation>Terugbetaling</translation>
     </message>
     <message>
         <source>Early period</source>
@@ -5130,18 +5191,6 @@ Wilt u doorgaan?</translation>
     <message>
         <source>none</source>
         <translation>geen</translation>
-    </message>
-    <message>
-        <source>ends block %1</source>
-        <translation>eindigt bij blok %1</translation>
-    </message>
-    <message>
-        <source>ends block %1 (about %2 from now)</source>
-        <translation>eindigt bij blok %1 (over ongeveer %2)</translation>
-    </message>
-    <message>
-        <source>ended (block %1)</source>
-        <translation>geëindigd (blok %1)</translation>
     </message>
     <message>
         <source>Early-exit penalty</source>
@@ -5160,6 +5209,38 @@ Wilt u doorgaan?</translation>
         <translation>Reserve-ontbinding</translation>
     </message>
     <message>
+        <source>Share %1 (you)</source>
+        <translation>Aandeel %1 (u)</translation>
+    </message>
+    <message>
+        <source>Reward Address</source>
+        <translation>Beloningsadres</translation>
+    </message>
+    <message>
+        <source>Refund Address</source>
+        <translation>Terugbetalingsadres</translation>
+    </message>
+    <message>
+        <source>Shared Masternode Terms</source>
+        <translation>Voorwaarden van gedeelde masternode</translation>
+    </message>
+    <message>
+        <source>ended</source>
+        <translation>afgelopen</translation>
+    </message>
+    <message>
+        <source>about %1 from now</source>
+        <translation>over ongeveer %1</translation>
+    </message>
+    <message>
+        <source>Early Period Ends</source>
+        <translation>Einde van de beginperiode</translation>
+    </message>
+    <message>
+        <source>Network</source>
+        <translation>Netwerk</translation>
+    </message>
+    <message>
         <source>Network Addresses</source>
         <translation>Netwerkadressen</translation>
     </message>
@@ -5174,6 +5255,10 @@ Wilt u doorgaan?</translation>
     <message>
         <source>Platform Node ID</source>
         <translation>Platform node-ID</translation>
+    </message>
+    <message>
+        <source>Proof of Service</source>
+        <translation>Bewijs van service</translation>
     </message>
     <message>
         <source>PoSe Penalty</source>
@@ -5747,6 +5832,11 @@ Wilt u doorgaan?</translation>
         <translation>Opdracht uitvoeren met portemonnee "%1" </translation>
     </message>
     <message>
+        <source>Private broadcast: short-lived, for broadcasting privacy-sensitive transactions</source>
+        <extracomment>Explanatory text for a short-lived outbound peer connection that is used to broadcast privacy-sensitive data (like our transactions).</extracomment>
+        <translation>Privé-uitzending: kortdurend, voor het uitzenden van privacygevoelige transacties</translation>
+    </message>
+    <message>
         <source>detecting: peer could be v1 or v2</source>
         <extracomment>Explanatory text for "detecting" transport type.</extracomment>
         <translation>Detecteren: peer zou v1 of v2 kunnen zijn</translation>
@@ -5820,6 +5910,10 @@ Voor meer informatie over het gebruik van deze console, typ %6.
     <message>
         <source>Verified Masternode</source>
         <translation>geverifieerde Masternode</translation>
+    </message>
+    <message>
+        <source>Node window - [%1]</source>
+        <translation>Nodevenster - [%1]</translation>
     </message>
     <message>
         <source>Yes</source>
@@ -6785,6 +6879,10 @@ Nota: Het bericht zal niet verzonden worden met de betaling over het Dash netwer
         <translation>Operatorsleutel:</translation>
     </message>
     <message>
+        <source>The fee is paid from this address of your wallet.</source>
+        <translation>De kosten worden betaald vanaf dit adres van uw portemonnee.</translation>
+    </message>
+    <message>
         <source>Automatic uses the current operator payout, then the masternode payout. Select an address only to override that choice.</source>
         <translation>Automatisch gebruikt eerst de huidige uitbetaling van de operator, daarna die van de masternode. Selecteer alleen een adres om die keuze te overschrijven.</translation>
     </message>
@@ -6799,6 +6897,10 @@ Nota: Het bericht zal niet verzonden worden met de betaling over het Dash netwer
     <message>
         <source>Revoke</source>
         <translation>Intrekken</translation>
+    </message>
+    <message>
+        <source>Select a wallet address with funds to pay the transaction fee.</source>
+        <translation>Selecteer een portemonneeadres met saldo om de transactiekosten te betalen.</translation>
     </message>
 </context>
 <context>
@@ -7160,12 +7262,21 @@ Nota: Het bericht zal niet verzonden worden met de betaling over het Dash netwer
     </message>
     <message>
         <source>Unsigned Transaction</source>
+        <comment>PSBT copied</comment>
         <extracomment>Caption of "PSBT has been copied" messagebox</extracomment>
         <translation>Niet-ondertekende transactie</translation>
     </message>
     <message>
         <source>The PSBT has been copied to the clipboard. You can also save it.</source>
         <translation>De PSBT is naar het klembord gekopieerd. U kunt hem ook opslaan.</translation>
+    </message>
+    <message>
+        <source>PSBT save failed</source>
+        <translation>Opslaan van PSBT mislukt</translation>
+    </message>
+    <message>
+        <source>Failed to save PSBT to disk</source>
+        <translation>Opslaan van PSBT op schijf mislukt</translation>
     </message>
     <message>
         <source>PSBT saved to disk</source>
@@ -7288,6 +7399,10 @@ Nota: Het bericht zal niet verzonden worden met de betaling over het Dash netwer
     <message>
         <source>Transaction creation failed!</source>
         <translation>Transactiecreatie mislukt</translation>
+    </message>
+    <message>
+        <source>The transaction was not sent: %1</source>
+        <translation>De transactie is niet verzonden: %1</translation>
     </message>
     <message>
         <source>A fee higher than %1 is considered an absurdly high fee.</source>
@@ -7533,6 +7648,10 @@ Nota: Het bericht zal niet verzonden worden met de betaling over het Dash netwer
     <message>
         <source>Remove</source>
         <translation>Verwijderen</translation>
+    </message>
+    <message>
+        <source>Your coins are reserved for this row. Release them on the contribution page before removing it.</source>
+        <translation>Uw munten zijn gereserveerd voor deze rij. Geef ze vrij op de bijdragepagina voordat u de rij verwijdert.</translation>
     </message>
     <message>
         <source>Masternode settings</source>
@@ -7807,6 +7926,14 @@ Nota: Het bericht zal niet verzonden worden met de betaling over het Dash netwer
         <translation>Mijn munten vrijgeven</translation>
     </message>
     <message>
+        <source>%1 is already the service address of a registered masternode. Every service address must be unique on the network.</source>
+        <translation>%1 is al het serviceadres van een geregistreerde masternode. Elk serviceadres moet uniek zijn op het netwerk.</translation>
+    </message>
+    <message>
+        <source>Copy My Reply</source>
+        <translation>Mijn antwoord kopiëren</translation>
+    </message>
+    <message>
         <source>Shared masternode registered</source>
         <translation>Gedeelde masternode geregistreerd</translation>
     </message>
@@ -7891,24 +8018,12 @@ Nota: Het bericht zal niet verzonden worden met de betaling over het Dash netwer
         <translation>Deze portemonnee kan niet ondertekenen. U kunt meekijken, maar niet deelnemen.</translation>
     </message>
     <message>
-        <source>A shared masternode needs between %1 and %2 participants.</source>
-        <translation>Een gedeelde masternode heeft tussen %1 en %2 deelnemers nodig.</translation>
-    </message>
-    <message>
         <source>Enter a name for participant %1.</source>
         <translation>Voer een naam in voor deelnemer %1.</translation>
     </message>
     <message>
         <source>The name "%1" is used twice.</source>
         <translation>De naam "%1" wordt twee keer gebruikt.</translation>
-    </message>
-    <message>
-        <source>Each share is at least %1.</source>
-        <translation>Elk aandeel is minstens %1.</translation>
-    </message>
-    <message>
-        <source>The amounts add up to %1; they must be exactly %2.</source>
-        <translation>De bedragen komen samen op %1; het moet precies %2 zijn.</translation>
     </message>
     <message>
         <source>Select the participant that is you.</source>
@@ -7923,14 +8038,6 @@ Nota: Het bericht zal niet verzonden worden met de betaling over het Dash netwer
         <translation>Voer een geldig stemadres in (P2PKH).</translation>
     </message>
     <message>
-        <source>Set the early-exit penalty to 0 when there is no early period.</source>
-        <translation>Stel de boete voor vroegtijdig vertrek in op 0 als er geen beginperiode is.</translation>
-    </message>
-    <message>
-        <source>The early-exit penalty must be less than the smallest share (%1).</source>
-        <translation>De boete voor vroegtijdig vertrek moet lager zijn dan het kleinste aandeel (%1).</translation>
-    </message>
-    <message>
         <source>Enter a valid owner address (P2PKH).</source>
         <translation>Voer een geldig eigenaarsadres in (P2PKH).</translation>
     </message>
@@ -7941,6 +8048,18 @@ Nota: Het bericht zal niet verzonden worden met de betaling over het Dash netwer
     <message>
         <source>Enter a valid reward address (P2PKH or P2SH), or leave it empty.</source>
         <translation>Voer een geldig beloningsadres in (P2PKH of P2SH), of laat het leeg.</translation>
+    </message>
+    <message>
+        <source>%1 already pays a refund or reward to this owner address. The owner address must differ from every refund and reward address.</source>
+        <translation>%1 betaalt al een terugbetaling of beloning uit aan dit eigenaarsadres. Het eigenaarsadres moet verschillen van elk terugbetalings- en beloningsadres.</translation>
+    </message>
+    <message>
+        <source>The refund address must differ from the voting address and every owner address.</source>
+        <translation>Het terugbetalingsadres moet verschillen van het stemadres en van elk eigenaarsadres.</translation>
+    </message>
+    <message>
+        <source>%1 already uses this refund address. Every refund address must be unique.</source>
+        <translation>%1 gebruikt dit terugbetalingsadres al. Elk terugbetalingsadres moet uniek zijn.</translation>
     </message>
     <message>
         <source>The reward address must differ from the voting address and every owner address.</source>
@@ -7981,6 +8100,10 @@ Nota: Het bericht zal niet verzonden worden met de betaling over het Dash netwer
     <message>
         <source>Retry</source>
         <translation>Opnieuw proberen</translation>
+    </message>
+    <message>
+        <source>Reserve and Sign</source>
+        <translation>Reserveren en ondertekenen</translation>
     </message>
     <message>
         <source>Sign and Copy Reply</source>
@@ -8051,8 +8174,16 @@ Nota: Het bericht zal niet verzonden worden met de betaling over het Dash netwer
         <translation>Bij een boete van nul heeft de beginperiode geen effect: iedereen kan de masternode op elk moment alleen ontbinden en betaalt niets.</translation>
     </message>
     <message>
+        <source>Choose your share…</source>
+        <translation>Kies uw aandeel…</translation>
+    </message>
+    <message>
         <source>Share %1 of %2 — %3 — %4</source>
         <translation>Aandeel %1 van %2 — %3 — %4</translation>
+    </message>
+    <message>
+        <source>%1 (taken)</source>
+        <translation>%1 (bezet)</translation>
     </message>
     <message>
         <source>Share %1 of %2 — %3 (you)</source>
@@ -8073,6 +8204,26 @@ Nota: Het bericht zal niet verzonden worden met de betaling over het Dash netwer
     <message>
         <source>Uses %1 (%2), with no change left over.</source>
         <translation>Gebruikt %1 (%2), zonder wisselgeld.</translation>
+    </message>
+    <message>
+        <source>These coins pay %1 beyond your share, not the %2 Network fee shown below.</source>
+        <translation>Deze munten betalen %1 bovenop uw aandeel, niet de hieronder getoonde netwerkkosten van %2.</translation>
+    </message>
+    <message>
+        <source>To change your addresses or the network fee, release the coins first.</source>
+        <translation>Geef eerst de munten vrij om uw adressen of de netwerkkosten te wijzigen.</translation>
+    </message>
+    <message>
+        <source>To change your addresses, release the coins first.</source>
+        <translation>Geef eerst de munten vrij om uw adressen te wijzigen.</translation>
+    </message>
+    <message>
+        <source>Uses %1 (%2) as reserved before; change %3 returns to the same address of yours.</source>
+        <translation>Gebruikt %1 (%2), zoals eerder gereserveerd; het wisselgeld van %3 gaat terug naar hetzelfde adres van u.</translation>
+    </message>
+    <message>
+        <source>Uses %1 (%2) as reserved before, with no change left over.</source>
+        <translation>Gebruikt %1 (%2), zoals eerder gereserveerd, zonder wisselgeld.</translation>
     </message>
     <message>
         <source>Everyone reviews these exact terms and approves once. Send the same message to all.</source>
@@ -8097,6 +8248,10 @@ Nota: Het bericht zal niet verzonden worden met de betaling over het Dash netwer
     <message>
         <source>Signs your %1 share. Nothing is broadcast by you.</source>
         <translation>Ondertekent uw aandeel van %1. U zendt zelf niets uit.</translation>
+    </message>
+    <message>
+        <source>✓ Your approval covers every amount, address, key and exit term below, and none of them has changed since. Participant names, "Node run by" and the Identity section are notes it does not cover.</source>
+        <translation>✓ Uw goedkeuring dekt elk bedrag, elk adres, elke sleutel en elke uitstapvoorwaarde hieronder, en niets daarvan is sindsdien gewijzigd. De namen van deelnemers, "Node beheerd door" en het onderdeel Identiteit zijn notities die er niet onder vallen.</translation>
     </message>
     <message>
         <source>You sent: %1 · Code %2 · %3</source>
@@ -8251,6 +8406,10 @@ Nota: Het bericht zal niet verzonden worden met de betaling over het Dash netwer
         <translation>Ondertekende bijdrage</translation>
     </message>
     <message>
+        <source>All participants approved. Your coins were released, so nothing was signed. Press "Reserve and Sign" to reserve them again and continue.</source>
+        <translation>Alle deelnemers hebben goedgekeurd. Uw munten zijn vrijgegeven, dus er is niets ondertekend. Druk op "Reserveren en ondertekenen" om ze opnieuw te reserveren en door te gaan.</translation>
+    </message>
+    <message>
         <source>Unlock the terms?</source>
         <translation>De voorwaarden ontgrendelen?</translation>
     </message>
@@ -8267,16 +8426,16 @@ Nota: Het bericht zal niet verzonden worden met de betaling over het Dash netwer
         <translation>Deelnemers: %1</translation>
     </message>
     <message>
+        <source>Transaction ID: %1</source>
+        <translation>Transactie-ID: %1</translation>
+    </message>
+    <message>
         <source>Confirm shared masternode registration</source>
         <translation>Registratie van gedeelde masternode bevestigen</translation>
     </message>
     <message>
         <source>Broadcast this shared masternode registration?</source>
         <translation>Deze registratie van een gedeelde masternode uitzenden?</translation>
-    </message>
-    <message>
-        <source>Session %1 · Code %2</source>
-        <translation>Sessie %1 · Code %2</translation>
     </message>
     <message>
         <source>Broadcast failed: %1</source>
@@ -8323,8 +8482,32 @@ Nota: Het bericht zal niet verzonden worden met de betaling over het Dash netwer
         <translation>Kon %1 niet openen om te lezen.</translation>
     </message>
     <message>
+        <source>These approvals carry no transaction of their own. Paste them into the window that is collecting approvals for it.</source>
+        <translation>Deze goedkeuringen bevatten zelf geen transactie. Plak ze in het venster dat er goedkeuringen voor verzamelt.</translation>
+    </message>
+    <message>
         <source>This message is about an existing masternode. Open it from the Masternodes list.</source>
         <translation>Dit bericht gaat over een bestaande masternode. Open het vanuit de masternodelijst.</translation>
+    </message>
+    <message>
+        <source>These approvals are for a registration whose terms are locked. Open the session that collects its approvals first.</source>
+        <translation>Deze goedkeuringen horen bij een registratie waarvan de voorwaarden zijn vergrendeld. Open eerst de sessie die de goedkeuringen daarvoor verzamelt.</translation>
+    </message>
+    <message>
+        <source>This registration already has every approval.</source>
+        <translation>Deze registratie heeft al alle goedkeuringen.</translation>
+    </message>
+    <message>
+        <source>An approval is missing its share number or its signature.</source>
+        <translation>Bij een goedkeuring ontbreekt het aandeelnummer of de handtekening.</translation>
+    </message>
+    <message>
+        <source>An approval has an unreadable share number.</source>
+        <translation>Een goedkeuring heeft een onleesbaar aandeelnummer.</translation>
+    </message>
+    <message>
+        <source>Received %1 from the console</source>
+        <translation>%1 ontvangen van de console</translation>
     </message>
     <message>
         <source>Signatures not counted</source>
@@ -8335,8 +8518,32 @@ Nota: Het bericht zal niet verzonden worden met de betaling over het Dash netwer
         <translation>Ontvangen %1 · Code %2</translation>
     </message>
     <message>
+        <source>This newer invitation changes your share (%1), so it was not loaded. If you agreed to that change, close this window and open the new invitation to review it. Otherwise ask %2 to send an invitation with your share unchanged.</source>
+        <translation>Deze nieuwere uitnodiging wijzigt uw aandeel (%1) en is daarom niet geladen. Als u met die wijziging hebt ingestemd, sluit dan dit venster en open de nieuwe uitnodiging om haar te controleren. Vraag anders %2 om een uitnodiging te sturen waarin uw aandeel ongewijzigd is.</translation>
+    </message>
+    <message>
+        <source>This newer invitation gives %1's share an owner address from this wallet, so it was not loaded. Ask %2 to send an invitation in which only your own share uses this wallet's addresses.</source>
+        <translation>Deze nieuwere uitnodiging geeft het aandeel van %1 een eigenaarsadres uit deze portemonnee en is daarom niet geladen. Vraag %2 om een uitnodiging te sturen waarin alleen uw eigen aandeel adressen van deze portemonnee gebruikt.</translation>
+    </message>
+    <message>
+        <source>Loaded the newer invitation; your share is unchanged. Review it, then send your details again.</source>
+        <translation>De nieuwere uitnodiging is geladen; uw aandeel is ongewijzigd. Controleer haar en verstuur daarna uw gegevens opnieuw.</translation>
+    </message>
+    <message>
+        <source>This invitation is older than the one you already have, so it was not loaded. Ask %1 for the latest invitation.</source>
+        <translation>Deze uitnodiging is ouder dan de uitnodiging die u al hebt en is daarom niet geladen. Vraag %1 om de nieuwste uitnodiging.</translation>
+    </message>
+    <message>
         <source>This reply is older than your current terms (Code %1; yours is %2). Ask the sender to paste your latest message and reply again.</source>
         <translation>Dit antwoord is ouder dan uw huidige voorwaarden (Code %1; de uwe is %2). Vraag de afzender uw nieuwste bericht te plakken en opnieuw te antwoorden.</translation>
+    </message>
+    <message>
+        <source>This newer copy changes your share (%1), so it was not loaded. If you agreed to that change, close this window and open the copy again to review it. Otherwise ask %2 to send a copy with your share unchanged.</source>
+        <translation>Deze nieuwere kopie wijzigt uw aandeel (%1) en is daarom niet geladen. Als u met die wijziging hebt ingestemd, sluit dan dit venster en open de kopie opnieuw om haar te controleren. Vraag anders %2 om een kopie te sturen waarin uw aandeel ongewijzigd is.</translation>
+    </message>
+    <message>
+        <source>whoever sent it</source>
+        <translation>degene die haar heeft gestuurd</translation>
     </message>
     <message>
         <source>Received %1's %2 · Code %3</source>
@@ -8345,6 +8552,14 @@ Nota: Het bericht zal niet verzonden worden met de betaling over het Dash netwer
     <message>
         <source>This wallet needs at least %1 spendable to fund your %2 share.</source>
         <translation>Deze portemonnee heeft minstens %1 beschikbaar nodig om uw aandeel van %2 te financieren.</translation>
+    </message>
+    <message>
+        <source>%1 has already been taken by another participant.</source>
+        <translation>%1 is al door een andere deelnemer bezet.</translation>
+    </message>
+    <message>
+        <source>The owner address must belong to this wallet.</source>
+        <translation>Het eigenaarsadres moet bij deze portemonnee horen.</translation>
     </message>
     <message>
         <source>Release your coins?</source>
@@ -8477,9 +8692,408 @@ Nota: Het bericht zal niet verzonden worden met de betaling over het Dash netwer
         <source>Approved %1 with this wallet.</source>
         <translation>%1 goedgekeurd met deze portemonnee.</translation>
     </message>
+</context>
+<context>
+    <name>SharedMnRegistrationTxDialog</name>
     <message>
-        <source>Shared masternodes need the v24 upgrade, which is not active on this network yet.</source>
-        <translation>Gedeelde masternodes vereisen de v24-upgrade, die op dit netwerk nog niet actief is.</translation>
+        <source>Shared Masternode Registration</source>
+        <translation>Registratie van gedeelde masternode</translation>
+    </message>
+    <message>
+        <source>Shared masternode registration</source>
+        <translation>Registratie van gedeelde masternode</translation>
+    </message>
+    <message>
+        <source>A registration prepared with "protx shared_register_prepare". Check every term below before you approve it: your approval and your funding commit to exactly this transaction.</source>
+        <translation>Een registratie die is voorbereid met "protx shared_register_prepare". Controleer elke voorwaarde hieronder voordat u haar goedkeurt: met uw goedkeuring en uw financiering legt u zich vast op precies deze transactie.</translation>
+    </message>
+    <message>
+        <source>Approvals</source>
+        <translation>Goedkeuringen</translation>
+    </message>
+    <message>
+        <source>Paste</source>
+        <translation>Plakken</translation>
+    </message>
+    <message>
+        <source>Paste approvals from "protx shared_sign", or a copy of this registration that has come further</source>
+        <translation>Plak goedkeuringen uit "protx shared_sign" of een kopie van deze registratie die al verder gevorderd is</translation>
+    </message>
+    <message>
+        <source>Copy Approval</source>
+        <translation>Goedkeuring kopiëren</translation>
+    </message>
+    <message>
+        <source>Copy this wallet's approval in the form "protx shared_sign" returns; its signatures go into "protx shared_combine"</source>
+        <translation>Kopieer de goedkeuring van deze portemonnee in de vorm die "protx shared_sign" teruggeeft; de handtekeningen ervan gaan in "protx shared_combine"</translation>
+    </message>
+    <message>
+        <source>Copy Transaction</source>
+        <translation>Transactie kopiëren</translation>
+    </message>
+    <message>
+        <source>Copy the registration as it stands, to pass it on</source>
+        <translation>Kopieer de registratie zoals die nu is, om door te geven</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Sluiten</translation>
+    </message>
+    <message>
+        <source>That message is too large to be a shared masternode message.</source>
+        <translation>Dat bericht is te groot om een bericht over een gedeelde masternode te zijn.</translation>
+    </message>
+    <message>
+        <source>These approvals are for a change to a registered masternode. Open them from the Masternodes list.</source>
+        <translation>Deze goedkeuringen horen bij een wijziging van een geregistreerde masternode. Open ze vanuit de masternodelijst.</translation>
+    </message>
+    <message>
+        <source>This message is not about this registration.</source>
+        <translation>Dit bericht gaat niet over deze registratie.</translation>
+    </message>
+    <message>
+        <source>This is not a valid transaction.</source>
+        <translation>Dit is geen geldige transactie.</translation>
+    </message>
+    <message>
+        <source>This transaction is not a shared masternode registration.</source>
+        <translation>Deze transactie is geen registratie van een gedeelde masternode.</translation>
+    </message>
+    <message>
+        <source>The network would reject this registration (%1). Ask whoever prepared it for a new one.</source>
+        <translation>Het netwerk zou deze registratie weigeren (%1). Vraag degene die haar heeft voorbereid om een nieuwe.</translation>
+    </message>
+    <message>
+        <source>This registration does not pay the shared collateral to exactly the output its terms name. Ask whoever prepared it for a new one.</source>
+        <translation>Deze registratie betaalt het gedeelde onderpand niet aan precies de output die in haar voorwaarden staat. Vraag degene die haar heeft voorbereid om een nieuwe.</translation>
+    </message>
+    <message>
+        <source>This is a different registration, or one whose terms or funding changed. Approvals given for one never apply to the other; open it in a window of its own.</source>
+        <translation>Dit is een andere registratie, of een registratie waarvan de voorwaarden of de financiering zijn gewijzigd. Goedkeuringen voor de ene gelden nooit voor de andere; open haar in een eigen venster.</translation>
+    </message>
+    <message>
+        <source>This copy differs from the registration here in details its approvals do not cover. Keep the one here and ask whoever sent it for a fresh copy.</source>
+        <translation>Deze kopie verschilt van de registratie hier in gegevens die niet onder haar goedkeuringen vallen. Behoud de registratie hier en vraag degene die de kopie heeft gestuurd om een nieuwe.</translation>
+    </message>
+    <message>
+        <source>Received the registration · %1 of %2 approved</source>
+        <translation>Registratie ontvangen · %1 van %2 goedgekeurd</translation>
+    </message>
+    <message>
+        <source>Paste the registration itself before pasting approvals.</source>
+        <translation>Plak eerst de registratie zelf voordat u goedkeuringen plakt.</translation>
+    </message>
+    <message>
+        <source>An approval is missing its share number or its signature.</source>
+        <translation>Bij een goedkeuring ontbreekt het aandeelnummer of de handtekening.</translation>
+    </message>
+    <message>
+        <source>An approval has an unreadable share number.</source>
+        <translation>Een goedkeuring heeft een onleesbaar aandeelnummer.</translation>
+    </message>
+    <message>
+        <source>An approval names share index %1, which this registration does not have.</source>
+        <translation>Een goedkeuring noemt aandeelindex %1, die deze registratie niet heeft.</translation>
+    </message>
+    <message>
+        <source>The approval for share %1 does not match this registration. It was made for different terms; ask its owner to approve this one.</source>
+        <translation>De goedkeuring voor aandeel %1 komt niet overeen met deze registratie. Ze is voor andere voorwaarden gegeven; vraag de eigenaar van het aandeel om deze registratie goed te keuren.</translation>
+    </message>
+    <message>
+        <source>Share %1 already has a different approval.</source>
+        <translation>Aandeel %1 heeft al een andere goedkeuring.</translation>
+    </message>
+    <message>
+        <source>Received %1 · %2 of %3 approved</source>
+        <translation>%1 ontvangen · %2 van %3 goedgekeurd</translation>
+    </message>
+    <message>
+        <source>Already received · %1 of %2 approved</source>
+        <translation>Al ontvangen · %1 van %2 goedgekeurd</translation>
+    </message>
+    <message>
+        <source>Share %1 carries your owner key, but its refund goes to %2, which is not in this wallet.</source>
+        <translation>Aandeel %1 bevat uw eigenaarssleutel, maar de terugbetaling ervan gaat naar %2, dat niet in deze portemonnee zit.</translation>
+    </message>
+    <message>
+        <source>Share %1 carries your owner key, but its rewards go to %2, which is not in this wallet.</source>
+        <translation>Aandeel %1 bevat uw eigenaarssleutel, maar de beloningen ervan gaan naar %2, dat niet in deze portemonnee zit.</translation>
+    </message>
+    <message>
+        <source>None of the shares in this registration has its owner key in this wallet, so nothing here says what this wallet's coins pay for. Do not fund it: ask whoever prepared it to put your share in the table.</source>
+        <translation>Van geen van de aandelen in deze registratie zit de eigenaarssleutel in deze portemonnee, dus niets hier geeft aan waarvoor de munten van deze portemonnee betalen. Financier haar niet: vraag degene die haar heeft voorbereid om uw aandeel in de tabel te zetten.</translation>
+    </message>
+    <message>
+        <source>This wallet counts more coins going into this transaction than can exist, so its records of these coins conflict and what it spends cannot be checked. Do not sign it.</source>
+        <translation>Deze portemonnee telt meer munten die deze transactie in gaan dan er kunnen bestaan. De gegevens van de portemonnee over deze munten zijn dus tegenstrijdig en wat de transactie besteedt, kan niet worden gecontroleerd. Onderteken haar niet.</translation>
+    </message>
+    <message>
+        <source>This transaction spends %1 of this wallet's coins for %2 of shares, but returns only %3 of change to this wallet. Do not sign it; ask whoever prepared it for a new transaction.</source>
+        <translation>Deze transactie besteedt %1 van de munten van deze portemonnee voor %2 aan aandelen, maar geeft slechts %3 wisselgeld terug aan deze portemonnee. Onderteken haar niet; vraag degene die haar heeft voorbereid om een nieuwe transactie.</translation>
+    </message>
+    <message>
+        <source>This wallet is watch-only and cannot sign.</source>
+        <translation>Deze portemonnee is alleen-lezen (watch-only) en kan niet ondertekenen.</translation>
+    </message>
+    <message>
+        <source>%1
+
+Approve only if that address is yours, for example on a hardware wallet. Approve anyway?</source>
+        <translation>%1
+
+Keur alleen goed als dat adres van u is, bijvoorbeeld op een hardware-portemonnee. Toch goedkeuren?</translation>
+    </message>
+    <message>
+        <source>Approve</source>
+        <translation>Goedkeuren</translation>
+    </message>
+    <message>
+        <source>Approving failed: %1</source>
+        <translation>Goedkeuren mislukt: %1</translation>
+    </message>
+    <message>
+        <source>the wallet stayed locked.</source>
+        <translation>de portemonnee bleef vergrendeld.</translation>
+    </message>
+    <message>
+        <source>Approved. Press "Copy Approval" and send it to whoever collects the approvals.</source>
+        <translation>Goedgekeurd. Druk op "Goedkeuring kopiëren" en stuur haar naar degene die de goedkeuringen verzamelt.</translation>
+    </message>
+    <message>
+        <source>another operation is still running.</source>
+        <translation>een andere bewerking is nog bezig.</translation>
+    </message>
+    <message>
+        <source>Sign %1 of this wallet's coins into this registration? %2 goes in and %3 comes back as change.</source>
+        <translation>%1 van de munten van deze portemonnee voor deze registratie ondertekenen? Er gaat %2 in en er komt %3 terug als wisselgeld.</translation>
+    </message>
+    <message>
+        <source>Sign funding</source>
+        <translation>Financiering ondertekenen</translation>
+    </message>
+    <message>
+        <source>Signing failed: %1</source>
+        <translation>Ondertekenen mislukt: %1</translation>
+    </message>
+    <message>
+        <source>The signed transaction is not the one you reviewed. Do not use it.</source>
+        <translation>De ondertekende transactie is niet degene die u hebt bekeken. Gebruik haar niet.</translation>
+    </message>
+    <message>
+        <source>The wallet signed an input this review did not count. Close this window and review the registration again.</source>
+        <translation>De portemonnee heeft een input ondertekend die bij deze controle niet is meegeteld. Sluit dit venster en controleer de registratie opnieuw.</translation>
+    </message>
+    <message>
+        <source>the wallet could not sign any of its inputs; they may already be spent.</source>
+        <translation>de portemonnee kon geen van haar inputs ondertekenen; ze zijn mogelijk al uitgegeven.</translation>
+    </message>
+    <message>
+        <source>Every funding input is signed. Press "Broadcast" to send the registration.</source>
+        <translation>Elke financieringsinput is ondertekend. Druk op "Uitzenden" om de registratie te verzenden.</translation>
+    </message>
+    <message>
+        <source>Signed. Press "Copy Transaction" and pass it on to whoever signs the next inputs.</source>
+        <translation>Ondertekend. Druk op "Transactie kopiëren" en geef haar door aan degene die de volgende inputs ondertekent.</translation>
+    </message>
+    <message>
+        <source>Broadcast failed: %1</source>
+        <translation>Uitzenden mislukt: %1</translation>
+    </message>
+    <message>
+        <source>The registration was sent. Transaction: %1</source>
+        <translation>De registratie is verzonden. Transactie: %1</translation>
+    </message>
+    <message>
+        <source>Copied this wallet's approval.</source>
+        <translation>De goedkeuring van deze portemonnee is gekopieerd.</translation>
+    </message>
+    <message>
+        <source>Copied the registration transaction.</source>
+        <translation>De registratietransactie is gekopieerd.</translation>
+    </message>
+    <message>
+        <source>✓ in this wallet</source>
+        <translation>✓ in deze portemonnee</translation>
+    </message>
+    <message>
+        <source>Share %1 — %2 (%3%)</source>
+        <translation>Aandeel %1 — %2 (%3%)</translation>
+    </message>
+    <message>
+        <source>(you)</source>
+        <translation>(u)</translation>
+    </message>
+    <message>
+        <source>Owner:</source>
+        <translation>Eigenaar:</translation>
+    </message>
+    <message>
+        <source>Refund:</source>
+        <translation>Terugbetaling:</translation>
+    </message>
+    <message>
+        <source>Reward:</source>
+        <translation>Beloning:</translation>
+    </message>
+    <message>
+        <source>same as refund</source>
+        <translation>gelijk aan terugbetaling</translation>
+    </message>
+    <message>
+        <source>Participants</source>
+        <translation>Deelnemers</translation>
+    </message>
+    <message>
+        <source>Not set — set later with a service update</source>
+        <translation>Niet ingesteld: later in te stellen met een service-update</translation>
+    </message>
+    <message>
+        <source>Type:</source>
+        <translation>Type:</translation>
+    </message>
+    <message>
+        <source>Evolution masternode</source>
+        <translation>Evolution-masternode</translation>
+    </message>
+    <message>
+        <source>Regular</source>
+        <translation>Regulier</translation>
+    </message>
+    <message>
+        <source>Core P2P:</source>
+        <translation>Core P2P:</translation>
+    </message>
+    <message>
+        <source>Platform P2P:</source>
+        <translation>Platform P2P:</translation>
+    </message>
+    <message>
+        <source>Platform HTTPS:</source>
+        <translation>Platform HTTPS:</translation>
+    </message>
+    <message>
+        <source>Platform node ID:</source>
+        <translation>Platform node-ID:</translation>
+    </message>
+    <message>
+        <source>Service:</source>
+        <translation>Service:</translation>
+    </message>
+    <message>
+        <source>Operator key:</source>
+        <translation>Operatorsleutel:</translation>
+    </message>
+    <message>
+        <source>Voting address:</source>
+        <translation>Stemadres:</translation>
+    </message>
+    <message>
+        <source>Operator reward:</source>
+        <translation>Operatorbeloning:</translation>
+    </message>
+    <message>
+        <source>Masternode</source>
+        <translation>Masternode</translation>
+    </message>
+    <message>
+        <source>Early period:</source>
+        <translation>Beginperiode:</translation>
+    </message>
+    <message>
+        <source>%1 blocks (%2)</source>
+        <translation>%1 blokken (%2)</translation>
+    </message>
+    <message>
+        <source>Early-exit penalty:</source>
+        <translation>Boete voor vroegtijdig vertrek:</translation>
+    </message>
+    <message>
+        <source>⚠ There is no early-exit penalty: any participant can force an early exit at no cost beyond the transaction fee.</source>
+        <translation>⚠ Er is geen boete voor vroegtijdig vertrek: elke deelnemer kan een vroegtijdig vertrek afdwingen zonder andere kosten dan de transactiekosten.</translation>
+    </message>
+    <message>
+        <source>Exit terms</source>
+        <translation>Uitstapvoorwaarden</translation>
+    </message>
+    <message>
+        <source>This wallet pays:</source>
+        <translation>Deze portemonnee betaalt:</translation>
+    </message>
+    <message>
+        <source>nothing</source>
+        <translation>niets</translation>
+    </message>
+    <message>
+        <source>%1 (%2 in, %3 change back)</source>
+        <translation>%1 (%2 in, %3 wisselgeld terug)</translation>
+    </message>
+    <message>
+        <source>Inputs:</source>
+        <translation>Inputs:</translation>
+    </message>
+    <message>
+        <source>%1, %2 signed</source>
+        <translation>%1, %2 ondertekend</translation>
+    </message>
+    <message>
+        <source>shared collateral</source>
+        <translation>gedeeld onderpand</translation>
+    </message>
+    <message>
+        <source>Outputs:</source>
+        <translation>Outputs:</translation>
+    </message>
+    <message>
+        <source>⚠ This transaction carries a lock time (%1); it cannot confirm before that block height or time.</source>
+        <translation>⚠ Deze transactie bevat een locktijd (%1); ze kan niet vóór die blokhoogte of dat tijdstip worden bevestigd.</translation>
+    </message>
+    <message>
+        <source>⚠ An input carries a relative lock; the transaction cannot confirm until that input's coin is old enough.</source>
+        <translation>⚠ Een input bevat een relatieve vergrendeling; de transactie kan pas worden bevestigd als de munt van die input oud genoeg is.</translation>
+    </message>
+    <message>
+        <source>Funding</source>
+        <translation>Financiering</translation>
+    </message>
+    <message>
+        <source>Share %1</source>
+        <translation>Aandeel %1</translation>
+    </message>
+    <message>
+        <source>Approved</source>
+        <translation>Goedgekeurd</translation>
+    </message>
+    <message>
+        <source>%1 of %2 approved</source>
+        <translation>%1 van %2 goedgekeurd</translation>
+    </message>
+    <message>
+        <source>Waiting for Approvals</source>
+        <translation>Wachten op goedkeuringen</translation>
+    </message>
+    <message>
+        <source>Paste the other participants' approvals, or send yours to whoever collects them.</source>
+        <translation>Plak de goedkeuringen van de andere deelnemers, of stuur die van u naar degene die ze verzamelt.</translation>
+    </message>
+    <message>
+        <source>Sign Funding</source>
+        <translation>Financiering ondertekenen</translation>
+    </message>
+    <message>
+        <source>Waiting for Funding</source>
+        <translation>Wachten op financiering</translation>
+    </message>
+    <message>
+        <source>Pass the transaction on to the participants whose inputs are still unsigned.</source>
+        <translation>Geef de transactie door aan de deelnemers van wie de inputs nog niet zijn ondertekend.</translation>
+    </message>
+    <message>
+        <source>Broadcast</source>
+        <translation>Uitzenden</translation>
+    </message>
+    <message>
+        <source>Sent</source>
+        <translation>Verstuurd</translation>
     </message>
 </context>
 <context>
@@ -8528,8 +9142,12 @@ Nota: Het bericht zal niet verzonden worden met de betaling over het Dash netwer
         <translation>Dit bericht is geen bericht over een gedeelde masternode.</translation>
     </message>
     <message>
-        <source>This transaction is not a shared masternode dissolution.</source>
-        <translation>Deze transactie is geen ontbinding van een gedeelde masternode.</translation>
+        <source>This transaction is not a shared masternode registration or dissolution.</source>
+        <translation>Deze transactie is geen registratie of ontbinding van een gedeelde masternode.</translation>
+    </message>
+    <message>
+        <source>✓ in this wallet</source>
+        <translation>✓ in deze portemonnee</translation>
     </message>
     <message>
         <source>unnamed</source>
@@ -8626,6 +9244,26 @@ Nota: Het bericht zal niet verzonden worden met de betaling over het Dash netwer
     <message>
         <source>Exit terms</source>
         <translation>Uitstapvoorwaarden</translation>
+    </message>
+    <message>
+        <source>cannot be valued on this node yet</source>
+        <translation>waarde kan op deze node nog niet worden bepaald</translation>
+    </message>
+    <message>
+        <source>no coins reserved yet</source>
+        <translation>nog geen munten gereserveerd</translation>
+    </message>
+    <message>
+        <source>%1 (%2 in, %3 change back)</source>
+        <translation>%1 (%2 in, %3 wisselgeld terug)</translation>
+    </message>
+    <message>
+        <source>⚠ That is at least %1 more than your %2 share. Do not approve unless you meant to pay it.</source>
+        <translation>⚠ Dat is minstens %1 meer dan uw aandeel van %2. Keur dit niet goed, tenzij het uw bedoeling was dit te betalen.</translation>
+    </message>
+    <message>
+        <source>Your contribution:</source>
+        <translation>Uw bijdrage:</translation>
     </message>
     <message>
         <source>Contributions:</source>
@@ -9727,6 +10365,10 @@ Nota: Het bericht zal niet verzonden worden met de betaling over het Dash netwer
         <translation>Uitbetalingsadres van de operator:</translation>
     </message>
     <message>
+        <source>The fee is paid from this address of your wallet.</source>
+        <translation>De kosten worden betaald vanaf dit adres van uw portemonnee.</translation>
+    </message>
+    <message>
         <source>Automatic uses the current operator payout, then the masternode payout. Select an address only to override that choice.</source>
         <translation>Automatisch gebruikt eerst de huidige uitbetaling van de operator, daarna die van de masternode. Selecteer alleen een adres om die keuze te overschrijven.</translation>
     </message>
@@ -9745,6 +10387,10 @@ Nota: Het bericht zal niet verzonden worden met de betaling over het Dash netwer
     <message>
         <source>Send Update</source>
         <translation>Update verzenden</translation>
+    </message>
+    <message>
+        <source>Select a wallet address with funds to pay the transaction fee.</source>
+        <translation>Selecteer een portemonneeadres met saldo om de transactiekosten te betalen.</translation>
     </message>
     <message>
         <source>Enter a valid Platform node ID (40 hexadecimal characters).</source>
@@ -10266,6 +10912,10 @@ Kan back-up van portemonnee niet herstellen.</translation>
         <translation>-maxmempool moet minstens %d MB zijn</translation>
     </message>
     <message>
+        <source>A fatal internal error occurred, see debug.log for details</source>
+        <translation>Er is een fatale interne fout opgetreden, zie debug.log voor details</translation>
+    </message>
+    <message>
         <source>Cannot set -forcednsseed to true when setting -dnsseed to false.</source>
         <translation>Kan -forcednsseed niet op true zetten wanneer -dnsseed op false staat.</translation>
     </message>
@@ -10298,14 +10948,6 @@ Kan back-up van portemonnee niet herstellen.</translation>
         <translation>Fout: Kan bestemming niet extraheren uit de gegenereerde scriptpubkey</translation>
     </message>
     <message>
-        <source>Error: Could not add watchonly tx to watchonly wallet</source>
-        <translation>Fout: Kon watch-only-transactie niet toevoegen aan watch-only-portemonnee</translation>
-    </message>
-    <message>
-        <source>Error: Could not delete watchonly transactions</source>
-        <translation>Fout: Kon watch-only-transacties niet verwijderen</translation>
-    </message>
-    <message>
         <source>Error: Couldn't create cursor into database</source>
         <translation>Fout: Kon geen cursor in de database aanmaken</translation>
     </message>
@@ -10336,10 +10978,6 @@ Kan back-up van portemonnee niet herstellen.</translation>
     <message>
         <source>Error: No addresses available.</source>
         <translation>Fout: Geen adressen beschikbaar.</translation>
-    </message>
-    <message>
-        <source>Error: Not all watchonly txs could be deleted</source>
-        <translation>Fout: Niet alle watch-only-transacties konden worden verwijderd</translation>
     </message>
     <message>
         <source>Error: This wallet already uses SQLite</source>
@@ -10378,18 +11016,6 @@ Kan back-up van portemonnee niet herstellen.</translation>
         <translation>Verwijderen van de back-up is mislukt, foutmelding: %s</translation>
     </message>
     <message>
-        <source>Failed to finish interrupted invalid snapshot cleanup.</source>
-        <translation>Kon het opruimen van de onderbroken ongeldige snapshot niet afronden.</translation>
-    </message>
-    <message>
-        <source>Failed to finish interrupted snapshot marker promotion.</source>
-        <translation>Kon de onderbroken promotie van de snapshotmarkering niet afronden.</translation>
-    </message>
-    <message>
-        <source>Failed to inspect interrupted snapshot cleanup: %s</source>
-        <translation>Kon het onderbroken opruimen van de snapshot niet inspecteren: %s</translation>
-    </message>
-    <message>
         <source>Failed to recover interrupted snapshot cleanup: %s</source>
         <translation>Kon het onderbroken opruimen van de snapshot niet herstellen: %s</translation>
     </message>
@@ -10420,14 +11046,6 @@ Kan back-up van portemonnee niet herstellen.</translation>
     <message>
         <source>Insufficient dbcache for block verification</source>
         <translation>Onvoldoende dbcache voor blokverificatie</translation>
-    </message>
-    <message>
-        <source>Interrupted snapshot cleanup has inconsistent coins and EvoDB tips.</source>
-        <translation>Het onderbroken opruimen van de snapshot heeft inconsistente coins- en EvoDB-tips.</translation>
-    </message>
-    <message>
-        <source>Interrupted snapshot cleanup is missing its snapshot EvoDB marker.</source>
-        <translation>Bij het onderbroken opruimen van de snapshot ontbreekt de EvoDB-markering van de snapshot.</translation>
     </message>
     <message>
         <source>Invalid P2P permission: '%s'</source>
@@ -10514,10 +11132,6 @@ Kan back-up van portemonnee niet herstellen.</translation>
         <translation>Prune-modus is niet compatibel met -addressindex.</translation>
     </message>
     <message>
-        <source>Prune mode is incompatible with -disablegovernance=false.</source>
-        <translation>Prune modus is niet compatibel met -disablegovernance=false.</translation>
-    </message>
-    <message>
         <source>Prune mode is incompatible with -spentindex.</source>
         <translation>Prune-modus is niet compatibel met -spentindex.</translation>
     </message>
@@ -10562,10 +11176,6 @@ Kan back-up van portemonnee niet herstellen.</translation>
         <translation>Ondertekenaar gaf een fout terug: %s</translation>
     </message>
     <message>
-        <source>Snapshot chainstate EvoDB marker is missing. Reindex is required.</source>
-        <translation>De EvoDB-markering van de snapshot-chainstate ontbreekt. Een reindex is vereist.</translation>
-    </message>
-    <message>
         <source>Specified -walletdir "%s" does not exist</source>
         <translation>Opgegeven -walletdir "%s" bestaat niet</translation>
     </message>
@@ -10588,10 +11198,6 @@ Kan back-up van portemonnee niet herstellen.</translation>
     <message>
         <source>There is no ScriptPubKeyManager for this address</source>
         <translation>Er is geen ScriptPubKeyManager voor dit adres</translation>
-    </message>
-    <message>
-        <source>This is expected because you are running a pruned node.</source>
-        <translation>Dit wordt verwacht omdat u een pruned node gebruikt.</translation>
     </message>
     <message>
         <source>This is the minimum transaction fee you pay on every transaction.</source>
@@ -10702,10 +11308,6 @@ Kan back-up van portemonnee niet herstellen.</translation>
         <translation>Fout bij het laden van portemonnee. Portemonnee vereist dat blocks  worden gedownload, en de software ondersteunt momenteel het laden van portefeuilles niet terwijl blocks niet op volgorde worden gedownload wanneer gebruik wordt gemaakt van assumeutxo snapshots. De portemonnee zou succesvol moeten kunnen laden nadat de node synchronisatie de hoogte %s heeft bereikt.</translation>
     </message>
     <message>
-        <source>Error reading %s! All keys read correctly, but transaction data or address book entries might be missing or incorrect.</source>
-        <translation>Waarschuwing: Fout bij het lezen van %s! Alle sleutels zijn in goede orde uitgelezen, maar transactiedata of adresboeklemma's zouden kunnen ontbreken of fouten bevatten.</translation>
-    </message>
-    <message>
         <source>Error reading %s! Transaction data may be missing or incorrect. Rescanning wallet.</source>
         <translation>Fout bij het lezen van %s! Transactiegegevens ontbreken mogelijk of zijn onjuist. Portemonnee wordt opnieuw gescand.</translation>
     </message>
@@ -10802,10 +11404,6 @@ Kan back-up van portemonnee niet herstellen.</translation>
         <translation>Platform-ontvangers kunnen niet worden gecombineerd met een andere payload van een speciale transactie</translation>
     </message>
     <message>
-        <source>Please check that your computer's date and time are correct! If your clock is wrong, %s will not work properly.</source>
-        <translation>Waarschuwing: Controleer dat de datum en tijd van uw computer correct zijn ingesteld! Bij een onjuist ingestelde klok zal %s niet goed werken.</translation>
-    </message>
-    <message>
         <source>Please contribute if you find %s useful. Visit %s for further information about the software.</source>
         <translation>Gelieve bij te dragen als je %s nuttig vindt. Bezoek %s voor meer informatie over de software.</translation>
     </message>
@@ -10820,10 +11418,6 @@ Kan back-up van portemonnee niet herstellen.</translation>
     <message>
         <source>The automatic Tor onion service cannot use a wildcard onion bind because the Tor daemon wouldn't be able to forward incoming connections to us. Use a specific address such as -bind=127.0.0.1:&lt;port&gt;=onion, or disable the service with -listenonion=0.</source>
         <translation>De automatische Tor-onionservice kan geen wildcard-onionbind gebruiken, omdat de Tor-daemon binnenkomende verbindingen dan niet naar ons kan doorsturen. Gebruik een specifiek adres zoals -bind=127.0.0.1:&lt;port&gt;=onion, of schakel de service uit met -listenonion=0.</translation>
-    </message>
-    <message>
-        <source>The automatic Tor onion service requires a dedicated onion bind. Use a specific address such as -bind=127.0.0.1:&lt;port&gt;=onion, or disable the service with -listenonion=0.</source>
-        <translation>De automatische Tor-onionservice vereist een eigen onionbind. Gebruik een specifiek adres zoals -bind=127.0.0.1:&lt;port&gt;=onion, of schakel de service uit met -listenonion=0.</translation>
     </message>
     <message>
         <source>The inputs size exceeds the maximum weight. Please try sending a smaller amount or manually consolidating your wallet's UTXOs</source>
@@ -10844,10 +11438,6 @@ Kan back-up van portemonnee niet herstellen.</translation>
     <message>
         <source>This is the transaction fee you may pay when fee estimates are not available.</source>
         <translation>Dit is de transactievergoeding die je mogelijk betaalt indien geschatte tarief niet beschikbaar is</translation>
-    </message>
-    <message>
-        <source>Transaction index can't be disabled with governance validation enabled. Either start with -disablegovernance command line switch or enable transaction index.</source>
-        <translation>De transactie-index kan niet worden uitgeschakeld als governancevalidatie is ingeschakeld. Start met de opdrachtregeloptie -disablegovernance of schakel de transactie-index in.</translation>
     </message>
     <message>
         <source>Transaction is non-standard (%s) and would not relay; sending to Platform addresses currently requires a node started with -acceptnonstdtxn=1</source>
@@ -10942,10 +11532,6 @@ Probeer de nieuwste softwareversie uit te voeren.
     <message>
         <source>-statsduration cannot be configured with a negative value.</source>
         <translation>-statsduration kan niet worden geconfigureerd met een negatieve waarde.</translation>
-    </message>
-    <message>
-        <source>A fatal internal error occurred, see debug.log for details</source>
-        <translation>Er is een fatale interne fout opgetreden, zie debug.log voor details</translation>
     </message>
     <message>
         <source>Block verification was interrupted</source>
@@ -11124,12 +11710,148 @@ Probeer de nieuwste softwareversie uit te voeren.
         <translation>%s is zeer hoog ingesteld! Vergoedingen van deze grootte kunnen betaald worden op een enkele transactie.</translation>
     </message>
     <message>
+        <source>-blockcompression=%d: levels above %d cost much more CPU per block for no measurable gain.</source>
+        <translation>-blockcompression=%d: niveaus boven %d kosten veel meer CPU per blok zonder meetbare winst.</translation>
+    </message>
+    <message>
+        <source>An assumeutxo snapshot chainstate is in use, which a masternode cannot run on. Restart without -masternodeblsprivkey until the snapshot has been validated and a restart has promoted it.</source>
+        <translation>Er wordt een assumeutxo-snapshot-chainstate gebruikt, waarop een masternode niet kan draaien. Start opnieuw zonder -masternodeblsprivkey totdat de snapshot is gevalideerd en door een herstart is gepromoveerd.</translation>
+    </message>
+    <message>
+        <source>An assumeutxo snapshot chainstate is in use, which a node watching quorums cannot run on. Restart without -watchquorums until the snapshot has been validated and a restart has promoted it.</source>
+        <translation>Er wordt een assumeutxo-snapshot-chainstate gebruikt, waarop een node die quorums volgt niet kan draaien. Start opnieuw zonder -watchquorums totdat de snapshot is gevalideerd en door een herstart is gepromoveerd.</translation>
+    </message>
+    <message>
+        <source>An assumeutxo snapshot chainstate is in use, which pruning would break. Restart without -prune until the snapshot has been validated and a restart has promoted it.</source>
+        <translation>Er wordt een assumeutxo-snapshot-chainstate gebruikt, die door prunen kapot zou gaan. Start opnieuw zonder -prune totdat de snapshot is gevalideerd en door een herstart is gepromoveerd.</translation>
+    </message>
+    <message>
         <source>Cannot provide specific connections and have addrman find outgoing connections at the same time.</source>
         <translation>Het is niet mogelijk om specifieke verbindingen te bieden en tegelijkertijd addrman te laten zoeken naar uitgaande verbindingen.</translation>
     </message>
     <message>
+        <source>Error reading %s! All keys read correctly, but transaction data or address metadata may be missing or incorrect.</source>
+        <translation>Fout bij het lezen van %s! Alle sleutels zijn correct gelezen, maar transactiegegevens of adresmetadata ontbreken mogelijk of zijn onjuist.</translation>
+    </message>
+    <message>
+        <source>Error starting/committing db txn for wallet transactions removal process</source>
+        <translation>Fout bij het starten/vastleggen van de databasetransactie voor het verwijderen van portemonneetransacties</translation>
+    </message>
+    <message>
+        <source>Failed to remove the snapshot Evo state directory. Remove it manually before restarting.</source>
+        <translation>Kon de map met de Evo-status van de snapshot niet verwijderen. Verwijder die handmatig voordat u opnieuw start.</translation>
+    </message>
+    <message>
+        <source>Governance is disabled because this node has already pruned the old blocks it needs to build the governance collateral index. Restart once with -reindex to enable governance; the blockchain will be downloaded again but the node stays pruned.</source>
+        <translation>Governance is uitgeschakeld omdat deze node de oude blokken die nodig zijn om de governance-onderpandindex op te bouwen al heeft gepruned. Start één keer opnieuw met -reindex om governance in te schakelen; de blockchain wordt opnieuw gedownload, maar de node blijft gepruned.</translation>
+    </message>
+    <message>
+        <source>Snapshot chainstate Evo state does not match its coins. Reindex is required.</source>
+        <translation>De Evo-status van de snapshot-chainstate komt niet overeen met de bijbehorende munten. Een reindex is vereist.</translation>
+    </message>
+    <message>
+        <source>The Evo state of a snapshot chainstate was merged, but its coins were not promoted. Restart with -reindex-chainstate.</source>
+        <translation>De Evo-status van een snapshot-chainstate is samengevoegd, maar de bijbehorende munten zijn niet gepromoveerd. Start opnieuw met -reindex-chainstate.</translation>
+    </message>
+    <message>
+        <source>The block files contain zstd-compressed records, but this build has no zstd support. Use a build with zstd support, or restart with -reindex to re-download the blocks.</source>
+        <translation>De blokbestanden bevatten met zstd gecomprimeerde records, maar deze build heeft geen zstd-ondersteuning. Gebruik een build met zstd-ondersteuning, of start opnieuw met -reindex om de blokken opnieuw te downloaden.</translation>
+    </message>
+    <message>
+        <source>The combination of the pre-selected inputs and the wallet automatic inputs selection exceeds the transaction maximum weight. Please try sending a smaller amount or manually consolidating your wallet's UTXOs</source>
+        <translation>De combinatie van de vooraf geselecteerde inputs en de automatische inputselectie van de portemonnee overschrijdt het maximale transactiegewicht. Probeer een kleiner bedrag te versturen of consolideer de UTXO's van uw portemonnee handmatig</translation>
+    </message>
+    <message>
+        <source>Unconfirmed UTXOs are available, but spending them creates a chain of transactions that will be rejected by the mempool</source>
+        <translation>Er zijn onbevestigde UTXO's beschikbaar, maar als u ze uitgeeft, ontstaat een keten van transacties die door de mempool wordt geweigerd</translation>
+    </message>
+    <message>
+        <source>Validating the -assumeutxo snapshot failed on this node's own data, which is unreadable or inconsistent (%s). The snapshot was not rejected. Restarting with -reindex-chainstate discards it and rebuilds the chainstate from blocks; restart with -reindex instead if block data is damaged.</source>
+        <translation>Het valideren van de -assumeutxo-snapshot is mislukt op de eigen gegevens van deze node, die onleesbaar of inconsistent zijn (%s). De snapshot is niet afgewezen. Opnieuw starten met -reindex-chainstate verwijdert de snapshot en bouwt de chainstate opnieuw op uit blokken; start in plaats daarvan opnieuw met -reindex als blokgegevens beschadigd zijn.</translation>
+    </message>
+    <message>
+        <source>Validating the -assumeutxo snapshot failed with an internal error (%s). The snapshot was not rejected. Please report this to %s. Restart with -reindex-chainstate to stop using the snapshot.</source>
+        <translation>Het valideren van de -assumeutxo-snapshot is mislukt door een interne fout (%s). De snapshot is niet afgewezen. Meld dit bij %s. Start opnieuw met -reindex-chainstate om de snapshot niet langer te gebruiken.</translation>
+    </message>
+    <message>
+        <source>Your computer's date and time appear to be more than %d minutes out of sync with the network, this may lead to consensus failure. After you've confirmed your computer's clock, this message should no longer appear when you restart your node. Without a restart, it should stop showing automatically after you've connected to a sufficient number of new outbound peers, which may take some time. You can inspect the `timeoffset` field of the `getpeerinfo` and `getnetworkinfo` RPC methods to get more info.</source>
+        <translation>De datum en tijd van uw computer lijken meer dan %d minuten af te wijken van het netwerk, wat tot een consensusfout kan leiden. Nadat u de klok van uw computer hebt gecontroleerd, zou dit bericht niet meer moeten verschijnen wanneer u uw node opnieuw start. Zonder herstart zou het automatisch moeten verdwijnen nadat u met voldoende nieuwe uitgaande peers verbinding hebt gemaakt, wat enige tijd kan duren. U kunt het veld `timeoffset` van de RPC-methoden `getpeerinfo` en `getnetworkinfo` bekijken voor meer informatie.</translation>
+    </message>
+    <message>
+        <source>whitebind may only be used for incoming connections ("out" was passed)</source>
+        <translation>whitebind mag alleen voor inkomende verbindingen worden gebruikt ("out" is opgegeven)</translation>
+    </message>
+    <message>
+        <source>-assumeutxodata is only available on regtest.</source>
+        <translation>-assumeutxodata is alleen beschikbaar op regtest.</translation>
+    </message>
+    <message>
+        <source>-blockcompression must be between 0 and %d.</source>
+        <translation>-blockcompression moet tussen 0 en %d liggen.</translation>
+    </message>
+    <message>
+        <source>-blockcompression requires a build with zstd support.</source>
+        <translation>-blockcompression vereist een build met zstd-ondersteuning.</translation>
+    </message>
+    <message>
+        <source>Amount for a Platform address must be at least %s</source>
+        <translation>Het bedrag voor een Platform-adres moet minimaal %s zijn</translation>
+    </message>
+    <message>
+        <source>Could not derive the asset lock funding key</source>
+        <translation>Kon de financieringssleutel voor de asset lock niet afleiden</translation>
+    </message>
+    <message>
+        <source>Error: Could not add watchonly tx %s to watchonly wallet</source>
+        <translation>Fout: Kon watch-only-transactie %s niet toevoegen aan watch-only-portemonnee</translation>
+    </message>
+    <message>
+        <source>Error: Could not delete watchonly transactions. </source>
+        <translation>Fout: Kon watch-only-transacties niet verwijderen. </translation>
+    </message>
+    <message>
+        <source>Error: Unable to read wallet's best block locator record</source>
+        <translation>Fout: Kan de locator van het beste blok van de portemonnee niet lezen</translation>
+    </message>
+    <message>
+        <source>Error: Unable to write data to disk for wallet %s</source>
+        <translation>Fout: Kan geen gegevens naar schijf schrijven voor portemonnee %s</translation>
+    </message>
+    <message>
+        <source>Error: Unable to write solvable wallet best block locator record</source>
+        <translation>Fout: Kan de locator van het beste blok van de oplosbare portemonnee niet schrijven</translation>
+    </message>
+    <message>
+        <source>Error: Unable to write watchonly wallet best block locator record</source>
+        <translation>Fout: Kan de locator van het beste blok van de watch-only-portemonnee niet schrijven</translation>
+    </message>
+    <message>
+        <source>Error: cannot remove legacy wallet records</source>
+        <translation>Fout: kan records van de legacy-portemonnee niet verwijderen</translation>
+    </message>
+    <message>
+        <source>Error: database transaction cannot be executed for wallet %s</source>
+        <translation>Fout: databasetransactie kan niet worden uitgevoerd voor portemonnee %s</translation>
+    </message>
+    <message>
+        <source>Failed to acquire rescan reserver during wallet initialization</source>
+        <translation>Kon de reservering voor het herscannen niet verkrijgen tijdens het initialiseren van de portemonnee</translation>
+    </message>
+    <message>
+        <source>Failed to finish the promotion of the snapshot Evo state.</source>
+        <translation>Kon de promotie van de Evo-status van de snapshot niet afronden.</translation>
+    </message>
+    <message>
+        <source>Failed to start indexes, shutting down..</source>
+        <translation>Starten van indexen mislukt, bezig met afsluiten..</translation>
+    </message>
+    <message>
         <source>Failed to upgrade Evo database</source>
         <translation>Upgraden van Evo-database mislukt</translation>
+    </message>
+    <message>
+        <source>Failure removing transaction: %s</source>
+        <translation>Fout bij het verwijderen van transactie: %s</translation>
     </message>
     <message>
         <source>Host %s on unsupported network</source>
@@ -11142,6 +11864,10 @@ Probeer de nieuwste softwareversie uit te voeren.
     <message>
         <source>Invalid amount for %s=&lt;amount&gt;: '%s'</source>
         <translation>Ongeldig bedrag voor %s=&lt;amount&gt;: '%s'</translation>
+    </message>
+    <message>
+        <source>Invalid amount</source>
+        <translation>Ongeldig bedrag</translation>
     </message>
     <message>
         <source>Invalid port specified in %s: '%s'</source>
@@ -11164,8 +11890,16 @@ Probeer de nieuwste softwareversie uit te voeren.
         <translation>Geen tekst voor het schema-scheidingsteken, ongeldige URL</translation>
     </message>
     <message>
+        <source>Only direction was set, no permissions: '%s'</source>
+        <translation>Alleen de richting is ingesteld, geen machtigingen: '%s'</translation>
+    </message>
+    <message>
         <source>Port must be between %d and %d, supplied %d</source>
         <translation>Poort moet tussen %d en %d liggen, opgegeven %d</translation>
+    </message>
+    <message>
+        <source>Snapshot chainstate Evo state is missing. Reindex is required.</source>
+        <translation>De Evo-status van de snapshot-chainstate ontbreekt. Een reindex is vereist.</translation>
     </message>
     <message>
         <source>Socket not initialized, cannot send message</source>
@@ -11184,12 +11918,24 @@ Probeer de nieuwste softwareversie uit te voeren.
         <translation>Het transactiebedrag is te klein om transactiekosten in rekening te brengen</translation>
     </message>
     <message>
+        <source>The transactions removal process can only be executed within a db txn</source>
+        <translation>Het verwijderen van transacties kan alleen binnen een databasetransactie worden uitgevoerd</translation>
+    </message>
+    <message>
         <source>This is experimental software.</source>
         <translation>Dit is experimentele software.</translation>
     </message>
     <message>
+        <source>Transaction %s does not belong to this wallet</source>
+        <translation>Transactie %s hoort niet bij deze portemonnee</translation>
+    </message>
+    <message>
         <source>Transaction amount too small</source>
         <translation>Transactiebedrag te klein</translation>
+    </message>
+    <message>
+        <source>Transaction could not be broadcast</source>
+        <translation>De transactie kon niet worden uitgezonden</translation>
     </message>
     <message>
         <source>Transaction created successfully.</source>
@@ -11198,6 +11944,10 @@ Probeer de nieuwste softwareversie uit te voeren.
     <message>
         <source>Transaction fees are too high.</source>
         <translation>Transactiekosten zijn te hoog.</translation>
+    </message>
+    <message>
+        <source>Transaction is non-standard (%s) and would not relay</source>
+        <translation>De transactie is niet-standaard (%s) en zou niet worden doorgegeven</translation>
     </message>
     <message>
         <source>Transaction needs a change address, but we can't generate it.</source>
@@ -11244,6 +11994,10 @@ Probeer de nieuwste softwareversie uit te voeren.
         <translation>Niet in staat om het sporkbericht te ondertekenen, verkeerde sleutel?</translation>
     </message>
     <message>
+        <source>Unable to store the operator public keys</source>
+        <translation>Kan de publieke operatorsleutels niet opslaan</translation>
+    </message>
+    <message>
         <source>Unable to unload the wallet before migrating</source>
         <translation>Kan de portemonnee niet ontladen vóór de migratie</translation>
     </message>
@@ -11266,6 +12020,10 @@ Probeer de nieuwste softwareversie uit te voeren.
     <message>
         <source>Unsupported logging category %s=%s.</source>
         <translation>Niet-ondersteunde logboekcategorie %s=%s.</translation>
+    </message>
+    <message>
+        <source>Wallet file creation failed: %s</source>
+        <translation>Aanmaken van portemonneebestand mislukt: %s</translation>
     </message>
     <message>
         <source>Wallet is locked.</source>

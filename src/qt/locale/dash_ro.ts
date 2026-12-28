@@ -790,6 +790,42 @@
         <translation>Ctrl+Shift+D</translation>
     </message>
     <message>
+        <source>Zoom &amp;In</source>
+        <translation>&amp;Mărește</translation>
+    </message>
+    <message>
+        <source>Increase the font size</source>
+        <translation>Mărește dimensiunea fontului</translation>
+    </message>
+    <message>
+        <source>Zoom &amp;Out</source>
+        <translation>Mi&amp;cșorează</translation>
+    </message>
+    <message>
+        <source>Decrease the font size</source>
+        <translation>Micșorează dimensiunea fontului</translation>
+    </message>
+    <message>
+        <source>Ctrl+=</source>
+        <translation>Ctrl+=</translation>
+    </message>
+    <message>
+        <source>Ctrl+_</source>
+        <translation>Ctrl+_</translation>
+    </message>
+    <message>
+        <source>Reset &amp;Zoom</source>
+        <translation>Resetează &amp;zoomul</translation>
+    </message>
+    <message>
+        <source>Ctrl+0</source>
+        <translation>Ctrl+0</translation>
+    </message>
+    <message>
+        <source>Reset the font size to default</source>
+        <translation>Resetează dimensiunea fontului la valoarea implicită</translation>
+    </message>
+    <message>
         <source>Ctrl+M</source>
         <translation>Ctrl+M</translation>
     </message>
@@ -1426,6 +1462,10 @@
         <translation>Pregătiți sau lipiți mai întâi o cerere.</translation>
     </message>
     <message>
+        <source>This dissolution cannot be approved.</source>
+        <translation>Această dizolvare nu poate fi aprobată.</translation>
+    </message>
+    <message>
         <source>Every share must approve first (%1 of %2 so far).</source>
         <translation>Fiecare cotă trebuie să aprobe mai întâi (%1 din %2 până acum).</translation>
     </message>
@@ -1879,6 +1919,17 @@
     </message>
 </context>
 <context>
+    <name>MasternodeDetailsDialog</name>
+    <message>
+        <source>Copy %1</source>
+        <translation>Copiază %1</translation>
+    </message>
+    <message>
+        <source>Copy all details</source>
+        <translation>Copiază toate detaliile</translation>
+    </message>
+</context>
+<context>
     <name>MasternodeList</name>
     <message>
         <source>Form</source>
@@ -2025,10 +2076,6 @@
         <translation>Gestionarea masternode-urilor partajate nu este disponibilă până când nodul este gata.</translation>
     </message>
     <message>
-        <source>Shared masternodes require the v24 hard fork, which is not active on this network yet.</source>
-        <translation>Masternode-urile partajate necesită hard fork-ul v24, care nu este încă activ în această rețea.</translation>
-    </message>
-    <message>
         <source>Create or continue a multi-party shared masternode registration session</source>
         <translation>Creați sau continuați o sesiune de înregistrare a unui masternode partajat între mai multe părți</translation>
     </message>
@@ -2107,6 +2154,10 @@
     <message>
         <source>Standby dissolution sent</source>
         <translation>Dizolvarea de rezervă a fost trimisă</translation>
+    </message>
+    <message>
+        <source>These approvals carry no transaction of their own. Paste them into the window that is collecting approvals for it.</source>
+        <translation>Aceste aprobări nu conțin o tranzacție proprie. Lipiți-le în fereastra care colectează aprobările pentru aceasta.</translation>
     </message>
     <message>
         <source>Masternode not found</source>
@@ -2247,12 +2298,16 @@
         <translation>Rețeaua nu acceptă încă această versiune de tranzacție. Așteptați activarea actualizării de rețea care o introduce.</translation>
     </message>
     <message>
-        <source>This feature is not active on the network yet. Wait for the network upgrade that introduces it to activate.</source>
-        <translation>Această funcție nu este încă activă în rețea. Așteptați activarea actualizării de rețea care o introduce.</translation>
-    </message>
-    <message>
         <source>A dissolution for this masternode is already pending.</source>
         <translation>O dizolvare pentru acest masternode este deja în așteptare.</translation>
+    </message>
+    <message>
+        <source>This transaction carries a lock time or a relative lock, which would delay when it can confirm, so this wallet does not approve it. Ask whoever prepared it for a transaction without one.</source>
+        <translation>Această tranzacție are un timp de blocare sau o blocare relativă, ceea ce ar întârzia momentul în care poate fi confirmată, așa că acest portofel nu o aprobă. Cereți de la cel care a pregătit-o o tranzacție fără așa ceva.</translation>
+    </message>
+    <message>
+        <source>This dissolution pays a share less than the network requires: its full principal plus its part of any early-exit penalty. A dissolution that pays no penalty is accepted only once the early period has ended; if it has already ended, prepare a new dissolution.</source>
+        <translation>Această dizolvare plătește unei cote mai puțin decât cere rețeaua: capitalul ei integral plus partea ei din orice penalizare pentru ieșire anticipată. O dizolvare care nu plătește nicio penalizare este acceptată numai după ce perioada inițială s-a încheiat; dacă aceasta s-a încheiat deja, pregătiți o dizolvare nouă.</translation>
     </message>
     <message>
         <source>The transaction could not be funded.</source>
@@ -2290,12 +2345,12 @@ Respinsă de rețea: %1</translation>
 If this wallet contains any watchonly scripts, a new wallet will be created which contains those watchonly scripts.
 If this wallet contains any solvable but not watched scripts, a different and new wallet will be created which contains those scripts.
 
-The migration process will create a backup of the wallet before migrating. This backup file will be named &lt;wallet name&gt;-&lt;timestamp&gt;.legacy.bak and can be found in the directory for this wallet. In the event of an incorrect migration, the backup can be restored with the "Restore Wallet" functionality.</source>
+The migration process will create a backup of the wallet before migrating. This backup file will be named &lt;wallet name&gt;_&lt;timestamp&gt;.legacy.bak and can be found in the directory for this wallet. In the event of an incorrect migration, the backup can be restored with the "Restore Wallet" functionality.</source>
         <translation>Migrarea portofelului va converti acest portofel într-unul sau mai multe portofele descriptor. Va trebui făcută o nouă copie de rezervă a portofelului.
 Dacă acest portofel conține scripturi watchonly, se va crea un portofel nou care conține acele scripturi watchonly.
 Dacă acest portofel conține scripturi rezolvabile, dar neurmărite, se va crea un alt portofel nou care conține acele scripturi.
 
-Procesul de migrare va crea o copie de rezervă a portofelului înainte de migrare. Acest fișier de rezervă se va numi &lt;nume portofel&gt;-&lt;marcaj de timp&gt;.legacy.bak și poate fi găsit în directorul acestui portofel. În cazul unei migrări incorecte, copia de rezervă poate fi restaurată cu funcția „Restaurează portofel”.</translation>
+Procesul de migrare va crea o copie de rezervă a portofelului înainte de migrare. Acest fișier de rezervă se va numi &lt;nume portofel&gt;_&lt;marcaj de timp&gt;.legacy.bak și poate fi găsit în directorul acestui portofel. În cazul unei migrări incorecte, copia de rezervă poate fi restaurată cu funcția „Restaurează portofel”.</translation>
     </message>
     <message>
         <source>Migrate Wallet</source>
@@ -2477,10 +2532,6 @@ Procesul de migrare va crea o copie de rezervă a portofelului înainte de migra
         <translation>Fișierul de sesiune nu a putut fi analizat: %1</translation>
     </message>
     <message>
-        <source>A shared masternode needs between %1 and %2 shares (currently %3).</source>
-        <translation>Un masternode partajat necesită între %1 și %2 cote (în prezent %3).</translation>
-    </message>
-    <message>
         <source>The voting address must be a valid P2PKH address.</source>
         <translation>Adresa de vot trebuie să fie o adresă P2PKH validă.</translation>
     </message>
@@ -2491,14 +2542,6 @@ Procesul de migrare va crea o copie de rezervă a portofelului înainte de migra
     <message>
         <source>the owner address must be a valid P2PKH address.</source>
         <translation>adresa de proprietar trebuie să fie o adresă P2PKH validă.</translation>
-    </message>
-    <message>
-        <source>the owner address is already used by share %1. Every owner key must be unique.</source>
-        <translation>adresa de proprietar este deja folosită de cota %1. Fiecare cheie de proprietar trebuie să fie unică.</translation>
-    </message>
-    <message>
-        <source>the amount must be between %1 and %2.</source>
-        <translation>suma trebuie să fie între %1 și %2.</translation>
     </message>
     <message>
         <source>refund</source>
@@ -2513,32 +2556,48 @@ Procesul de migrare va crea o copie de rezervă a portofelului înainte de migra
         <translation>adresa de %1 trebuie să fie o adresă P2PKH sau P2SH validă.</translation>
     </message>
     <message>
-        <source>the refund address is already used by share %1. Every refund address must be unique.</source>
-        <translation>adresa de rambursare este deja folosită de cota %1. Fiecare adresă de rambursare trebuie să fie unică.</translation>
-    </message>
-    <message>
-        <source>the %1 address must not be the voting address.</source>
-        <translation>adresa de %1 nu trebuie să fie adresa de vot.</translation>
-    </message>
-    <message>
-        <source>the %1 address must not be share %2's owner address.</source>
-        <translation>adresa de %1 nu trebuie să fie adresa de proprietar a cotei %2.</translation>
-    </message>
-    <message>
-        <source>The share amounts must sum to exactly %1 (currently %2).</source>
-        <translation>Sumele cotelor trebuie să însumeze exact %1 (în prezent %2).</translation>
-    </message>
-    <message>
         <source>The early period must be at most %1 blocks (about two years).</source>
         <translation>Perioada inițială trebuie să fie de cel mult %1 blocuri (aproximativ doi ani).</translation>
     </message>
     <message>
-        <source>The early penalty cannot be negative.</source>
-        <translation>Penalizarea inițială nu poate fi negativă.</translation>
+        <source>A shared masternode needs between %1 and %2 shares.</source>
+        <translation>Un masternode partajat necesită între %1 și %2 cote.</translation>
+    </message>
+    <message>
+        <source>Every share amount must be between %1 and %2.</source>
+        <translation>Suma fiecărei cote trebuie să fie între %1 și %2.</translation>
+    </message>
+    <message>
+        <source>The share amounts must sum to exactly %1.</source>
+        <translation>Sumele cotelor trebuie să totalizeze exact %1.</translation>
+    </message>
+    <message>
+        <source>Every share needs its own, non-empty owner address.</source>
+        <translation>Fiecare cotă are nevoie de propria adresă de proprietar, care nu poate fi goală.</translation>
+    </message>
+    <message>
+        <source>Every refund address must be unique.</source>
+        <translation>Fiecare adresă de rambursare trebuie să fie unică.</translation>
+    </message>
+    <message>
+        <source>Every refund and reward address must be a valid P2PKH or P2SH address.</source>
+        <translation>Fiecare adresă de rambursare și de recompensă trebuie să fie o adresă P2PKH sau P2SH validă.</translation>
+    </message>
+    <message>
+        <source>A refund or reward address must not be the voting address or any share's owner address.</source>
+        <translation>O adresă de rambursare sau de recompensă nu poate fi adresa de vot și nici adresa de proprietar a vreunei cote.</translation>
+    </message>
+    <message>
+        <source>Set the early penalty to 0 when there is no early period.</source>
+        <translation>Setați penalizarea inițială la 0 când nu există o perioadă inițială.</translation>
     </message>
     <message>
         <source>The early penalty must be below the smallest share amount (%1).</source>
         <translation>Penalizarea inițială trebuie să fie sub cea mai mică sumă de cotă (%1).</translation>
+    </message>
+    <message>
+        <source>The share table is not valid (%1).</source>
+        <translation>Tabelul cotelor nu este valid (%1).</translation>
     </message>
     <message>
         <source>Funding can only be changed while the session is editable. Unlock the terms first (this discards all collected approvals).</source>
@@ -3268,10 +3327,6 @@ Procesul de migrare va crea o copie de rezervă a portofelului înainte de migra
         <translation>Păstrează &amp;adresa de rest personalizată</translation>
     </message>
     <message>
-        <source>Show additional tab listing all your masternodes in first sub-tab&lt;br/&gt;and all masternodes on the network in second sub-tab.</source>
-        <translation>Afișează o pagină suplimentară care conține lista tuturor masternode-urilor în prima sub-pagină&lt;br/&gt;și toate masternode-urile din rețea în a sub-pagină.</translation>
-    </message>
-    <message>
         <source>Show Masternodes Tab</source>
         <translation>Arată Pagina Masternode-urilor</translation>
     </message>
@@ -3408,14 +3463,6 @@ Procesul de migrare va crea o copie de rezervă a portofelului înainte de migra
         <translation>Maxim</translation>
     </message>
     <message>
-        <source>Automatically open the Dash Core client port on the router. This only works when your router supports UPnP and it is enabled.</source>
-        <translation>Deschide automat portul client Dash Core de pe router. Asta funcționează numai atunci când routerul dvs. acceptă UPnP și este activat.</translation>
-    </message>
-    <message>
-        <source>Map port using NA&amp;T-PMP</source>
-        <translation>Mapează portul folosind NA&amp;T-PMP</translation>
-    </message>
-    <message>
         <source>Accept connections from outside.</source>
         <translation>Acceptă conexiuni din exterior.</translation>
     </message>
@@ -3486,14 +3533,6 @@ https://explore.transifex.com/dash/dash/</translation>
         <translation>Activarea tăierii (pruning) reduce semnificativ spațiul de disc necesar pentru stocarea tranzacțiilor. Toate blocurile sunt încă validate complet. Revenirea acestei setări necesită re-descărcarea întregului blockchain.</translation>
     </message>
     <message>
-        <source>Map port using &amp;UPnP</source>
-        <translation>Mapare port folosind &amp;UPnP</translation>
-    </message>
-    <message>
-        <source>Automatically open the Dash Core client port on the router. This only works when your router supports NAT-PMP and it is enabled. The external port could be random.</source>
-        <translation>Deschide automat portul clientului Dash Core pe router. Aceasta funcționează doar când routerul dvs. suportă NAT-PMP și este activat. Portul extern poate fi aleatoriu.</translation>
-    </message>
-    <message>
         <source>Proxy &amp;IP:</source>
         <translation>Proxy &amp;IP:</translation>
     </message>
@@ -3542,6 +3581,14 @@ https://explore.transifex.com/dash/dash/</translation>
         <translation>&amp;Afişare</translation>
     </message>
     <message>
+        <source>Automatically open the Dash Core client port on the router. This only works when your router supports PCP or NAT-PMP and it is enabled. The external port could be random.</source>
+        <translation>Deschide automat portul clientului Dash Core pe router. Aceasta funcționează doar când routerul dvs. suportă PCP sau NAT-PMP și opțiunea este activată. Portul extern poate fi aleatoriu.</translation>
+    </message>
+    <message>
+        <source>Map port using PCP or NA&amp;T-PMP</source>
+        <translation>Mapează portul folosind PCP sau NA&amp;T-PMP</translation>
+    </message>
+    <message>
         <source>Connect to the Dash network through a separate SOCKS5 proxy for Tor onion services.</source>
         <translation>Conectați-vă la rețeaua Dash printr-un proxy SOCKS5 separat pentru serviciile Tor onion.</translation>
     </message>
@@ -3556,6 +3603,10 @@ https://explore.transifex.com/dash/dash/</translation>
     <message>
         <source>The user interface language can be set here. This setting will take effect after restarting %1.</source>
         <translation>Limba interfeţei utilizatorului poate fi setată aici. Această setare va avea efect după repornirea %1.</translation>
+    </message>
+    <message>
+        <source>Show an additional tab listing all masternodes on the network. Use the Owned checkbox to show only masternodes this wallet has keys for.</source>
+        <translation>Afișează un tab suplimentar care listează toate masternode-urile din rețea. Folosiți caseta de selectare „Deținute” pentru a afișa doar masternode-urile pentru care acest portofel are chei.</translation>
     </message>
     <message>
         <source>&amp;Unit to show amounts in:</source>
@@ -3941,6 +3992,10 @@ https://explore.transifex.com/dash/dash/</translation>
         <translation>Tranzacție parțial semnată (binară)</translation>
     </message>
     <message>
+        <source>Failed to save PSBT to disk.</source>
+        <translation>Salvarea PSBT pe disc a eșuat.</translation>
+    </message>
+    <message>
         <source>PSBT saved to disk.</source>
         <translation>PSBT salvat pe disc.</translation>
     </message>
@@ -4146,6 +4201,10 @@ Din cauza încetării suportului, ar trebui să cereți comerciantului să vă f
     <message>
         <source>Create Proposal</source>
         <translation>Creează propunere</translation>
+    </message>
+    <message>
+        <source>Voting deadline has passed for this date</source>
+        <translation>Termenul de vot pentru această dată a trecut</translation>
     </message>
     <message>
         <source>All fields are mandatory</source>
@@ -4585,6 +4644,10 @@ Doriți să continuați?</translation>
         <translation>Gata de difuzare, verificați dialogul "Reluare propunere"</translation>
     </message>
     <message>
+        <source>Estimated superblocks left in the proposal's payment window</source>
+        <translation>Estimarea superblocurilor rămase în intervalul de plată al propunerii</translation>
+    </message>
+    <message>
         <source>%1 Yes, %2 No, %3 Abstain, %4</source>
         <translation>%1 Da, %2 Nu, %3 Abținere, %4</translation>
     </message>
@@ -4615,6 +4678,10 @@ Doriți să continuați?</translation>
     <message>
         <source>End</source>
         <translation>Final</translation>
+    </message>
+    <message>
+        <source>Payments Left</source>
+        <translation>Plăți rămase</translation>
     </message>
     <message>
         <source>Amount</source>
@@ -4845,26 +4912,31 @@ Doriți să continuați?</translation>
     </message>
     <message>
         <source>IPv4</source>
+        <comment>network name</comment>
         <extracomment>Name of IPv4 network in peer info</extracomment>
         <translation>IPv4</translation>
     </message>
     <message>
         <source>IPv6</source>
+        <comment>network name</comment>
         <extracomment>Name of IPv6 network in peer info</extracomment>
         <translation>IPv6</translation>
     </message>
     <message>
         <source>Onion</source>
+        <comment>network name</comment>
         <extracomment>Name of Tor network in peer info</extracomment>
         <translation>Onion</translation>
     </message>
     <message>
         <source>I2P</source>
+        <comment>network name</comment>
         <extracomment>Name of I2P network in peer info</extracomment>
         <translation>I2P</translation>
     </message>
     <message>
         <source>CJDNS</source>
+        <comment>network name</comment>
         <extracomment>Name of CJDNS network in peer info</extracomment>
         <translation>CJDNS</translation>
     </message>
@@ -4902,6 +4974,11 @@ Doriți să continuați?</translation>
         <source>Address Fetch</source>
         <extracomment>Short-lived peer connection type that solicits known addresses from a peer.</extracomment>
         <translation>Preluare adrese</translation>
+    </message>
+    <message>
+        <source>Private Broadcast</source>
+        <extracomment>Short-lived peer connection type that is used for broadcasting privacy-sensitive data.</extracomment>
+        <translation>Transmitere privată</translation>
     </message>
     <message>
         <source>%1 d</source>
@@ -5036,8 +5113,16 @@ Doriți să continuați?</translation>
         <translation>NICIUNUL</translation>
     </message>
     <message>
+        <source>Masternode</source>
+        <translation>Masternode</translation>
+    </message>
+    <message>
         <source>ProTx Hash</source>
         <translation>Hash ProTx</translation>
+    </message>
+    <message>
+        <source>Keys and Addresses</source>
+        <translation>Chei și adrese</translation>
     </message>
     <message>
         <source>Public Key Operator</source>
@@ -5054,6 +5139,10 @@ Doriți să continuați?</translation>
     <message>
         <source>Voting Address</source>
         <translation>Adresa de vot</translation>
+    </message>
+    <message>
+        <source>Collateral</source>
+        <translation>Garanție</translation>
     </message>
     <message>
         <source>Collateral Address</source>
@@ -5088,40 +5177,12 @@ Doriți să continuați?</translation>
         <translation>Recompensa operatorului</translation>
     </message>
     <message>
-        <source>Shares</source>
-        <translation>Cote</translation>
-    </message>
-    <message>
-        <source>Participant</source>
-        <translation>Participant</translation>
-    </message>
-    <message>
-        <source>Addresses</source>
-        <translation>Adrese</translation>
-    </message>
-    <message>
         <source>Share %1</source>
         <translation>Cota %1</translation>
     </message>
     <message>
-        <source>you</source>
-        <translation>dvs.</translation>
-    </message>
-    <message>
         <source>same as refund</source>
         <translation>la fel ca la rambursare</translation>
-    </message>
-    <message>
-        <source>Owner</source>
-        <translation>Proprietar</translation>
-    </message>
-    <message>
-        <source>Reward</source>
-        <translation>Recompensă</translation>
-    </message>
-    <message>
-        <source>Refund</source>
-        <translation>Rambursare</translation>
     </message>
     <message>
         <source>Early period</source>
@@ -5130,18 +5191,6 @@ Doriți să continuați?</translation>
     <message>
         <source>none</source>
         <translation>niciuna</translation>
-    </message>
-    <message>
-        <source>ends block %1</source>
-        <translation>se încheie la blocul %1</translation>
-    </message>
-    <message>
-        <source>ends block %1 (about %2 from now)</source>
-        <translation>se încheie la blocul %1 (peste %2)</translation>
-    </message>
-    <message>
-        <source>ended (block %1)</source>
-        <translation>încheiată (blocul %1)</translation>
     </message>
     <message>
         <source>Early-exit penalty</source>
@@ -5160,6 +5209,38 @@ Doriți să continuați?</translation>
         <translation>Dizolvare de rezervă</translation>
     </message>
     <message>
+        <source>Share %1 (you)</source>
+        <translation>Cota %1 (dvs.)</translation>
+    </message>
+    <message>
+        <source>Reward Address</source>
+        <translation>Adresă de recompensă</translation>
+    </message>
+    <message>
+        <source>Refund Address</source>
+        <translation>Adresă de rambursare</translation>
+    </message>
+    <message>
+        <source>Shared Masternode Terms</source>
+        <translation>Termenii masternode-ului partajat</translation>
+    </message>
+    <message>
+        <source>ended</source>
+        <translation>încheiată</translation>
+    </message>
+    <message>
+        <source>about %1 from now</source>
+        <translation>peste aproximativ %1</translation>
+    </message>
+    <message>
+        <source>Early Period Ends</source>
+        <translation>Sfârșitul perioadei inițiale</translation>
+    </message>
+    <message>
+        <source>Network</source>
+        <translation>Rețea</translation>
+    </message>
+    <message>
         <source>Network Addresses</source>
         <translation>Adrese de rețea</translation>
     </message>
@@ -5174,6 +5255,10 @@ Doriți să continuați?</translation>
     <message>
         <source>Platform Node ID</source>
         <translation>ID nod platformă</translation>
+    </message>
+    <message>
+        <source>Proof of Service</source>
+        <translation>Dovada serviciului</translation>
     </message>
     <message>
         <source>PoSe Penalty</source>
@@ -5747,6 +5832,11 @@ Doriți să continuați?</translation>
         <translation>Execută comanda folosind portofelul "%1"</translation>
     </message>
     <message>
+        <source>Private broadcast: short-lived, for broadcasting privacy-sensitive transactions</source>
+        <extracomment>Explanatory text for a short-lived outbound peer connection that is used to broadcast privacy-sensitive data (like our transactions).</extracomment>
+        <translation>Transmitere privată: de scurtă durată, pentru transmiterea tranzacțiilor sensibile din punctul de vedere al confidențialității</translation>
+    </message>
+    <message>
         <source>detecting: peer could be v1 or v2</source>
         <extracomment>Explanatory text for "detecting" transport type.</extracomment>
         <translation>detectare: peer-ul ar putea fi v1 sau v2</translation>
@@ -5820,6 +5910,10 @@ Pentru mai multe informații despre utilizarea acestei console, tastați %6.
     <message>
         <source>Verified Masternode</source>
         <translation>Masternode verificat</translation>
+    </message>
+    <message>
+        <source>Node window - [%1]</source>
+        <translation>Fereastra nodului - [%1]</translation>
     </message>
     <message>
         <source>Yes</source>
@@ -6784,6 +6878,10 @@ Pentru mai multe informații despre utilizarea acestei console, tastați %6.
         <translation>Cheia de operator:</translation>
     </message>
     <message>
+        <source>The fee is paid from this address of your wallet.</source>
+        <translation>Taxa este plătită din această adresă a portofelului dvs.</translation>
+    </message>
+    <message>
         <source>Automatic uses the current operator payout, then the masternode payout. Select an address only to override that choice.</source>
         <translation>Automat folosește plata curentă a operatorului, apoi plata masternode-ului. Selectați o adresă doar pentru a înlocui această alegere.</translation>
     </message>
@@ -6798,6 +6896,10 @@ Pentru mai multe informații despre utilizarea acestei console, tastați %6.
     <message>
         <source>Revoke</source>
         <translation>Revocă</translation>
+    </message>
+    <message>
+        <source>Select a wallet address with funds to pay the transaction fee.</source>
+        <translation>Selectați o adresă din portofel cu fonduri pentru plata taxei de tranzacție.</translation>
     </message>
 </context>
 <context>
@@ -7159,12 +7261,21 @@ Pentru mai multe informații despre utilizarea acestei console, tastați %6.
     </message>
     <message>
         <source>Unsigned Transaction</source>
+        <comment>PSBT copied</comment>
         <extracomment>Caption of "PSBT has been copied" messagebox</extracomment>
         <translation>Tranzacție nesemnată</translation>
     </message>
     <message>
         <source>The PSBT has been copied to the clipboard. You can also save it.</source>
         <translation>PSBT-ul a fost copiat în clipboard. Îl puteți și salva.</translation>
+    </message>
+    <message>
+        <source>PSBT save failed</source>
+        <translation>Salvarea PSBT a eșuat</translation>
+    </message>
+    <message>
+        <source>Failed to save PSBT to disk</source>
+        <translation>Salvarea PSBT pe disc a eșuat</translation>
     </message>
     <message>
         <source>PSBT saved to disk</source>
@@ -7287,6 +7398,10 @@ Pentru mai multe informații despre utilizarea acestei console, tastați %6.
     <message>
         <source>Transaction creation failed!</source>
         <translation>Creare tranzacţie nereuşită!</translation>
+    </message>
+    <message>
+        <source>The transaction was not sent: %1</source>
+        <translation>Tranzacția nu a fost trimisă: %1</translation>
     </message>
     <message>
         <source>A fee higher than %1 is considered an absurdly high fee.</source>
@@ -7532,6 +7647,10 @@ Pentru mai multe informații despre utilizarea acestei console, tastați %6.
     <message>
         <source>Remove</source>
         <translation>Elimină</translation>
+    </message>
+    <message>
+        <source>Your coins are reserved for this row. Release them on the contribution page before removing it.</source>
+        <translation>Monedele dvs. sunt rezervate pentru acest rând. Eliberați-le în pagina de contribuție înainte de a-l elimina.</translation>
     </message>
     <message>
         <source>Masternode settings</source>
@@ -7806,6 +7925,14 @@ Pentru mai multe informații despre utilizarea acestei console, tastați %6.
         <translation>Eliberează monedele mele</translation>
     </message>
     <message>
+        <source>%1 is already the service address of a registered masternode. Every service address must be unique on the network.</source>
+        <translation>%1 este deja adresa de serviciu a unui masternode înregistrat. Fiecare adresă de serviciu trebuie să fie unică în rețea.</translation>
+    </message>
+    <message>
+        <source>Copy My Reply</source>
+        <translation>Copiază răspunsul meu</translation>
+    </message>
+    <message>
         <source>Shared masternode registered</source>
         <translation>Masternode partajat înregistrat</translation>
     </message>
@@ -7890,24 +8017,12 @@ Pentru mai multe informații despre utilizarea acestei console, tastați %6.
         <translation>Acest portofel nu poate semna. Puteți vizualiza, dar nu puteți participa.</translation>
     </message>
     <message>
-        <source>A shared masternode needs between %1 and %2 participants.</source>
-        <translation>Un masternode partajat necesită între %1 și %2 participanți.</translation>
-    </message>
-    <message>
         <source>Enter a name for participant %1.</source>
         <translation>Introduceți un nume pentru participantul %1.</translation>
     </message>
     <message>
         <source>The name "%1" is used twice.</source>
         <translation>Numele „%1” este folosit de două ori.</translation>
-    </message>
-    <message>
-        <source>Each share is at least %1.</source>
-        <translation>Fiecare cotă este de cel puțin %1.</translation>
-    </message>
-    <message>
-        <source>The amounts add up to %1; they must be exactly %2.</source>
-        <translation>Sumele însumează %1; trebuie să fie exact %2.</translation>
     </message>
     <message>
         <source>Select the participant that is you.</source>
@@ -7922,14 +8037,6 @@ Pentru mai multe informații despre utilizarea acestei console, tastați %6.
         <translation>Introduceți o adresă de vot validă (P2PKH).</translation>
     </message>
     <message>
-        <source>Set the early-exit penalty to 0 when there is no early period.</source>
-        <translation>Setați penalizarea pentru ieșire anticipată la 0 când nu există o perioadă inițială.</translation>
-    </message>
-    <message>
-        <source>The early-exit penalty must be less than the smallest share (%1).</source>
-        <translation>Penalizarea pentru ieșire anticipată trebuie să fie mai mică decât cea mai mică cotă (%1).</translation>
-    </message>
-    <message>
         <source>Enter a valid owner address (P2PKH).</source>
         <translation>Introduceți o adresă de proprietar validă (P2PKH).</translation>
     </message>
@@ -7940,6 +8047,18 @@ Pentru mai multe informații despre utilizarea acestei console, tastați %6.
     <message>
         <source>Enter a valid reward address (P2PKH or P2SH), or leave it empty.</source>
         <translation>Introduceți o adresă de recompensă validă (P2PKH sau P2SH) sau lăsați gol.</translation>
+    </message>
+    <message>
+        <source>%1 already pays a refund or reward to this owner address. The owner address must differ from every refund and reward address.</source>
+        <translation>%1 plătește deja o rambursare sau o recompensă la această adresă de proprietar. Adresa de proprietar trebuie să difere de fiecare adresă de rambursare și de recompensă.</translation>
+    </message>
+    <message>
+        <source>The refund address must differ from the voting address and every owner address.</source>
+        <translation>Adresa de rambursare trebuie să difere de adresa de vot și de fiecare adresă de proprietar.</translation>
+    </message>
+    <message>
+        <source>%1 already uses this refund address. Every refund address must be unique.</source>
+        <translation>%1 folosește deja această adresă de rambursare. Fiecare adresă de rambursare trebuie să fie unică.</translation>
     </message>
     <message>
         <source>The reward address must differ from the voting address and every owner address.</source>
@@ -7980,6 +8099,10 @@ Pentru mai multe informații despre utilizarea acestei console, tastați %6.
     <message>
         <source>Retry</source>
         <translation>Reîncearcă</translation>
+    </message>
+    <message>
+        <source>Reserve and Sign</source>
+        <translation>Rezervă și semnează</translation>
     </message>
     <message>
         <source>Sign and Copy Reply</source>
@@ -8050,8 +8173,16 @@ Pentru mai multe informații despre utilizarea acestei console, tastați %6.
         <translation>Cu o penalizare zero, perioada inițială nu are niciun efect: oricine poate dizolva masternode-ul singur oricând, fără a plăti nimic.</translation>
     </message>
     <message>
+        <source>Choose your share…</source>
+        <translation>Alegeți-vă cota…</translation>
+    </message>
+    <message>
         <source>Share %1 of %2 — %3 — %4</source>
         <translation>Cota %1 din %2 — %3 — %4</translation>
+    </message>
+    <message>
+        <source>%1 (taken)</source>
+        <translation>%1 (ocupată)</translation>
     </message>
     <message>
         <source>Share %1 of %2 — %3 (you)</source>
@@ -8072,6 +8203,26 @@ Pentru mai multe informații despre utilizarea acestei console, tastați %6.
     <message>
         <source>Uses %1 (%2), with no change left over.</source>
         <translation>Folosește %1 (%2), fără rest.</translation>
+    </message>
+    <message>
+        <source>These coins pay %1 beyond your share, not the %2 Network fee shown below.</source>
+        <translation>Aceste monede plătesc %1 peste cota dvs., nu taxa de rețea de %2 afișată mai jos.</translation>
+    </message>
+    <message>
+        <source>To change your addresses or the network fee, release the coins first.</source>
+        <translation>Pentru a schimba adresele dvs. sau taxa de rețea, eliberați mai întâi monedele.</translation>
+    </message>
+    <message>
+        <source>To change your addresses, release the coins first.</source>
+        <translation>Pentru a schimba adresele dvs., eliberați mai întâi monedele.</translation>
+    </message>
+    <message>
+        <source>Uses %1 (%2) as reserved before; change %3 returns to the same address of yours.</source>
+        <translation>Folosește %1 (%2), așa cum au fost rezervate anterior; restul de %3 revine la aceeași adresă a dvs.</translation>
+    </message>
+    <message>
+        <source>Uses %1 (%2) as reserved before, with no change left over.</source>
+        <translation>Folosește %1 (%2), așa cum au fost rezervate anterior, fără rest.</translation>
     </message>
     <message>
         <source>Everyone reviews these exact terms and approves once. Send the same message to all.</source>
@@ -8096,6 +8247,10 @@ Pentru mai multe informații despre utilizarea acestei console, tastați %6.
     <message>
         <source>Signs your %1 share. Nothing is broadcast by you.</source>
         <translation>Semnează cota dvs. de %1. Nu transmiteți nimic.</translation>
+    </message>
+    <message>
+        <source>✓ Your approval covers every amount, address, key and exit term below, and none of them has changed since. Participant names, "Node run by" and the Identity section are notes it does not cover.</source>
+        <translation>✓ Aprobarea dvs. acoperă fiecare sumă, adresă, cheie și condiție de ieșire de mai jos, iar niciuna dintre ele nu s-a schimbat de atunci. Numele participanților, „Nod rulat de” și secțiunea Identitate sunt note pe care aceasta nu le acoperă.</translation>
     </message>
     <message>
         <source>You sent: %1 · Code %2 · %3</source>
@@ -8250,6 +8405,10 @@ Pentru mai multe informații despre utilizarea acestei console, tastați %6.
         <translation>Contribuție semnată</translation>
     </message>
     <message>
+        <source>All participants approved. Your coins were released, so nothing was signed. Press "Reserve and Sign" to reserve them again and continue.</source>
+        <translation>Toți participanții au aprobat. Monedele dvs. au fost eliberate, așa că nu s-a semnat nimic. Apăsați „Rezervă și semnează” pentru a le rezerva din nou și a continua.</translation>
+    </message>
+    <message>
         <source>Unlock the terms?</source>
         <translation>Deblocați termenii?</translation>
     </message>
@@ -8266,16 +8425,16 @@ Pentru mai multe informații despre utilizarea acestei console, tastați %6.
         <translation>Participanți: %1</translation>
     </message>
     <message>
+        <source>Transaction ID: %1</source>
+        <translation>ID tranzacție: %1</translation>
+    </message>
+    <message>
         <source>Confirm shared masternode registration</source>
         <translation>Confirmați înregistrarea masternode-ului partajat</translation>
     </message>
     <message>
         <source>Broadcast this shared masternode registration?</source>
         <translation>Transmiteți această înregistrare de masternode partajat?</translation>
-    </message>
-    <message>
-        <source>Session %1 · Code %2</source>
-        <translation>Sesiunea %1 · Cod %2</translation>
     </message>
     <message>
         <source>Broadcast failed: %1</source>
@@ -8322,8 +8481,32 @@ Pentru mai multe informații despre utilizarea acestei console, tastați %6.
         <translation>Nu s-a putut deschide %1 pentru citire.</translation>
     </message>
     <message>
+        <source>These approvals carry no transaction of their own. Paste them into the window that is collecting approvals for it.</source>
+        <translation>Aceste aprobări nu conțin o tranzacție proprie. Lipiți-le în fereastra care colectează aprobările pentru aceasta.</translation>
+    </message>
+    <message>
         <source>This message is about an existing masternode. Open it from the Masternodes list.</source>
         <translation>Acest mesaj se referă la un masternode existent. Deschideți-l din lista Masternode-uri.</translation>
+    </message>
+    <message>
+        <source>These approvals are for a registration whose terms are locked. Open the session that collects its approvals first.</source>
+        <translation>Aceste aprobări sunt pentru o înregistrare ai cărei termeni sunt blocați. Deschideți mai întâi sesiunea care colectează aprobările acesteia.</translation>
+    </message>
+    <message>
+        <source>This registration already has every approval.</source>
+        <translation>Această înregistrare are deja toate aprobările.</translation>
+    </message>
+    <message>
+        <source>An approval is missing its share number or its signature.</source>
+        <translation>O aprobare nu are numărul cotei sau semnătura.</translation>
+    </message>
+    <message>
+        <source>An approval has an unreadable share number.</source>
+        <translation>O aprobare are un număr de cotă care nu poate fi citit.</translation>
+    </message>
+    <message>
+        <source>Received %1 from the console</source>
+        <translation>Primit din consolă: %1</translation>
     </message>
     <message>
         <source>Signatures not counted</source>
@@ -8334,8 +8517,32 @@ Pentru mai multe informații despre utilizarea acestei console, tastați %6.
         <translation>Primit %1 · Cod %2</translation>
     </message>
     <message>
+        <source>This newer invitation changes your share (%1), so it was not loaded. If you agreed to that change, close this window and open the new invitation to review it. Otherwise ask %2 to send an invitation with your share unchanged.</source>
+        <translation>Această invitație mai nouă modifică cota dvs. (%1), așa că nu a fost încărcată. Dacă ați fost de acord cu această modificare, închideți această fereastră și deschideți noua invitație pentru a o verifica. Altfel, cereți de la %2 o invitație în care cota dvs. este neschimbată.</translation>
+    </message>
+    <message>
+        <source>This newer invitation gives %1's share an owner address from this wallet, so it was not loaded. Ask %2 to send an invitation in which only your own share uses this wallet's addresses.</source>
+        <translation>Această invitație mai nouă atribuie cotei lui %1 o adresă de proprietar din acest portofel, așa că nu a fost încărcată. Cereți de la %2 o invitație în care numai cota dvs. folosește adresele acestui portofel.</translation>
+    </message>
+    <message>
+        <source>Loaded the newer invitation; your share is unchanged. Review it, then send your details again.</source>
+        <translation>Invitația mai nouă a fost încărcată; cota dvs. este neschimbată. Verificați-o, apoi trimiteți din nou detaliile dvs.</translation>
+    </message>
+    <message>
+        <source>This invitation is older than the one you already have, so it was not loaded. Ask %1 for the latest invitation.</source>
+        <translation>Această invitație este mai veche decât cea pe care o aveți deja, așa că nu a fost încărcată. Cereți de la %1 cea mai recentă invitație.</translation>
+    </message>
+    <message>
         <source>This reply is older than your current terms (Code %1; yours is %2). Ask the sender to paste your latest message and reply again.</source>
         <translation>Acest răspuns este mai vechi decât termenii dvs. curenți (Cod %1; al dvs. este %2). Cereți expeditorului să lipească cel mai recent mesaj al dvs. și să răspundă din nou.</translation>
+    </message>
+    <message>
+        <source>This newer copy changes your share (%1), so it was not loaded. If you agreed to that change, close this window and open the copy again to review it. Otherwise ask %2 to send a copy with your share unchanged.</source>
+        <translation>Această copie mai nouă modifică cota dvs. (%1), așa că nu a fost încărcată. Dacă ați fost de acord cu această modificare, închideți această fereastră și deschideți din nou copia pentru a o verifica. Altfel, cereți de la %2 o copie în care cota dvs. este neschimbată.</translation>
+    </message>
+    <message>
+        <source>whoever sent it</source>
+        <translation>cel care a trimis-o</translation>
     </message>
     <message>
         <source>Received %1's %2 · Code %3</source>
@@ -8344,6 +8551,14 @@ Pentru mai multe informații despre utilizarea acestei console, tastați %6.
     <message>
         <source>This wallet needs at least %1 spendable to fund your %2 share.</source>
         <translation>Acest portofel are nevoie de cel puțin %1 cheltuibili pentru a finanța cota dvs. de %2.</translation>
+    </message>
+    <message>
+        <source>%1 has already been taken by another participant.</source>
+        <translation>%1: această cotă a fost deja ocupată de un alt participant.</translation>
+    </message>
+    <message>
+        <source>The owner address must belong to this wallet.</source>
+        <translation>Adresa de proprietar trebuie să aparțină acestui portofel.</translation>
     </message>
     <message>
         <source>Release your coins?</source>
@@ -8476,9 +8691,408 @@ Pentru mai multe informații despre utilizarea acestei console, tastați %6.
         <source>Approved %1 with this wallet.</source>
         <translation>S-a aprobat %1 cu acest portofel.</translation>
     </message>
+</context>
+<context>
+    <name>SharedMnRegistrationTxDialog</name>
     <message>
-        <source>Shared masternodes need the v24 upgrade, which is not active on this network yet.</source>
-        <translation>Masternode-urile partajate necesită actualizarea v24, care nu este încă activă în această rețea.</translation>
+        <source>Shared Masternode Registration</source>
+        <translation>Înregistrare de masternode partajat</translation>
+    </message>
+    <message>
+        <source>Shared masternode registration</source>
+        <translation>Înregistrare de masternode partajat</translation>
+    </message>
+    <message>
+        <source>A registration prepared with "protx shared_register_prepare". Check every term below before you approve it: your approval and your funding commit to exactly this transaction.</source>
+        <translation>O înregistrare pregătită cu „protx shared_register_prepare”. Verificați fiecare termen de mai jos înainte de a o aproba: aprobarea și finanțarea dvs. vă angajează exact la această tranzacție.</translation>
+    </message>
+    <message>
+        <source>Approvals</source>
+        <translation>Aprobări</translation>
+    </message>
+    <message>
+        <source>Paste</source>
+        <translation>Lipește</translation>
+    </message>
+    <message>
+        <source>Paste approvals from "protx shared_sign", or a copy of this registration that has come further</source>
+        <translation>Lipiți aprobări din „protx shared_sign” sau o copie mai avansată a acestei înregistrări</translation>
+    </message>
+    <message>
+        <source>Copy Approval</source>
+        <translation>Copiază aprobarea</translation>
+    </message>
+    <message>
+        <source>Copy this wallet's approval in the form "protx shared_sign" returns; its signatures go into "protx shared_combine"</source>
+        <translation>Copiază aprobarea acestui portofel în forma returnată de „protx shared_sign”; semnăturile ei se folosesc în „protx shared_combine”</translation>
+    </message>
+    <message>
+        <source>Copy Transaction</source>
+        <translation>Copiază tranzacția</translation>
+    </message>
+    <message>
+        <source>Copy the registration as it stands, to pass it on</source>
+        <translation>Copiază înregistrarea în starea actuală, pentru a o transmite mai departe</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Închide</translation>
+    </message>
+    <message>
+        <source>That message is too large to be a shared masternode message.</source>
+        <translation>Acest mesaj este prea mare pentru a fi un mesaj de masternode partajat.</translation>
+    </message>
+    <message>
+        <source>These approvals are for a change to a registered masternode. Open them from the Masternodes list.</source>
+        <translation>Aceste aprobări sunt pentru o modificare a unui masternode înregistrat. Deschideți-le din lista Masternode-uri.</translation>
+    </message>
+    <message>
+        <source>This message is not about this registration.</source>
+        <translation>Acest mesaj nu se referă la această înregistrare.</translation>
+    </message>
+    <message>
+        <source>This is not a valid transaction.</source>
+        <translation>Aceasta nu este o tranzacție validă.</translation>
+    </message>
+    <message>
+        <source>This transaction is not a shared masternode registration.</source>
+        <translation>Această tranzacție nu este o înregistrare de masternode partajat.</translation>
+    </message>
+    <message>
+        <source>The network would reject this registration (%1). Ask whoever prepared it for a new one.</source>
+        <translation>Rețeaua ar respinge această înregistrare (%1). Cereți de la cel care a pregătit-o una nouă.</translation>
+    </message>
+    <message>
+        <source>This registration does not pay the shared collateral to exactly the output its terms name. Ask whoever prepared it for a new one.</source>
+        <translation>Această înregistrare nu plătește garanția partajată exact către ieșirea indicată în termenii ei. Cereți de la cel care a pregătit-o una nouă.</translation>
+    </message>
+    <message>
+        <source>This is a different registration, or one whose terms or funding changed. Approvals given for one never apply to the other; open it in a window of its own.</source>
+        <translation>Aceasta este o altă înregistrare sau una ai cărei termeni ori a cărei finanțare s-au schimbat. Aprobările date pentru una nu se aplică niciodată celeilalte; deschideți-o într-o fereastră separată.</translation>
+    </message>
+    <message>
+        <source>This copy differs from the registration here in details its approvals do not cover. Keep the one here and ask whoever sent it for a fresh copy.</source>
+        <translation>Această copie diferă de înregistrarea de aici prin detalii pe care aprobările ei nu le acoperă. Păstrați-o pe cea de aici și cereți de la cel care a trimis copia una nouă.</translation>
+    </message>
+    <message>
+        <source>Received the registration · %1 of %2 approved</source>
+        <translation>Înregistrare primită · %1 din %2 au aprobat</translation>
+    </message>
+    <message>
+        <source>Paste the registration itself before pasting approvals.</source>
+        <translation>Lipiți mai întâi înregistrarea propriu-zisă, înainte de aprobări.</translation>
+    </message>
+    <message>
+        <source>An approval is missing its share number or its signature.</source>
+        <translation>O aprobare nu are numărul cotei sau semnătura.</translation>
+    </message>
+    <message>
+        <source>An approval has an unreadable share number.</source>
+        <translation>O aprobare are un număr de cotă care nu poate fi citit.</translation>
+    </message>
+    <message>
+        <source>An approval names share index %1, which this registration does not have.</source>
+        <translation>O aprobare menționează indexul de cotă %1, pe care această înregistrare nu îl are.</translation>
+    </message>
+    <message>
+        <source>The approval for share %1 does not match this registration. It was made for different terms; ask its owner to approve this one.</source>
+        <translation>Aprobarea pentru cota %1 nu corespunde acestei înregistrări. A fost dată pentru alți termeni; cereți proprietarului cotei să o aprobe pe aceasta.</translation>
+    </message>
+    <message>
+        <source>Share %1 already has a different approval.</source>
+        <translation>Cota %1 are deja o altă aprobare.</translation>
+    </message>
+    <message>
+        <source>Received %1 · %2 of %3 approved</source>
+        <translation>Primit: %1 · %2 din %3 au aprobat</translation>
+    </message>
+    <message>
+        <source>Already received · %1 of %2 approved</source>
+        <translation>Deja primit · %1 din %2 au aprobat</translation>
+    </message>
+    <message>
+        <source>Share %1 carries your owner key, but its refund goes to %2, which is not in this wallet.</source>
+        <translation>Cota %1 conține cheia dvs. de proprietar, dar rambursarea ei merge la %2, care nu se află în acest portofel.</translation>
+    </message>
+    <message>
+        <source>Share %1 carries your owner key, but its rewards go to %2, which is not in this wallet.</source>
+        <translation>Cota %1 conține cheia dvs. de proprietar, dar recompensele ei merg la %2, care nu se află în acest portofel.</translation>
+    </message>
+    <message>
+        <source>None of the shares in this registration has its owner key in this wallet, so nothing here says what this wallet's coins pay for. Do not fund it: ask whoever prepared it to put your share in the table.</source>
+        <translation>Niciuna dintre cotele din această înregistrare nu are cheia de proprietar în acest portofel, așa că nimic de aici nu arată pentru ce plătesc monedele acestui portofel. Nu o finanțați: cereți celui care a pregătit-o să pună cota dvs. în tabel.</translation>
+    </message>
+    <message>
+        <source>This wallet counts more coins going into this transaction than can exist, so its records of these coins conflict and what it spends cannot be checked. Do not sign it.</source>
+        <translation>Acest portofel numără mai multe monede care intră în această tranzacție decât pot exista, așadar evidențele sale despre aceste monede sunt contradictorii și nu se poate verifica ce cheltuiește. Nu o semnați.</translation>
+    </message>
+    <message>
+        <source>This transaction spends %1 of this wallet's coins for %2 of shares, but returns only %3 of change to this wallet. Do not sign it; ask whoever prepared it for a new transaction.</source>
+        <translation>Această tranzacție cheltuiește %1 din monedele acestui portofel pentru cote de %2, dar returnează acestui portofel doar %3 rest. Nu o semnați; cereți de la cel care a pregătit-o o tranzacție nouă.</translation>
+    </message>
+    <message>
+        <source>This wallet is watch-only and cannot sign.</source>
+        <translation>Acest portofel este doar pentru urmărire (watch-only) și nu poate semna.</translation>
+    </message>
+    <message>
+        <source>%1
+
+Approve only if that address is yours, for example on a hardware wallet. Approve anyway?</source>
+        <translation>%1
+
+Aprobați numai dacă acea adresă este a dvs., de exemplu într-un portofel hardware. Aprobați oricum?</translation>
+    </message>
+    <message>
+        <source>Approve</source>
+        <translation>Aprobă</translation>
+    </message>
+    <message>
+        <source>Approving failed: %1</source>
+        <translation>Aprobarea a eșuat: %1</translation>
+    </message>
+    <message>
+        <source>the wallet stayed locked.</source>
+        <translation>portofelul a rămas blocat.</translation>
+    </message>
+    <message>
+        <source>Approved. Press "Copy Approval" and send it to whoever collects the approvals.</source>
+        <translation>Aprobat. Apăsați „Copiază aprobarea” și trimiteți-o celui care colectează aprobările.</translation>
+    </message>
+    <message>
+        <source>another operation is still running.</source>
+        <translation>o altă operațiune este încă în curs.</translation>
+    </message>
+    <message>
+        <source>Sign %1 of this wallet's coins into this registration? %2 goes in and %3 comes back as change.</source>
+        <translation>Semnați %1 din monedele acestui portofel în această înregistrare? Intră %2 și revine %3 ca rest.</translation>
+    </message>
+    <message>
+        <source>Sign funding</source>
+        <translation>Semnează finanțarea</translation>
+    </message>
+    <message>
+        <source>Signing failed: %1</source>
+        <translation>Semnarea a eșuat: %1</translation>
+    </message>
+    <message>
+        <source>The signed transaction is not the one you reviewed. Do not use it.</source>
+        <translation>Tranzacția semnată nu este cea pe care ați verificat-o. Nu o folosiți.</translation>
+    </message>
+    <message>
+        <source>The wallet signed an input this review did not count. Close this window and review the registration again.</source>
+        <translation>Portofelul a semnat o intrare pe care această verificare nu a luat-o în calcul. Închideți această fereastră și verificați din nou înregistrarea.</translation>
+    </message>
+    <message>
+        <source>the wallet could not sign any of its inputs; they may already be spent.</source>
+        <translation>portofelul nu a putut semna niciuna dintre intrările sale; este posibil ca acestea să fi fost deja cheltuite.</translation>
+    </message>
+    <message>
+        <source>Every funding input is signed. Press "Broadcast" to send the registration.</source>
+        <translation>Fiecare intrare de finanțare este semnată. Apăsați „Transmite” pentru a trimite înregistrarea.</translation>
+    </message>
+    <message>
+        <source>Signed. Press "Copy Transaction" and pass it on to whoever signs the next inputs.</source>
+        <translation>Semnat. Apăsați „Copiază tranzacția” și transmiteți-o mai departe celui care semnează următoarele intrări.</translation>
+    </message>
+    <message>
+        <source>Broadcast failed: %1</source>
+        <translation>Transmiterea a eșuat: %1</translation>
+    </message>
+    <message>
+        <source>The registration was sent. Transaction: %1</source>
+        <translation>Înregistrarea a fost trimisă. Tranzacție: %1</translation>
+    </message>
+    <message>
+        <source>Copied this wallet's approval.</source>
+        <translation>Aprobarea acestui portofel a fost copiată.</translation>
+    </message>
+    <message>
+        <source>Copied the registration transaction.</source>
+        <translation>Tranzacția de înregistrare a fost copiată.</translation>
+    </message>
+    <message>
+        <source>✓ in this wallet</source>
+        <translation>✓ în acest portofel</translation>
+    </message>
+    <message>
+        <source>Share %1 — %2 (%3%)</source>
+        <translation>Cota %1 — %2 (%3%)</translation>
+    </message>
+    <message>
+        <source>(you)</source>
+        <translation>(dvs.)</translation>
+    </message>
+    <message>
+        <source>Owner:</source>
+        <translation>Proprietar:</translation>
+    </message>
+    <message>
+        <source>Refund:</source>
+        <translation>Rambursare:</translation>
+    </message>
+    <message>
+        <source>Reward:</source>
+        <translation>Recompensă:</translation>
+    </message>
+    <message>
+        <source>same as refund</source>
+        <translation>la fel ca la rambursare</translation>
+    </message>
+    <message>
+        <source>Participants</source>
+        <translation>Participanți</translation>
+    </message>
+    <message>
+        <source>Not set — set later with a service update</source>
+        <translation>Nesetat — se setează ulterior printr-o actualizare de serviciu</translation>
+    </message>
+    <message>
+        <source>Type:</source>
+        <translation>Tip:</translation>
+    </message>
+    <message>
+        <source>Evolution masternode</source>
+        <translation>Masternode Evolution</translation>
+    </message>
+    <message>
+        <source>Regular</source>
+        <translation>Normal</translation>
+    </message>
+    <message>
+        <source>Core P2P:</source>
+        <translation>Core P2P:</translation>
+    </message>
+    <message>
+        <source>Platform P2P:</source>
+        <translation>Platform P2P:</translation>
+    </message>
+    <message>
+        <source>Platform HTTPS:</source>
+        <translation>Platform HTTPS:</translation>
+    </message>
+    <message>
+        <source>Platform node ID:</source>
+        <translation>ID nod Platform:</translation>
+    </message>
+    <message>
+        <source>Service:</source>
+        <translation>Serviciu:</translation>
+    </message>
+    <message>
+        <source>Operator key:</source>
+        <translation>Cheia de operator:</translation>
+    </message>
+    <message>
+        <source>Voting address:</source>
+        <translation>Adresa de vot:</translation>
+    </message>
+    <message>
+        <source>Operator reward:</source>
+        <translation>Recompensa operatorului:</translation>
+    </message>
+    <message>
+        <source>Masternode</source>
+        <translation>Masternode</translation>
+    </message>
+    <message>
+        <source>Early period:</source>
+        <translation>Perioadă inițială:</translation>
+    </message>
+    <message>
+        <source>%1 blocks (%2)</source>
+        <translation>%1 blocuri (%2)</translation>
+    </message>
+    <message>
+        <source>Early-exit penalty:</source>
+        <translation>Penalizare pentru ieșire anticipată:</translation>
+    </message>
+    <message>
+        <source>⚠ There is no early-exit penalty: any participant can force an early exit at no cost beyond the transaction fee.</source>
+        <translation>⚠ Nu există nicio penalizare pentru ieșire anticipată: orice participant poate forța o ieșire anticipată fără niciun cost în afara taxei de tranzacție.</translation>
+    </message>
+    <message>
+        <source>Exit terms</source>
+        <translation>Condiții de ieșire</translation>
+    </message>
+    <message>
+        <source>This wallet pays:</source>
+        <translation>Acest portofel plătește:</translation>
+    </message>
+    <message>
+        <source>nothing</source>
+        <translation>nimic</translation>
+    </message>
+    <message>
+        <source>%1 (%2 in, %3 change back)</source>
+        <translation>%1 (intră %2, revine %3 rest)</translation>
+    </message>
+    <message>
+        <source>Inputs:</source>
+        <translation>Intrări:</translation>
+    </message>
+    <message>
+        <source>%1, %2 signed</source>
+        <translation>%1, %2 semnate</translation>
+    </message>
+    <message>
+        <source>shared collateral</source>
+        <translation>garanție partajată</translation>
+    </message>
+    <message>
+        <source>Outputs:</source>
+        <translation>Ieșiri:</translation>
+    </message>
+    <message>
+        <source>⚠ This transaction carries a lock time (%1); it cannot confirm before that block height or time.</source>
+        <translation>⚠ Această tranzacție are un timp de blocare (%1); nu poate fi confirmată înainte de acea înălțime a blocului sau de acel moment.</translation>
+    </message>
+    <message>
+        <source>⚠ An input carries a relative lock; the transaction cannot confirm until that input's coin is old enough.</source>
+        <translation>⚠ O intrare are o blocare relativă; tranzacția nu poate fi confirmată până când moneda acelei intrări nu este suficient de veche.</translation>
+    </message>
+    <message>
+        <source>Funding</source>
+        <translation>Finanțare</translation>
+    </message>
+    <message>
+        <source>Share %1</source>
+        <translation>Cota %1</translation>
+    </message>
+    <message>
+        <source>Approved</source>
+        <translation>Aprobat</translation>
+    </message>
+    <message>
+        <source>%1 of %2 approved</source>
+        <translation>%1 din %2 au aprobat</translation>
+    </message>
+    <message>
+        <source>Waiting for Approvals</source>
+        <translation>Se așteaptă aprobările</translation>
+    </message>
+    <message>
+        <source>Paste the other participants' approvals, or send yours to whoever collects them.</source>
+        <translation>Lipiți aprobările celorlalți participanți sau trimiteți-o pe a dvs. celui care le colectează.</translation>
+    </message>
+    <message>
+        <source>Sign Funding</source>
+        <translation>Semnează finanțarea</translation>
+    </message>
+    <message>
+        <source>Waiting for Funding</source>
+        <translation>Se așteaptă finanțarea</translation>
+    </message>
+    <message>
+        <source>Pass the transaction on to the participants whose inputs are still unsigned.</source>
+        <translation>Transmiteți tranzacția mai departe participanților ale căror intrări sunt încă nesemnate.</translation>
+    </message>
+    <message>
+        <source>Broadcast</source>
+        <translation>Transmite</translation>
+    </message>
+    <message>
+        <source>Sent</source>
+        <translation>Trimis</translation>
     </message>
 </context>
 <context>
@@ -8527,8 +9141,12 @@ Pentru mai multe informații despre utilizarea acestei console, tastați %6.
         <translation>Acest mesaj nu este un mesaj de masternode partajat.</translation>
     </message>
     <message>
-        <source>This transaction is not a shared masternode dissolution.</source>
-        <translation>Această tranzacție nu este o dizolvare de masternode partajat.</translation>
+        <source>This transaction is not a shared masternode registration or dissolution.</source>
+        <translation>Această tranzacție nu este o înregistrare sau o dizolvare de masternode partajat.</translation>
+    </message>
+    <message>
+        <source>✓ in this wallet</source>
+        <translation>✓ în acest portofel</translation>
     </message>
     <message>
         <source>unnamed</source>
@@ -8625,6 +9243,26 @@ Pentru mai multe informații despre utilizarea acestei console, tastați %6.
     <message>
         <source>Exit terms</source>
         <translation>Condiții de ieșire</translation>
+    </message>
+    <message>
+        <source>cannot be valued on this node yet</source>
+        <translation>valoarea nu poate fi încă determinată pe acest nod</translation>
+    </message>
+    <message>
+        <source>no coins reserved yet</source>
+        <translation>încă nu este rezervată nicio monedă</translation>
+    </message>
+    <message>
+        <source>%1 (%2 in, %3 change back)</source>
+        <translation>%1 (intră %2, revine %3 rest)</translation>
+    </message>
+    <message>
+        <source>⚠ That is at least %1 more than your %2 share. Do not approve unless you meant to pay it.</source>
+        <translation>⚠ Aceasta înseamnă cu cel puțin %1 mai mult decât cota dvs. de %2. Nu aprobați decât dacă ați intenționat să plătiți această sumă.</translation>
+    </message>
+    <message>
+        <source>Your contribution:</source>
+        <translation>Contribuția dvs.:</translation>
     </message>
     <message>
         <source>Contributions:</source>
@@ -9726,6 +10364,10 @@ Pentru mai multe informații despre utilizarea acestei console, tastați %6.
         <translation>Adresa de plată a operatorului:</translation>
     </message>
     <message>
+        <source>The fee is paid from this address of your wallet.</source>
+        <translation>Taxa este plătită din această adresă a portofelului dvs.</translation>
+    </message>
+    <message>
         <source>Automatic uses the current operator payout, then the masternode payout. Select an address only to override that choice.</source>
         <translation>Automat folosește plata curentă a operatorului, apoi plata masternode-ului. Selectați o adresă doar pentru a înlocui această alegere.</translation>
     </message>
@@ -9744,6 +10386,10 @@ Pentru mai multe informații despre utilizarea acestei console, tastați %6.
     <message>
         <source>Send Update</source>
         <translation>Trimite actualizarea</translation>
+    </message>
+    <message>
+        <source>Select a wallet address with funds to pay the transaction fee.</source>
+        <translation>Selectați o adresă din portofel cu fonduri pentru plata taxei de tranzacție.</translation>
     </message>
     <message>
         <source>Enter a valid Platform node ID (40 hexadecimal characters).</source>
@@ -10265,6 +10911,10 @@ Nu s-a putut restaura copia de rezervă a portofelului.</translation>
         <translation>-maxmempool trebuie sa fie macar %d MB</translation>
     </message>
     <message>
+        <source>A fatal internal error occurred, see debug.log for details</source>
+        <translation>A apărut o eroare internă fatală, vezi debug.log pentru detalii</translation>
+    </message>
+    <message>
         <source>Cannot set -forcednsseed to true when setting -dnsseed to false.</source>
         <translation>Nu se poate seta -forcednsseed la true când -dnsseed este setat la false.</translation>
     </message>
@@ -10297,14 +10947,6 @@ Nu s-a putut restaura copia de rezervă a portofelului.</translation>
         <translation>Eroare: Nu se poate extrage destinația din scriptpubkey-ul generat</translation>
     </message>
     <message>
-        <source>Error: Could not add watchonly tx to watchonly wallet</source>
-        <translation>Eroare: Nu s-a putut adăuga tranzacția watchonly în portofelul watchonly</translation>
-    </message>
-    <message>
-        <source>Error: Could not delete watchonly transactions</source>
-        <translation>Eroare: Nu s-au putut șterge tranzacțiile watchonly</translation>
-    </message>
-    <message>
         <source>Error: Couldn't create cursor into database</source>
         <translation>Eroare: Nu s-a putut crea cursor în baza de date</translation>
     </message>
@@ -10335,10 +10977,6 @@ Nu s-a putut restaura copia de rezervă a portofelului.</translation>
     <message>
         <source>Error: No addresses available.</source>
         <translation>Eroare: Nicio adresă disponibilă.</translation>
-    </message>
-    <message>
-        <source>Error: Not all watchonly txs could be deleted</source>
-        <translation>Eroare: Nu toate tranzacțiile watchonly au putut fi șterse</translation>
     </message>
     <message>
         <source>Error: This wallet already uses SQLite</source>
@@ -10377,18 +11015,6 @@ Nu s-a putut restaura copia de rezervă a portofelului.</translation>
         <translation>Ștergerea backup-ului a eșuat, eroare: %s</translation>
     </message>
     <message>
-        <source>Failed to finish interrupted invalid snapshot cleanup.</source>
-        <translation>Nu s-a putut finaliza curățarea întreruptă a snapshot-ului nevalid.</translation>
-    </message>
-    <message>
-        <source>Failed to finish interrupted snapshot marker promotion.</source>
-        <translation>Nu s-a putut finaliza promovarea întreruptă a markerului snapshot-ului.</translation>
-    </message>
-    <message>
-        <source>Failed to inspect interrupted snapshot cleanup: %s</source>
-        <translation>Nu s-a putut inspecta curățarea întreruptă a snapshot-ului: %s</translation>
-    </message>
-    <message>
         <source>Failed to recover interrupted snapshot cleanup: %s</source>
         <translation>Nu s-a putut recupera curățarea întreruptă a snapshot-ului: %s</translation>
     </message>
@@ -10419,14 +11045,6 @@ Nu s-a putut restaura copia de rezervă a portofelului.</translation>
     <message>
         <source>Insufficient dbcache for block verification</source>
         <translation>dbcache insuficient pentru verificarea blocurilor</translation>
-    </message>
-    <message>
-        <source>Interrupted snapshot cleanup has inconsistent coins and EvoDB tips.</source>
-        <translation>Curățarea întreruptă a snapshot-ului are vârfuri inconsistente ale monedelor și EvoDB.</translation>
-    </message>
-    <message>
-        <source>Interrupted snapshot cleanup is missing its snapshot EvoDB marker.</source>
-        <translation>Curățării întrerupte a snapshot-ului îi lipsește markerul EvoDB al snapshot-ului.</translation>
     </message>
     <message>
         <source>Invalid P2P permission: '%s'</source>
@@ -10513,10 +11131,6 @@ Nu s-a putut restaura copia de rezervă a portofelului.</translation>
         <translation>Modul prune este incompatibil cu -addressindex.</translation>
     </message>
     <message>
-        <source>Prune mode is incompatible with -disablegovernance=false.</source>
-        <translation>Modul prune este incompatibil cu -disablegovernance=false.</translation>
-    </message>
-    <message>
         <source>Prune mode is incompatible with -spentindex.</source>
         <translation>Modul prune este incompatibil cu -spentindex.</translation>
     </message>
@@ -10561,10 +11175,6 @@ Nu s-a putut restaura copia de rezervă a portofelului.</translation>
         <translation>Semnatarul a returnat eroarea: %s</translation>
     </message>
     <message>
-        <source>Snapshot chainstate EvoDB marker is missing. Reindex is required.</source>
-        <translation>Markerul EvoDB al chainstate-ului snapshot lipsește. Este necesară reindexarea.</translation>
-    </message>
-    <message>
         <source>Specified -walletdir "%s" does not exist</source>
         <translation>Directorul -walletdir "%s" specificat nu există</translation>
     </message>
@@ -10587,10 +11197,6 @@ Nu s-a putut restaura copia de rezervă a portofelului.</translation>
     <message>
         <source>There is no ScriptPubKeyManager for this address</source>
         <translation>Nu există ScriptPubKeyManager pentru această adresă</translation>
-    </message>
-    <message>
-        <source>This is expected because you are running a pruned node.</source>
-        <translation>Acest lucru este așteptat deoarece rulați un nod tăiat (pruned).</translation>
     </message>
     <message>
         <source>This is the minimum transaction fee you pay on every transaction.</source>
@@ -10701,10 +11307,6 @@ Nu s-a putut restaura copia de rezervă a portofelului.</translation>
         <translation>Eroare la încărcarea portofelului. Portofelul necesită descărcarea blocurilor, iar software-ul nu suportă în prezent încărcarea portofelelor în timp ce blocurile sunt descărcate în afara ordinii atunci când se folosesc snapshot-uri assumeutxo. Portofelul ar trebui să se poată încărca cu succes după ce sincronizarea nodului atinge înălțimea %s</translation>
     </message>
     <message>
-        <source>Error reading %s! All keys read correctly, but transaction data or address book entries might be missing or incorrect.</source>
-        <translation>Eroare la citirea %s! Toate cheile sînt citite corect, dar datele tranzactiei sau anumite intrări din agenda sînt incorecte sau lipsesc.</translation>
-    </message>
-    <message>
         <source>Error reading %s! Transaction data may be missing or incorrect. Rescanning wallet.</source>
         <translation>Eroare la citirea %s! Datele tranzacțiilor pot lipsi sau pot fi incorecte. Se rescanează portofelul.</translation>
     </message>
@@ -10801,10 +11403,6 @@ Nu s-a putut restaura copia de rezervă a portofelului.</translation>
         <translation>Destinatarii Platform nu pot fi combinați cu un alt payload de tranzacție specială</translation>
     </message>
     <message>
-        <source>Please check that your computer's date and time are correct! If your clock is wrong, %s will not work properly.</source>
-        <translation>Vă rugăm verificaţi dacă data/timpul calculatorului dvs. sînt corecte! Dacă ceasul calcultorului este gresit, %s nu va funcţiona corect.</translation>
-    </message>
-    <message>
         <source>Please contribute if you find %s useful. Visit %s for further information about the software.</source>
         <translation>Va rugam sa contribuiti daca apreciati ca %s va este util. Vizitati %s pentru mai multe informatii despre software.</translation>
     </message>
@@ -10819,10 +11417,6 @@ Nu s-a putut restaura copia de rezervă a portofelului.</translation>
     <message>
         <source>The automatic Tor onion service cannot use a wildcard onion bind because the Tor daemon wouldn't be able to forward incoming connections to us. Use a specific address such as -bind=127.0.0.1:&lt;port&gt;=onion, or disable the service with -listenonion=0.</source>
         <translation>Serviciul Tor onion automat nu poate folosi un bind onion de tip wildcard, deoarece daemonul Tor nu ar putea redirecționa conexiunile primite către noi. Folosiți o adresă specifică, precum -bind=127.0.0.1:&lt;port&gt;=onion, sau dezactivați serviciul cu -listenonion=0.</translation>
-    </message>
-    <message>
-        <source>The automatic Tor onion service requires a dedicated onion bind. Use a specific address such as -bind=127.0.0.1:&lt;port&gt;=onion, or disable the service with -listenonion=0.</source>
-        <translation>Serviciul Tor onion automat necesită un bind onion dedicat. Folosiți o adresă specifică, precum -bind=127.0.0.1:&lt;port&gt;=onion, sau dezactivați serviciul cu -listenonion=0.</translation>
     </message>
     <message>
         <source>The inputs size exceeds the maximum weight. Please try sending a smaller amount or manually consolidating your wallet's UTXOs</source>
@@ -10843,10 +11437,6 @@ Nu s-a putut restaura copia de rezervă a portofelului.</translation>
     <message>
         <source>This is the transaction fee you may pay when fee estimates are not available.</source>
         <translation>Aceasta este taxa de tranzactie pe care este posibil sa o platiti daca estimarile de taxe nu sunt disponibile.</translation>
-    </message>
-    <message>
-        <source>Transaction index can't be disabled with governance validation enabled. Either start with -disablegovernance command line switch or enable transaction index.</source>
-        <translation>Indexul tranzacțiilor nu poate fi dezactivat cât timp validarea guvernării este activată. Porniți cu opțiunea de linie de comandă -disablegovernance sau activați indexul tranzacțiilor.</translation>
     </message>
     <message>
         <source>Transaction is non-standard (%s) and would not relay; sending to Platform addresses currently requires a node started with -acceptnonstdtxn=1</source>
@@ -10941,10 +11531,6 @@ Portofelul ar fi putut fi creat cu o versiune mai nouă.
     <message>
         <source>-statsduration cannot be configured with a negative value.</source>
         <translation>-statsduration nu poate fi configurat cu o valoare negativă.</translation>
-    </message>
-    <message>
-        <source>A fatal internal error occurred, see debug.log for details</source>
-        <translation>A apărut o eroare internă fatală, vezi debug.log pentru detalii</translation>
     </message>
     <message>
         <source>Block verification was interrupted</source>
@@ -11123,12 +11709,148 @@ Portofelul ar fi putut fi creat cu o versiune mai nouă.
         <translation>%s este setat foarte mare! Taxe atât de mari ar putea fi plătite pe o singură tranzacție.</translation>
     </message>
     <message>
+        <source>-blockcompression=%d: levels above %d cost much more CPU per block for no measurable gain.</source>
+        <translation>-blockcompression=%d: nivelurile peste %d consumă mult mai mult CPU per bloc, fără un câștig măsurabil.</translation>
+    </message>
+    <message>
+        <source>An assumeutxo snapshot chainstate is in use, which a masternode cannot run on. Restart without -masternodeblsprivkey until the snapshot has been validated and a restart has promoted it.</source>
+        <translation>Este în uz un chainstate de snapshot assumeutxo, pe care un masternode nu poate rula. Reporniți fără -masternodeblsprivkey până când snapshot-ul a fost validat și o repornire l-a promovat.</translation>
+    </message>
+    <message>
+        <source>An assumeutxo snapshot chainstate is in use, which a node watching quorums cannot run on. Restart without -watchquorums until the snapshot has been validated and a restart has promoted it.</source>
+        <translation>Este în uz un chainstate de snapshot assumeutxo, pe care un nod ce urmărește cvorumurile nu poate rula. Reporniți fără -watchquorums până când snapshot-ul a fost validat și o repornire l-a promovat.</translation>
+    </message>
+    <message>
+        <source>An assumeutxo snapshot chainstate is in use, which pruning would break. Restart without -prune until the snapshot has been validated and a restart has promoted it.</source>
+        <translation>Este în uz un chainstate de snapshot assumeutxo, pe care reducerea blocurilor (pruning) l-ar strica. Reporniți fără -prune până când snapshot-ul a fost validat și o repornire l-a promovat.</translation>
+    </message>
+    <message>
         <source>Cannot provide specific connections and have addrman find outgoing connections at the same time.</source>
         <translation>Nu se pot furniza conexiuni specifice și să aibă addrman să găsească conexiuni de ieșire în același timp.</translation>
     </message>
     <message>
+        <source>Error reading %s! All keys read correctly, but transaction data or address metadata may be missing or incorrect.</source>
+        <translation>Eroare la citirea %s! Toate cheile au fost citite corect, dar datele tranzacțiilor sau metadatele adreselor pot lipsi sau pot fi incorecte.</translation>
+    </message>
+    <message>
+        <source>Error starting/committing db txn for wallet transactions removal process</source>
+        <translation>Eroare la pornirea/confirmarea tranzacției de bază de date pentru procesul de eliminare a tranzacțiilor din portofel</translation>
+    </message>
+    <message>
+        <source>Failed to remove the snapshot Evo state directory. Remove it manually before restarting.</source>
+        <translation>Nu s-a putut elimina directorul stării Evo a snapshot-ului. Eliminați-l manual înainte de repornire.</translation>
+    </message>
+    <message>
+        <source>Governance is disabled because this node has already pruned the old blocks it needs to build the governance collateral index. Restart once with -reindex to enable governance; the blockchain will be downloaded again but the node stays pruned.</source>
+        <translation>Guvernarea este dezactivată deoarece acest nod a eliminat deja prin reducere (pruning) blocurile vechi de care are nevoie pentru a construi indexul garanțiilor de guvernare. Reporniți o dată cu -reindex pentru a activa guvernarea; blockchain-ul va fi descărcat din nou, dar nodul rămâne redus.</translation>
+    </message>
+    <message>
+        <source>Snapshot chainstate Evo state does not match its coins. Reindex is required.</source>
+        <translation>Starea Evo a chainstate-ului snapshot nu corespunde monedelor sale. Este necesară reindexarea.</translation>
+    </message>
+    <message>
+        <source>The Evo state of a snapshot chainstate was merged, but its coins were not promoted. Restart with -reindex-chainstate.</source>
+        <translation>Starea Evo a unui chainstate de snapshot a fost îmbinată, dar monedele sale nu au fost promovate. Reporniți cu -reindex-chainstate.</translation>
+    </message>
+    <message>
+        <source>The block files contain zstd-compressed records, but this build has no zstd support. Use a build with zstd support, or restart with -reindex to re-download the blocks.</source>
+        <translation>Fișierele de blocuri conțin înregistrări comprimate cu zstd, dar această compilare nu are suport zstd. Folosiți o compilare cu suport zstd sau reporniți cu -reindex pentru a descărca din nou blocurile.</translation>
+    </message>
+    <message>
+        <source>The combination of the pre-selected inputs and the wallet automatic inputs selection exceeds the transaction maximum weight. Please try sending a smaller amount or manually consolidating your wallet's UTXOs</source>
+        <translation>Combinația dintre intrările preselectate și selecția automată a intrărilor portofelului depășește greutatea maximă a tranzacției. Încercați să trimiteți o sumă mai mică sau consolidați manual UTXO-urile portofelului</translation>
+    </message>
+    <message>
+        <source>Unconfirmed UTXOs are available, but spending them creates a chain of transactions that will be rejected by the mempool</source>
+        <translation>Sunt disponibile UTXO-uri neconfirmate, dar cheltuirea lor creează un lanț de tranzacții care va fi respins de mempool</translation>
+    </message>
+    <message>
+        <source>Validating the -assumeutxo snapshot failed on this node's own data, which is unreadable or inconsistent (%s). The snapshot was not rejected. Restarting with -reindex-chainstate discards it and rebuilds the chainstate from blocks; restart with -reindex instead if block data is damaged.</source>
+        <translation>Validarea snapshot-ului -assumeutxo a eșuat din cauza datelor proprii ale acestui nod, care sunt ilizibile sau inconsecvente (%s). Snapshot-ul nu a fost respins. Repornirea cu -reindex-chainstate îl elimină și reconstruiește chainstate-ul din blocuri; dacă datele blocurilor sunt deteriorate, reporniți în schimb cu -reindex.</translation>
+    </message>
+    <message>
+        <source>Validating the -assumeutxo snapshot failed with an internal error (%s). The snapshot was not rejected. Please report this to %s. Restart with -reindex-chainstate to stop using the snapshot.</source>
+        <translation>Validarea snapshot-ului -assumeutxo a eșuat cu o eroare internă (%s). Snapshot-ul nu a fost respins. Vă rugăm să raportați acest lucru la %s. Reporniți cu -reindex-chainstate pentru a nu mai folosi snapshot-ul.</translation>
+    </message>
+    <message>
+        <source>Your computer's date and time appear to be more than %d minutes out of sync with the network, this may lead to consensus failure. After you've confirmed your computer's clock, this message should no longer appear when you restart your node. Without a restart, it should stop showing automatically after you've connected to a sufficient number of new outbound peers, which may take some time. You can inspect the `timeoffset` field of the `getpeerinfo` and `getnetworkinfo` RPC methods to get more info.</source>
+        <translation>Data și ora calculatorului dvs. par să fie desincronizate cu peste %d minute față de rețea, ceea ce poate duce la o eroare de consens. După ce ați verificat ceasul calculatorului, acest mesaj nu ar trebui să mai apară la repornirea nodului. Fără repornire, ar trebui să nu mai fie afișat automat după ce v-ați conectat la un număr suficient de peer-uri noi de ieșire, ceea ce poate dura ceva timp. Puteți inspecta câmpul `timeoffset` al metodelor RPC `getpeerinfo` și `getnetworkinfo` pentru mai multe informații.</translation>
+    </message>
+    <message>
+        <source>whitebind may only be used for incoming connections ("out" was passed)</source>
+        <translation>whitebind poate fi folosit numai pentru conexiuni de intrare (s-a transmis "out")</translation>
+    </message>
+    <message>
+        <source>-assumeutxodata is only available on regtest.</source>
+        <translation>-assumeutxodata este disponibil numai pe regtest.</translation>
+    </message>
+    <message>
+        <source>-blockcompression must be between 0 and %d.</source>
+        <translation>-blockcompression trebuie să fie între 0 și %d.</translation>
+    </message>
+    <message>
+        <source>-blockcompression requires a build with zstd support.</source>
+        <translation>-blockcompression necesită o compilare cu suport zstd.</translation>
+    </message>
+    <message>
+        <source>Amount for a Platform address must be at least %s</source>
+        <translation>Suma pentru o adresă Platform trebuie să fie de cel puțin %s</translation>
+    </message>
+    <message>
+        <source>Could not derive the asset lock funding key</source>
+        <translation>Nu s-a putut deriva cheia de finanțare a blocării de active</translation>
+    </message>
+    <message>
+        <source>Error: Could not add watchonly tx %s to watchonly wallet</source>
+        <translation>Eroare: Nu s-a putut adăuga tranzacția watchonly %s în portofelul watchonly</translation>
+    </message>
+    <message>
+        <source>Error: Could not delete watchonly transactions. </source>
+        <translation>Eroare: Nu s-au putut șterge tranzacțiile watchonly. </translation>
+    </message>
+    <message>
+        <source>Error: Unable to read wallet's best block locator record</source>
+        <translation>Eroare: Nu s-a putut citi înregistrarea locatorului celui mai bun bloc al portofelului</translation>
+    </message>
+    <message>
+        <source>Error: Unable to write data to disk for wallet %s</source>
+        <translation>Eroare: Nu s-au putut scrie datele pe disc pentru portofelul %s</translation>
+    </message>
+    <message>
+        <source>Error: Unable to write solvable wallet best block locator record</source>
+        <translation>Eroare: Nu s-a putut scrie înregistrarea locatorului celui mai bun bloc al portofelului rezolvabil</translation>
+    </message>
+    <message>
+        <source>Error: Unable to write watchonly wallet best block locator record</source>
+        <translation>Eroare: Nu s-a putut scrie înregistrarea locatorului celui mai bun bloc al portofelului watchonly</translation>
+    </message>
+    <message>
+        <source>Error: cannot remove legacy wallet records</source>
+        <translation>Eroare: înregistrările portofelului legacy nu pot fi eliminate</translation>
+    </message>
+    <message>
+        <source>Error: database transaction cannot be executed for wallet %s</source>
+        <translation>Eroare: tranzacția de bază de date nu poate fi executată pentru portofelul %s</translation>
+    </message>
+    <message>
+        <source>Failed to acquire rescan reserver during wallet initialization</source>
+        <translation>Nu s-a putut obține rezervarea pentru rescanare în timpul inițializării portofelului</translation>
+    </message>
+    <message>
+        <source>Failed to finish the promotion of the snapshot Evo state.</source>
+        <translation>Nu s-a putut finaliza promovarea stării Evo a snapshot-ului.</translation>
+    </message>
+    <message>
+        <source>Failed to start indexes, shutting down..</source>
+        <translation>Pornirea indexurilor a eșuat, se închide..</translation>
+    </message>
+    <message>
         <source>Failed to upgrade Evo database</source>
         <translation>Eșec la actualizarea bazei de date Evo</translation>
+    </message>
+    <message>
+        <source>Failure removing transaction: %s</source>
+        <translation>Eroare la eliminarea tranzacției: %s</translation>
     </message>
     <message>
         <source>Host %s on unsupported network</source>
@@ -11141,6 +11863,10 @@ Portofelul ar fi putut fi creat cu o versiune mai nouă.
     <message>
         <source>Invalid amount for %s=&lt;amount&gt;: '%s'</source>
         <translation>Sumă invalidă pentru %s=&lt;amount&gt;: '%s'</translation>
+    </message>
+    <message>
+        <source>Invalid amount</source>
+        <translation>Sumă invalidă</translation>
     </message>
     <message>
         <source>Invalid port specified in %s: '%s'</source>
@@ -11163,8 +11889,16 @@ Portofelul ar fi putut fi creat cu o versiune mai nouă.
         <translation>Niciun text înainte de delimitatorul de schemă, URL malformat</translation>
     </message>
     <message>
+        <source>Only direction was set, no permissions: '%s'</source>
+        <translation>S-a setat doar direcția, fără permisiuni: '%s'</translation>
+    </message>
+    <message>
         <source>Port must be between %d and %d, supplied %d</source>
         <translation>Portul trebuie să fie între %d și %d, furnizat %d</translation>
+    </message>
+    <message>
+        <source>Snapshot chainstate Evo state is missing. Reindex is required.</source>
+        <translation>Starea Evo a chainstate-ului snapshot lipsește. Este necesară reindexarea.</translation>
     </message>
     <message>
         <source>Socket not initialized, cannot send message</source>
@@ -11183,12 +11917,24 @@ Portofelul ar fi putut fi creat cu o versiune mai nouă.
         <translation>Suma tranzactiei este prea mica pentru plata taxei</translation>
     </message>
     <message>
+        <source>The transactions removal process can only be executed within a db txn</source>
+        <translation>Procesul de eliminare a tranzacțiilor poate fi executat numai în cadrul unei tranzacții de bază de date</translation>
+    </message>
+    <message>
         <source>This is experimental software.</source>
         <translation>Acesta este un program experimental.</translation>
     </message>
     <message>
+        <source>Transaction %s does not belong to this wallet</source>
+        <translation>Tranzacția %s nu aparține acestui portofel</translation>
+    </message>
+    <message>
         <source>Transaction amount too small</source>
         <translation>Suma tranzacţionată este prea mică</translation>
+    </message>
+    <message>
+        <source>Transaction could not be broadcast</source>
+        <translation>Tranzacția nu a putut fi transmisă</translation>
     </message>
     <message>
         <source>Transaction created successfully.</source>
@@ -11197,6 +11943,10 @@ Portofelul ar fi putut fi creat cu o versiune mai nouă.
     <message>
         <source>Transaction fees are too high.</source>
         <translation>Taxele de tranzacție sunt prea mari.</translation>
+    </message>
+    <message>
+        <source>Transaction is non-standard (%s) and would not relay</source>
+        <translation>Tranzacția este nestandard (%s) și nu ar fi retransmisă</translation>
     </message>
     <message>
         <source>Transaction needs a change address, but we can't generate it.</source>
@@ -11243,6 +11993,10 @@ Portofelul ar fi putut fi creat cu o versiune mai nouă.
         <translation>Imposibil de semnat mesajul spork, cheia greșită?</translation>
     </message>
     <message>
+        <source>Unable to store the operator public keys</source>
+        <translation>Nu s-au putut stoca cheile publice de operator</translation>
+    </message>
+    <message>
         <source>Unable to unload the wallet before migrating</source>
         <translation>Nu s-a putut descărca portofelul înainte de migrare</translation>
     </message>
@@ -11265,6 +12019,10 @@ Portofelul ar fi putut fi creat cu o versiune mai nouă.
     <message>
         <source>Unsupported logging category %s=%s.</source>
         <translation>Categorie de înregistrare neacceptată %s=%s.</translation>
+    </message>
+    <message>
+        <source>Wallet file creation failed: %s</source>
+        <translation>Crearea fișierului portofelului a eșuat: %s</translation>
     </message>
     <message>
         <source>Wallet is locked.</source>

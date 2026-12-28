@@ -790,6 +790,42 @@
         <translation>Ctrl+Shift+D</translation>
     </message>
     <message>
+        <source>Zoom &amp;In</source>
+        <translation>&amp;Увеличить</translation>
+    </message>
+    <message>
+        <source>Increase the font size</source>
+        <translation>Увеличить размер шрифта</translation>
+    </message>
+    <message>
+        <source>Zoom &amp;Out</source>
+        <translation>У&amp;меньшить</translation>
+    </message>
+    <message>
+        <source>Decrease the font size</source>
+        <translation>Уменьшить размер шрифта</translation>
+    </message>
+    <message>
+        <source>Ctrl+=</source>
+        <translation>Ctrl+=</translation>
+    </message>
+    <message>
+        <source>Ctrl+_</source>
+        <translation>Ctrl+_</translation>
+    </message>
+    <message>
+        <source>Reset &amp;Zoom</source>
+        <translation>&amp;Сбросить масштаб</translation>
+    </message>
+    <message>
+        <source>Ctrl+0</source>
+        <translation>Ctrl+0</translation>
+    </message>
+    <message>
+        <source>Reset the font size to default</source>
+        <translation>Сбросить размер шрифта на значение по умолчанию</translation>
+    </message>
+    <message>
         <source>Ctrl+M</source>
         <translation>Ctrl+M</translation>
     </message>
@@ -1426,6 +1462,10 @@
         <translation>Сначала подготовьте или вставьте запрос.</translation>
     </message>
     <message>
+        <source>This dissolution cannot be approved.</source>
+        <translation>Это расформирование нельзя одобрить.</translation>
+    </message>
+    <message>
         <source>Every share must approve first (%1 of %2 so far).</source>
         <translation>Сначала одобрение должна дать каждая доля (пока %1 из %2).</translation>
     </message>
@@ -1879,6 +1919,17 @@
     </message>
 </context>
 <context>
+    <name>MasternodeDetailsDialog</name>
+    <message>
+        <source>Copy %1</source>
+        <translation>Копировать: %1</translation>
+    </message>
+    <message>
+        <source>Copy all details</source>
+        <translation>Копировать все сведения</translation>
+    </message>
+</context>
+<context>
     <name>MasternodeList</name>
     <message>
         <source>Form</source>
@@ -2025,10 +2076,6 @@
         <translation>Управление совместными мастернодами недоступно, пока узел не будет готов.</translation>
     </message>
     <message>
-        <source>Shared masternodes require the v24 hard fork, which is not active on this network yet.</source>
-        <translation>Совместные мастерноды требуют хардфорка v24, который в этой сети ещё не активирован.</translation>
-    </message>
-    <message>
         <source>Create or continue a multi-party shared masternode registration session</source>
         <translation>Создать или продолжить сессию регистрации совместной мастерноды с несколькими участниками</translation>
     </message>
@@ -2107,6 +2154,10 @@
     <message>
         <source>Standby dissolution sent</source>
         <translation>Резервное расформирование отправлено</translation>
+    </message>
+    <message>
+        <source>These approvals carry no transaction of their own. Paste them into the window that is collecting approvals for it.</source>
+        <translation>Эти одобрения не содержат самой транзакции. Вставьте их в окно, где для неё собираются одобрения.</translation>
     </message>
     <message>
         <source>Masternode not found</source>
@@ -2247,12 +2298,16 @@
         <translation>Сеть пока не принимает эту версию транзакции. Дождитесь активации сетевого обновления, которое её вводит.</translation>
     </message>
     <message>
-        <source>This feature is not active on the network yet. Wait for the network upgrade that introduces it to activate.</source>
-        <translation>Эта функция пока не активна в сети. Дождитесь активации сетевого обновления, которое её вводит.</translation>
-    </message>
-    <message>
         <source>A dissolution for this masternode is already pending.</source>
         <translation>Расформирование этой мастерноды уже ожидает выполнения.</translation>
+    </message>
+    <message>
+        <source>This transaction carries a lock time or a relative lock, which would delay when it can confirm, so this wallet does not approve it. Ask whoever prepared it for a transaction without one.</source>
+        <translation>У этой транзакции есть время блокировки или относительная блокировка, которые задержали бы её подтверждение, поэтому этот кошелёк её не одобряет. Попросите того, кто её подготовил, составить транзакцию без них.</translation>
+    </message>
+    <message>
+        <source>This dissolution pays a share less than the network requires: its full principal plus its part of any early-exit penalty. A dissolution that pays no penalty is accepted only once the early period has ended; if it has already ended, prepare a new dissolution.</source>
+        <translation>Это расформирование выплачивает одной из долей меньше, чем требует сеть: доле полагаются все её вложенные средства и её часть штрафа за досрочный выход, если он есть. Расформирование без штрафа принимается только после окончания начального периода; если он уже закончился, подготовьте новое расформирование.</translation>
     </message>
     <message>
         <source>The transaction could not be funded.</source>
@@ -2290,12 +2345,12 @@ Network rejection: %1</source>
 If this wallet contains any watchonly scripts, a new wallet will be created which contains those watchonly scripts.
 If this wallet contains any solvable but not watched scripts, a different and new wallet will be created which contains those scripts.
 
-The migration process will create a backup of the wallet before migrating. This backup file will be named &lt;wallet name&gt;-&lt;timestamp&gt;.legacy.bak and can be found in the directory for this wallet. In the event of an incorrect migration, the backup can be restored with the "Restore Wallet" functionality.</source>
+The migration process will create a backup of the wallet before migrating. This backup file will be named &lt;wallet name&gt;_&lt;timestamp&gt;.legacy.bak and can be found in the directory for this wallet. In the event of an incorrect migration, the backup can be restored with the "Restore Wallet" functionality.</source>
         <translation>При миграции этот кошелёк будет преобразован в один или несколько дескрипторных кошельков. Потребуется создать новую резервную копию кошелька.
 Если в этом кошельке есть скрипты только для просмотра, будет создан новый кошелёк, содержащий эти скрипты.
 Если в этом кошельке есть разрешимые, но не отслеживаемые скрипты, будет создан другой новый кошелёк, содержащий эти скрипты.
 
-Перед миграцией будет создана резервная копия кошелька. Этот файл резервной копии получит имя &lt;имя кошелька&gt;-&lt;метка времени&gt;.legacy.bak и будет находиться в каталоге этого кошелька. Если миграция пройдёт некорректно, резервную копию можно восстановить с помощью функции «Восстановить кошелёк».</translation>
+Перед миграцией будет создана резервная копия кошелька. Этот файл резервной копии получит имя &lt;имя кошелька&gt;_&lt;метка времени&gt;.legacy.bak и будет находиться в каталоге этого кошелька. Если миграция пройдёт некорректно, резервную копию можно восстановить с помощью функции «Восстановить кошелёк».</translation>
     </message>
     <message>
         <source>Migrate Wallet</source>
@@ -2477,10 +2532,6 @@ The migration process will create a backup of the wallet before migrating. This 
         <translation>Не удалось разобрать файл сессии: %1</translation>
     </message>
     <message>
-        <source>A shared masternode needs between %1 and %2 shares (currently %3).</source>
-        <translation>Для совместной мастерноды нужно от %1 до %2 долей (сейчас %3).</translation>
-    </message>
-    <message>
         <source>The voting address must be a valid P2PKH address.</source>
         <translation>Адрес для голосования должен быть корректным адресом P2PKH.</translation>
     </message>
@@ -2491,14 +2542,6 @@ The migration process will create a backup of the wallet before migrating. This 
     <message>
         <source>the owner address must be a valid P2PKH address.</source>
         <translation>адрес владельца должен быть корректным адресом P2PKH.</translation>
-    </message>
-    <message>
-        <source>the owner address is already used by share %1. Every owner key must be unique.</source>
-        <translation>адрес владельца уже используется долей %1. Каждый ключ владельца должен быть уникальным.</translation>
-    </message>
-    <message>
-        <source>the amount must be between %1 and %2.</source>
-        <translation>сумма должна быть от %1 до %2.</translation>
     </message>
     <message>
         <source>refund</source>
@@ -2513,32 +2556,48 @@ The migration process will create a backup of the wallet before migrating. This 
         <translation>адрес %1 должен быть корректным адресом P2PKH или P2SH.</translation>
     </message>
     <message>
-        <source>the refund address is already used by share %1. Every refund address must be unique.</source>
-        <translation>адрес возврата уже используется долей %1. Каждый адрес возврата должен быть уникальным.</translation>
-    </message>
-    <message>
-        <source>the %1 address must not be the voting address.</source>
-        <translation>адрес %1 не должен совпадать с адресом для голосования.</translation>
-    </message>
-    <message>
-        <source>the %1 address must not be share %2's owner address.</source>
-        <translation>адрес %1 не должен совпадать с адресом владельца доли %2.</translation>
-    </message>
-    <message>
-        <source>The share amounts must sum to exactly %1 (currently %2).</source>
-        <translation>Суммы долей должны давать в сумме ровно %1 (сейчас %2).</translation>
-    </message>
-    <message>
         <source>The early period must be at most %1 blocks (about two years).</source>
         <translation>Начальный период не должен превышать %1 блоков (около двух лет).</translation>
     </message>
     <message>
-        <source>The early penalty cannot be negative.</source>
-        <translation>Штраф за досрочный выход не может быть отрицательным.</translation>
+        <source>A shared masternode needs between %1 and %2 shares.</source>
+        <translation>Для совместной мастерноды нужно от %1 до %2 долей.</translation>
+    </message>
+    <message>
+        <source>Every share amount must be between %1 and %2.</source>
+        <translation>Сумма каждой доли должна быть от %1 до %2.</translation>
+    </message>
+    <message>
+        <source>The share amounts must sum to exactly %1.</source>
+        <translation>Суммы долей должны в точности составлять %1.</translation>
+    </message>
+    <message>
+        <source>Every share needs its own, non-empty owner address.</source>
+        <translation>Каждой доле нужен собственный непустой адрес владельца.</translation>
+    </message>
+    <message>
+        <source>Every refund address must be unique.</source>
+        <translation>Каждый адрес возврата должен быть уникальным.</translation>
+    </message>
+    <message>
+        <source>Every refund and reward address must be a valid P2PKH or P2SH address.</source>
+        <translation>Каждый адрес возврата и вознаграждения должен быть корректным адресом P2PKH или P2SH.</translation>
+    </message>
+    <message>
+        <source>A refund or reward address must not be the voting address or any share's owner address.</source>
+        <translation>Адрес возврата или вознаграждения не должен совпадать с адресом для голосования или с адресом владельца какой-либо доли.</translation>
+    </message>
+    <message>
+        <source>Set the early penalty to 0 when there is no early period.</source>
+        <translation>Если начального периода нет, установите штраф за досрочный выход равным 0.</translation>
     </message>
     <message>
         <source>The early penalty must be below the smallest share amount (%1).</source>
         <translation>Штраф за досрочный выход должен быть меньше самой маленькой доли (%1).</translation>
+    </message>
+    <message>
+        <source>The share table is not valid (%1).</source>
+        <translation>Таблица долей недопустима (%1).</translation>
     </message>
     <message>
         <source>Funding can only be changed while the session is editable. Unlock the terms first (this discards all collected approvals).</source>
@@ -3268,10 +3327,6 @@ The migration process will create a backup of the wallet before migrating. This 
         <translation>Сохранить свой &amp;адрес для сдачи</translation>
     </message>
     <message>
-        <source>Show additional tab listing all your masternodes in first sub-tab&lt;br/&gt;and all masternodes on the network in second sub-tab.</source>
-        <translation>Показывать дополнительную вкладку со списком своих мастернод&lt;br/&gt;в одной таблице и списком всех мастернод в другой.</translation>
-    </message>
-    <message>
         <source>Show Masternodes Tab</source>
         <translation>Показывать вкладку с мастернодами</translation>
     </message>
@@ -3408,14 +3463,6 @@ The migration process will create a backup of the wallet before migrating. This 
         <translation>Максимум</translation>
     </message>
     <message>
-        <source>Automatically open the Dash Core client port on the router. This only works when your router supports UPnP and it is enabled.</source>
-        <translation>Автоматически открыть порт для Dash Core на роутере. Работает только в том случае, если Ваш роутер поддерживает UPnP и данная функция включена.</translation>
-    </message>
-    <message>
-        <source>Map port using NA&amp;T-PMP</source>
-        <translation>Пробросить порт через NA&amp;T-PMP</translation>
-    </message>
-    <message>
         <source>Accept connections from outside.</source>
         <translation>Принимать подключения извне.</translation>
     </message>
@@ -3486,14 +3533,6 @@ https://explore.transifex.com/dash/dash/</translation>
         <translation>Включение удаления блоков существенно снижает требования к месту на диске для хранения транзакций. При этом все блоки все равно полностью проверяются. Отключение этой настройки потребует скачивания все цепочки блоков заново.</translation>
     </message>
     <message>
-        <source>Map port using &amp;UPnP</source>
-        <translation>Пробросить порт через &amp;UPnP</translation>
-    </message>
-    <message>
-        <source>Automatically open the Dash Core client port on the router. This only works when your router supports NAT-PMP and it is enabled. The external port could be random.</source>
-        <translation>Автоматически открыть порт для Dash Core на роутере. Работает только в том случае, если Ваш роутер поддерживает NAT-PMP и данная функция включена. Внешний порт может быть любым.</translation>
-    </message>
-    <message>
         <source>Proxy &amp;IP:</source>
         <translation>&amp;IP Прокси: </translation>
     </message>
@@ -3542,6 +3581,14 @@ https://explore.transifex.com/dash/dash/</translation>
         <translation>О&amp;тображение</translation>
     </message>
     <message>
+        <source>Automatically open the Dash Core client port on the router. This only works when your router supports PCP or NAT-PMP and it is enabled. The external port could be random.</source>
+        <translation>Автоматически открыть порт для Dash Core на роутере. Работает только в том случае, если ваш роутер поддерживает PCP или NAT-PMP и данная функция включена. Внешний порт может быть случайным.</translation>
+    </message>
+    <message>
+        <source>Map port using PCP or NA&amp;T-PMP</source>
+        <translation>Пробросить порт через PCP или NA&amp;T-PMP</translation>
+    </message>
+    <message>
         <source>Connect to the Dash network through a separate SOCKS5 proxy for Tor onion services.</source>
         <translation>Подключаться к сети Dash через отдельный прокси SOCKS5 для сервисов Tor.</translation>
     </message>
@@ -3556,6 +3603,10 @@ https://explore.transifex.com/dash/dash/</translation>
     <message>
         <source>The user interface language can be set here. This setting will take effect after restarting %1.</source>
         <translation>Здесь можно выбрать язык интерфейса. Настройки вступят в силу после перезапуска %1.</translation>
+    </message>
+    <message>
+        <source>Show an additional tab listing all masternodes on the network. Use the Owned checkbox to show only masternodes this wallet has keys for.</source>
+        <translation>Показать дополнительную вкладку со списком всех мастернод сети. Установите флажок «Принадлежащие мне», чтобы видеть только мастерноды, ключи от которых есть в этом кошельке.</translation>
     </message>
     <message>
         <source>&amp;Unit to show amounts in:</source>
@@ -3941,6 +3992,10 @@ https://explore.transifex.com/dash/dash/</translation>
         <translation>Частично подписанная транзакция (двоичная)</translation>
     </message>
     <message>
+        <source>Failed to save PSBT to disk.</source>
+        <translation>Не удалось сохранить PSBT на диск.</translation>
+    </message>
+    <message>
         <source>PSBT saved to disk.</source>
         <translation>PSBT сохранена на диск.</translation>
     </message>
@@ -4146,6 +4201,10 @@ Due to discontinued support, you should request the merchant to provide you with
     <message>
         <source>Create Proposal</source>
         <translation>Создать предложение</translation>
+    </message>
+    <message>
+        <source>Voting deadline has passed for this date</source>
+        <translation>Срок голосования для этой даты истёк</translation>
     </message>
     <message>
         <source>All fields are mandatory</source>
@@ -4585,6 +4644,10 @@ Do you wish to continue?</source>
         <translation>Готово к трансляции, проверьте диалог "Возобновить предложение"</translation>
     </message>
     <message>
+        <source>Estimated superblocks left in the proposal's payment window</source>
+        <translation>Примерное количество суперблоков, оставшихся в периоде выплат по предложению</translation>
+    </message>
+    <message>
         <source>%1 Yes, %2 No, %3 Abstain, %4</source>
         <translation>%1 За, %2 Против, %3 Воздержались, %4</translation>
     </message>
@@ -4615,6 +4678,10 @@ Do you wish to continue?</source>
     <message>
         <source>End</source>
         <translation>Конец</translation>
+    </message>
+    <message>
+        <source>Payments Left</source>
+        <translation>Осталось платежей</translation>
     </message>
     <message>
         <source>Amount</source>
@@ -4845,26 +4912,31 @@ Do you wish to continue?</source>
     </message>
     <message>
         <source>IPv4</source>
+        <comment>network name</comment>
         <extracomment>Name of IPv4 network in peer info</extracomment>
         <translation>IPv4</translation>
     </message>
     <message>
         <source>IPv6</source>
+        <comment>network name</comment>
         <extracomment>Name of IPv6 network in peer info</extracomment>
         <translation>IPv6</translation>
     </message>
     <message>
         <source>Onion</source>
+        <comment>network name</comment>
         <extracomment>Name of Tor network in peer info</extracomment>
         <translation>Onion</translation>
     </message>
     <message>
         <source>I2P</source>
+        <comment>network name</comment>
         <extracomment>Name of I2P network in peer info</extracomment>
         <translation>I2P</translation>
     </message>
     <message>
         <source>CJDNS</source>
+        <comment>network name</comment>
         <extracomment>Name of CJDNS network in peer info</extracomment>
         <translation>CJDNS</translation>
     </message>
@@ -4902,6 +4974,11 @@ Do you wish to continue?</source>
         <source>Address Fetch</source>
         <extracomment>Short-lived peer connection type that solicits known addresses from a peer.</extracomment>
         <translation>Запрос адресов</translation>
+    </message>
+    <message>
+        <source>Private Broadcast</source>
+        <extracomment>Short-lived peer connection type that is used for broadcasting privacy-sensitive data.</extracomment>
+        <translation>Приватная трансляция</translation>
     </message>
     <message>
         <source>%1 d</source>
@@ -5036,8 +5113,16 @@ Do you wish to continue?</source>
         <translation>НЕТ</translation>
     </message>
     <message>
+        <source>Masternode</source>
+        <translation>Мастернода</translation>
+    </message>
+    <message>
         <source>ProTx Hash</source>
         <translation>Хэш ProTx</translation>
+    </message>
+    <message>
+        <source>Keys and Addresses</source>
+        <translation>Ключи и адреса</translation>
     </message>
     <message>
         <source>Public Key Operator</source>
@@ -5054,6 +5139,10 @@ Do you wish to continue?</source>
     <message>
         <source>Voting Address</source>
         <translation>Адрес голосования</translation>
+    </message>
+    <message>
+        <source>Collateral</source>
+        <translation>Залог</translation>
     </message>
     <message>
         <source>Collateral Address</source>
@@ -5088,40 +5177,12 @@ Do you wish to continue?</source>
         <translation>Вознаграждение оператора</translation>
     </message>
     <message>
-        <source>Shares</source>
-        <translation>Доли</translation>
-    </message>
-    <message>
-        <source>Participant</source>
-        <translation>Участник</translation>
-    </message>
-    <message>
-        <source>Addresses</source>
-        <translation>Адреса</translation>
-    </message>
-    <message>
         <source>Share %1</source>
         <translation>Доля %1</translation>
     </message>
     <message>
-        <source>you</source>
-        <translation>вы</translation>
-    </message>
-    <message>
         <source>same as refund</source>
         <translation>как адрес возврата</translation>
-    </message>
-    <message>
-        <source>Owner</source>
-        <translation>Владелец</translation>
-    </message>
-    <message>
-        <source>Reward</source>
-        <translation>Вознаграждение</translation>
-    </message>
-    <message>
-        <source>Refund</source>
-        <translation>Возврат</translation>
     </message>
     <message>
         <source>Early period</source>
@@ -5130,18 +5191,6 @@ Do you wish to continue?</source>
     <message>
         <source>none</source>
         <translation>нет</translation>
-    </message>
-    <message>
-        <source>ends block %1</source>
-        <translation>заканчивается в блоке %1</translation>
-    </message>
-    <message>
-        <source>ends block %1 (about %2 from now)</source>
-        <translation>заканчивается в блоке %1 (примерно через %2)</translation>
-    </message>
-    <message>
-        <source>ended (block %1)</source>
-        <translation>закончился (блок %1)</translation>
     </message>
     <message>
         <source>Early-exit penalty</source>
@@ -5160,6 +5209,38 @@ Do you wish to continue?</source>
         <translation>Резервное расформирование</translation>
     </message>
     <message>
+        <source>Share %1 (you)</source>
+        <translation>Доля %1 (вы)</translation>
+    </message>
+    <message>
+        <source>Reward Address</source>
+        <translation>Адрес вознаграждения</translation>
+    </message>
+    <message>
+        <source>Refund Address</source>
+        <translation>Адрес возврата</translation>
+    </message>
+    <message>
+        <source>Shared Masternode Terms</source>
+        <translation>Условия совместной мастерноды</translation>
+    </message>
+    <message>
+        <source>ended</source>
+        <translation>закончился</translation>
+    </message>
+    <message>
+        <source>about %1 from now</source>
+        <translation>примерно через %1</translation>
+    </message>
+    <message>
+        <source>Early Period Ends</source>
+        <translation>Окончание начального периода</translation>
+    </message>
+    <message>
+        <source>Network</source>
+        <translation>Сеть</translation>
+    </message>
+    <message>
         <source>Network Addresses</source>
         <translation>Сетевые адреса</translation>
     </message>
@@ -5174,6 +5255,10 @@ Do you wish to continue?</source>
     <message>
         <source>Platform Node ID</source>
         <translation>ID узла платформы</translation>
+    </message>
+    <message>
+        <source>Proof of Service</source>
+        <translation>Подтверждение сервиса</translation>
     </message>
     <message>
         <source>PoSe Penalty</source>
@@ -5747,6 +5832,11 @@ Do you wish to continue?</source>
         <translation>Выполнение команд, используя "%1" кошелек</translation>
     </message>
     <message>
+        <source>Private broadcast: short-lived, for broadcasting privacy-sensitive transactions</source>
+        <extracomment>Explanatory text for a short-lived outbound peer connection that is used to broadcast privacy-sensitive data (like our transactions).</extracomment>
+        <translation>Приватная трансляция: кратковременное соединение для отправки в сеть транзакций, чувствительных к конфиденциальности</translation>
+    </message>
+    <message>
         <source>detecting: peer could be v1 or v2</source>
         <extracomment>Explanatory text for "detecting" transport type.</extracomment>
         <translation>Обнаружение: узел может использовать версию протокола v1 или v2.</translation>
@@ -5820,6 +5910,10 @@ For more information on using this console, type %6.
     <message>
         <source>Verified Masternode</source>
         <translation>Проверенная мастернода</translation>
+    </message>
+    <message>
+        <source>Node window - [%1]</source>
+        <translation>Окно узла - [%1]</translation>
     </message>
     <message>
         <source>Yes</source>
@@ -6784,6 +6878,10 @@ For more information on using this console, type %6.
         <translation>Ключ оператора:</translation>
     </message>
     <message>
+        <source>The fee is paid from this address of your wallet.</source>
+        <translation>Комиссия оплачивается с этого адреса вашего кошелька.</translation>
+    </message>
+    <message>
         <source>Automatic uses the current operator payout, then the masternode payout. Select an address only to override that choice.</source>
         <translation>В автоматическом режиме используется текущий адрес выплат оператора, затем адрес выплат мастерноды. Выбирайте адрес, только чтобы переопределить этот выбор.</translation>
     </message>
@@ -6798,6 +6896,10 @@ For more information on using this console, type %6.
     <message>
         <source>Revoke</source>
         <translation>Отозвать</translation>
+    </message>
+    <message>
+        <source>Select a wallet address with funds to pay the transaction fee.</source>
+        <translation>Выберите адрес кошелька со средствами для оплаты комиссии за транзакцию.</translation>
     </message>
 </context>
 <context>
@@ -7159,12 +7261,21 @@ For more information on using this console, type %6.
     </message>
     <message>
         <source>Unsigned Transaction</source>
+        <comment>PSBT copied</comment>
         <extracomment>Caption of "PSBT has been copied" messagebox</extracomment>
         <translation>Неподписанная транзакция</translation>
     </message>
     <message>
         <source>The PSBT has been copied to the clipboard. You can also save it.</source>
         <translation>PSBT скопирована в буфер обмена. Вы также можете её сохранить.</translation>
+    </message>
+    <message>
+        <source>PSBT save failed</source>
+        <translation>Не удалось сохранить PSBT</translation>
+    </message>
+    <message>
+        <source>Failed to save PSBT to disk</source>
+        <translation>Не удалось сохранить PSBT на диск</translation>
     </message>
     <message>
         <source>PSBT saved to disk</source>
@@ -7287,6 +7398,10 @@ For more information on using this console, type %6.
     <message>
         <source>Transaction creation failed!</source>
         <translation>Не удалось создать транзакцию!</translation>
+    </message>
+    <message>
+        <source>The transaction was not sent: %1</source>
+        <translation>Транзакция не отправлена: %1</translation>
     </message>
     <message>
         <source>A fee higher than %1 is considered an absurdly high fee.</source>
@@ -7532,6 +7647,10 @@ For more information on using this console, type %6.
     <message>
         <source>Remove</source>
         <translation>Удалить</translation>
+    </message>
+    <message>
+        <source>Your coins are reserved for this row. Release them on the contribution page before removing it.</source>
+        <translation>Ваши монеты зарезервированы для этой строки. Прежде чем удалить её, освободите их на странице взноса.</translation>
     </message>
     <message>
         <source>Masternode settings</source>
@@ -7806,6 +7925,14 @@ For more information on using this console, type %6.
         <translation>Освободить мои монеты</translation>
     </message>
     <message>
+        <source>%1 is already the service address of a registered masternode. Every service address must be unique on the network.</source>
+        <translation>%1 уже является адресом сервиса зарегистрированной мастерноды. Каждый адрес сервиса должен быть уникальным в сети.</translation>
+    </message>
+    <message>
+        <source>Copy My Reply</source>
+        <translation>Копировать мой ответ</translation>
+    </message>
+    <message>
         <source>Shared masternode registered</source>
         <translation>Совместная мастернода зарегистрирована</translation>
     </message>
@@ -7890,24 +8017,12 @@ For more information on using this console, type %6.
         <translation>Этот кошелёк не может подписывать. Вы можете просматривать, но не участвовать.</translation>
     </message>
     <message>
-        <source>A shared masternode needs between %1 and %2 participants.</source>
-        <translation>Для совместной мастерноды нужно от %1 до %2 участников.</translation>
-    </message>
-    <message>
         <source>Enter a name for participant %1.</source>
         <translation>Введите имя участника %1.</translation>
     </message>
     <message>
         <source>The name "%1" is used twice.</source>
         <translation>Имя «%1» использовано дважды.</translation>
-    </message>
-    <message>
-        <source>Each share is at least %1.</source>
-        <translation>Каждая доля составляет не менее %1.</translation>
-    </message>
-    <message>
-        <source>The amounts add up to %1; they must be exactly %2.</source>
-        <translation>Суммы дают в итоге %1, а должны давать ровно %2.</translation>
     </message>
     <message>
         <source>Select the participant that is you.</source>
@@ -7922,14 +8037,6 @@ For more information on using this console, type %6.
         <translation>Введите корректный адрес для голосования (P2PKH).</translation>
     </message>
     <message>
-        <source>Set the early-exit penalty to 0 when there is no early period.</source>
-        <translation>Если начального периода нет, установите штраф за досрочный выход равным 0.</translation>
-    </message>
-    <message>
-        <source>The early-exit penalty must be less than the smallest share (%1).</source>
-        <translation>Штраф за досрочный выход должен быть меньше самой маленькой доли (%1).</translation>
-    </message>
-    <message>
         <source>Enter a valid owner address (P2PKH).</source>
         <translation>Введите корректный адрес владельца (P2PKH).</translation>
     </message>
@@ -7940,6 +8047,18 @@ For more information on using this console, type %6.
     <message>
         <source>Enter a valid reward address (P2PKH or P2SH), or leave it empty.</source>
         <translation>Введите корректный адрес вознаграждения (P2PKH или P2SH) или оставьте поле пустым.</translation>
+    </message>
+    <message>
+        <source>%1 already pays a refund or reward to this owner address. The owner address must differ from every refund and reward address.</source>
+        <translation>%1 уже использует этот адрес владельца для возврата или вознаграждения. Адрес владельца должен отличаться от каждого адреса возврата и вознаграждения.</translation>
+    </message>
+    <message>
+        <source>The refund address must differ from the voting address and every owner address.</source>
+        <translation>Адрес возврата должен отличаться от адреса для голосования и от каждого адреса владельца.</translation>
+    </message>
+    <message>
+        <source>%1 already uses this refund address. Every refund address must be unique.</source>
+        <translation>%1 уже использует этот адрес возврата. Каждый адрес возврата должен быть уникальным.</translation>
     </message>
     <message>
         <source>The reward address must differ from the voting address and every owner address.</source>
@@ -7980,6 +8099,10 @@ For more information on using this console, type %6.
     <message>
         <source>Retry</source>
         <translation>Повторить</translation>
+    </message>
+    <message>
+        <source>Reserve and Sign</source>
+        <translation>Зарезервировать и подписать</translation>
     </message>
     <message>
         <source>Sign and Copy Reply</source>
@@ -8050,8 +8173,16 @@ For more information on using this console, type %6.
         <translation>При нулевом штрафе начальный период ни на что не влияет: любой может в любой момент в одиночку расформировать мастерноду и ничего не заплатить.</translation>
     </message>
     <message>
+        <source>Choose your share…</source>
+        <translation>Выберите свою долю…</translation>
+    </message>
+    <message>
         <source>Share %1 of %2 — %3 — %4</source>
         <translation>Доля %1 из %2 — %3 — %4</translation>
+    </message>
+    <message>
+        <source>%1 (taken)</source>
+        <translation>%1 (занята)</translation>
     </message>
     <message>
         <source>Share %1 of %2 — %3 (you)</source>
@@ -8072,6 +8203,26 @@ For more information on using this console, type %6.
     <message>
         <source>Uses %1 (%2), with no change left over.</source>
         <translation>Используется %1 (%2), сдачи не остаётся.</translation>
+    </message>
+    <message>
+        <source>These coins pay %1 beyond your share, not the %2 Network fee shown below.</source>
+        <translation>Эти монеты оплачивают %1 сверх вашей доли, а не комиссию сети %2, указанную ниже.</translation>
+    </message>
+    <message>
+        <source>To change your addresses or the network fee, release the coins first.</source>
+        <translation>Чтобы изменить свои адреса или комиссию сети, сначала освободите монеты.</translation>
+    </message>
+    <message>
+        <source>To change your addresses, release the coins first.</source>
+        <translation>Чтобы изменить свои адреса, сначала освободите монеты.</translation>
+    </message>
+    <message>
+        <source>Uses %1 (%2) as reserved before; change %3 returns to the same address of yours.</source>
+        <translation>Используется %1 (%2), как было зарезервировано ранее; сдача %3 вернётся на тот же ваш адрес.</translation>
+    </message>
+    <message>
+        <source>Uses %1 (%2) as reserved before, with no change left over.</source>
+        <translation>Используется %1 (%2), как было зарезервировано ранее, сдачи не остаётся.</translation>
     </message>
     <message>
         <source>Everyone reviews these exact terms and approves once. Send the same message to all.</source>
@@ -8096,6 +8247,10 @@ For more information on using this console, type %6.
     <message>
         <source>Signs your %1 share. Nothing is broadcast by you.</source>
         <translation>Подписывает вашу долю %1. Вы ничего не отправляете в сеть.</translation>
+    </message>
+    <message>
+        <source>✓ Your approval covers every amount, address, key and exit term below, and none of them has changed since. Participant names, "Node run by" and the Identity section are notes it does not cover.</source>
+        <translation>✓ Ваше одобрение охватывает все суммы, адреса, ключи и условия выхода, указанные ниже, и с тех пор ни одно из них не изменилось. Имена участников, поле «Ноду запускает» и раздел «Идентификация» — это заметки, которые оно не охватывает.</translation>
     </message>
     <message>
         <source>You sent: %1 · Code %2 · %3</source>
@@ -8250,6 +8405,10 @@ For more information on using this console, type %6.
         <translation>Подписанный взнос</translation>
     </message>
     <message>
+        <source>All participants approved. Your coins were released, so nothing was signed. Press "Reserve and Sign" to reserve them again and continue.</source>
+        <translation>Все участники дали одобрение. Ваши монеты были освобождены, поэтому ничего не подписано. Нажмите «Зарезервировать и подписать», чтобы снова зарезервировать их и продолжить.</translation>
+    </message>
+    <message>
         <source>Unlock the terms?</source>
         <translation>Разблокировать условия?</translation>
     </message>
@@ -8266,16 +8425,16 @@ For more information on using this console, type %6.
         <translation>Участники: %1</translation>
     </message>
     <message>
+        <source>Transaction ID: %1</source>
+        <translation>ID транзакции: %1</translation>
+    </message>
+    <message>
         <source>Confirm shared masternode registration</source>
         <translation>Подтвердите регистрацию совместной мастерноды</translation>
     </message>
     <message>
         <source>Broadcast this shared masternode registration?</source>
         <translation>Отправить в сеть регистрацию этой совместной мастерноды?</translation>
-    </message>
-    <message>
-        <source>Session %1 · Code %2</source>
-        <translation>Сессия %1 · Код %2</translation>
     </message>
     <message>
         <source>Broadcast failed: %1</source>
@@ -8322,8 +8481,32 @@ For more information on using this console, type %6.
         <translation>Не удалось открыть %1 для чтения.</translation>
     </message>
     <message>
+        <source>These approvals carry no transaction of their own. Paste them into the window that is collecting approvals for it.</source>
+        <translation>Эти одобрения не содержат самой транзакции. Вставьте их в окно, где для неё собираются одобрения.</translation>
+    </message>
+    <message>
         <source>This message is about an existing masternode. Open it from the Masternodes list.</source>
         <translation>Это сообщение относится к существующей мастерноде. Откройте его из списка мастернод.</translation>
+    </message>
+    <message>
+        <source>These approvals are for a registration whose terms are locked. Open the session that collects its approvals first.</source>
+        <translation>Эти одобрения относятся к регистрации с зафиксированными условиями. Сначала откройте сессию, в которой собираются её одобрения.</translation>
+    </message>
+    <message>
+        <source>This registration already has every approval.</source>
+        <translation>У этой регистрации уже есть все одобрения.</translation>
+    </message>
+    <message>
+        <source>An approval is missing its share number or its signature.</source>
+        <translation>В одобрении отсутствует номер доли или подпись.</translation>
+    </message>
+    <message>
+        <source>An approval has an unreadable share number.</source>
+        <translation>В одобрении нечитаемый номер доли.</translation>
+    </message>
+    <message>
+        <source>Received %1 from the console</source>
+        <translation>Из консоли получено %1</translation>
     </message>
     <message>
         <source>Signatures not counted</source>
@@ -8334,8 +8517,32 @@ For more information on using this console, type %6.
         <translation>Получено: %1 · Код %2</translation>
     </message>
     <message>
+        <source>This newer invitation changes your share (%1), so it was not loaded. If you agreed to that change, close this window and open the new invitation to review it. Otherwise ask %2 to send an invitation with your share unchanged.</source>
+        <translation>Это более новое приглашение меняет вашу долю (%1), поэтому оно не загружено. Если вы согласились на это изменение, закройте это окно и откройте новое приглашение, чтобы проверить его. В противном случае запросите приглашение, в котором ваша доля не изменена. Кого спросить: %2.</translation>
+    </message>
+    <message>
+        <source>This newer invitation gives %1's share an owner address from this wallet, so it was not loaded. Ask %2 to send an invitation in which only your own share uses this wallet's addresses.</source>
+        <translation>Это более новое приглашение назначает для доли «%1» адрес владельца из этого кошелька, поэтому оно не загружено. Запросите приглашение, в котором адреса этого кошелька использует только ваша собственная доля. Кого спросить: %2.</translation>
+    </message>
+    <message>
+        <source>Loaded the newer invitation; your share is unchanged. Review it, then send your details again.</source>
+        <translation>Загружено более новое приглашение; ваша доля не изменилась. Проверьте его, а затем отправьте свои данные ещё раз.</translation>
+    </message>
+    <message>
+        <source>This invitation is older than the one you already have, so it was not loaded. Ask %1 for the latest invitation.</source>
+        <translation>Это приглашение старше того, которое у вас уже есть, поэтому оно не загружено. Запросите последнее приглашение. Кого спросить: %1.</translation>
+    </message>
+    <message>
         <source>This reply is older than your current terms (Code %1; yours is %2). Ask the sender to paste your latest message and reply again.</source>
         <translation>Этот ответ старше ваших текущих условий (код %1; у вас %2). Попросите отправителя вставить ваше последнее сообщение и ответить снова.</translation>
+    </message>
+    <message>
+        <source>This newer copy changes your share (%1), so it was not loaded. If you agreed to that change, close this window and open the copy again to review it. Otherwise ask %2 to send a copy with your share unchanged.</source>
+        <translation>Эта более новая копия меняет вашу долю (%1), поэтому она не загружена. Если вы согласились на это изменение, закройте это окно и снова откройте копию, чтобы проверить её. В противном случае запросите копию, в которой ваша доля не изменена. Кого спросить: %2.</translation>
+    </message>
+    <message>
+        <source>whoever sent it</source>
+        <translation>того, кто её прислал</translation>
     </message>
     <message>
         <source>Received %1's %2 · Code %3</source>
@@ -8344,6 +8551,14 @@ For more information on using this console, type %6.
     <message>
         <source>This wallet needs at least %1 spendable to fund your %2 share.</source>
         <translation>Чтобы профинансировать вашу долю %2, в этом кошельке должно быть доступно для траты не менее %1.</translation>
+    </message>
+    <message>
+        <source>%1 has already been taken by another participant.</source>
+        <translation>%1: эту долю уже занял другой участник.</translation>
+    </message>
+    <message>
+        <source>The owner address must belong to this wallet.</source>
+        <translation>Адрес владельца должен принадлежать этому кошельку.</translation>
     </message>
     <message>
         <source>Release your coins?</source>
@@ -8476,9 +8691,408 @@ For more information on using this console, type %6.
         <source>Approved %1 with this wallet.</source>
         <translation>Одобрено %1 с помощью этого кошелька.</translation>
     </message>
+</context>
+<context>
+    <name>SharedMnRegistrationTxDialog</name>
     <message>
-        <source>Shared masternodes need the v24 upgrade, which is not active on this network yet.</source>
-        <translation>Для совместных мастернод нужно обновление v24, которое в этой сети ещё не активировано.</translation>
+        <source>Shared Masternode Registration</source>
+        <translation>Регистрация совместной мастерноды</translation>
+    </message>
+    <message>
+        <source>Shared masternode registration</source>
+        <translation>Регистрация совместной мастерноды</translation>
+    </message>
+    <message>
+        <source>A registration prepared with "protx shared_register_prepare". Check every term below before you approve it: your approval and your funding commit to exactly this transaction.</source>
+        <translation>Регистрация, подготовленная командой «protx shared_register_prepare». Прежде чем одобрить её, проверьте каждое условие ниже: ваше одобрение и ваше финансирование относятся именно к этой транзакции.</translation>
+    </message>
+    <message>
+        <source>Approvals</source>
+        <translation>Одобрения</translation>
+    </message>
+    <message>
+        <source>Paste</source>
+        <translation>Вставить</translation>
+    </message>
+    <message>
+        <source>Paste approvals from "protx shared_sign", or a copy of this registration that has come further</source>
+        <translation>Вставить одобрения из «protx shared_sign» или копию этой регистрации, продвинувшуюся дальше</translation>
+    </message>
+    <message>
+        <source>Copy Approval</source>
+        <translation>Копировать одобрение</translation>
+    </message>
+    <message>
+        <source>Copy this wallet's approval in the form "protx shared_sign" returns; its signatures go into "protx shared_combine"</source>
+        <translation>Копировать одобрение этого кошелька в том виде, в котором его возвращает «protx shared_sign»; подписи из него передаются в «protx shared_combine»</translation>
+    </message>
+    <message>
+        <source>Copy Transaction</source>
+        <translation>Копировать транзакцию</translation>
+    </message>
+    <message>
+        <source>Copy the registration as it stands, to pass it on</source>
+        <translation>Копировать регистрацию в её текущем виде, чтобы передать её дальше</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Закрыть</translation>
+    </message>
+    <message>
+        <source>That message is too large to be a shared masternode message.</source>
+        <translation>Это сообщение слишком велико для сообщения о совместной мастерноде.</translation>
+    </message>
+    <message>
+        <source>These approvals are for a change to a registered masternode. Open them from the Masternodes list.</source>
+        <translation>Эти одобрения относятся к изменению зарегистрированной мастерноды. Откройте их из списка мастернод.</translation>
+    </message>
+    <message>
+        <source>This message is not about this registration.</source>
+        <translation>Это сообщение не относится к этой регистрации.</translation>
+    </message>
+    <message>
+        <source>This is not a valid transaction.</source>
+        <translation>Это не корректная транзакция.</translation>
+    </message>
+    <message>
+        <source>This transaction is not a shared masternode registration.</source>
+        <translation>Эта транзакция не является регистрацией совместной мастерноды.</translation>
+    </message>
+    <message>
+        <source>The network would reject this registration (%1). Ask whoever prepared it for a new one.</source>
+        <translation>Сеть отклонила бы эту регистрацию (%1). Попросите того, кто её подготовил, составить новую.</translation>
+    </message>
+    <message>
+        <source>This registration does not pay the shared collateral to exactly the output its terms name. Ask whoever prepared it for a new one.</source>
+        <translation>Эта регистрация не выплачивает совместный залог именно на тот выход, который указан в её условиях. Попросите того, кто её подготовил, составить новую.</translation>
+    </message>
+    <message>
+        <source>This is a different registration, or one whose terms or funding changed. Approvals given for one never apply to the other; open it in a window of its own.</source>
+        <translation>Это другая регистрация либо регистрация, у которой изменились условия или финансирование. Одобрения, данные для одной, никогда не действуют для другой; откройте её в отдельном окне.</translation>
+    </message>
+    <message>
+        <source>This copy differs from the registration here in details its approvals do not cover. Keep the one here and ask whoever sent it for a fresh copy.</source>
+        <translation>Эта копия отличается от открытой здесь регистрации в деталях, которые не охвачены одобрениями. Оставьте ту, что открыта здесь, и попросите отправителя прислать новую копию.</translation>
+    </message>
+    <message>
+        <source>Received the registration · %1 of %2 approved</source>
+        <translation>Регистрация получена · одобрили: %1 из %2</translation>
+    </message>
+    <message>
+        <source>Paste the registration itself before pasting approvals.</source>
+        <translation>Сначала вставьте саму регистрацию, а потом одобрения.</translation>
+    </message>
+    <message>
+        <source>An approval is missing its share number or its signature.</source>
+        <translation>В одобрении отсутствует номер доли или подпись.</translation>
+    </message>
+    <message>
+        <source>An approval has an unreadable share number.</source>
+        <translation>В одобрении нечитаемый номер доли.</translation>
+    </message>
+    <message>
+        <source>An approval names share index %1, which this registration does not have.</source>
+        <translation>В одобрении указан индекс доли %1, которого нет в этой регистрации.</translation>
+    </message>
+    <message>
+        <source>The approval for share %1 does not match this registration. It was made for different terms; ask its owner to approve this one.</source>
+        <translation>Одобрение для доли %1 не соответствует этой регистрации. Оно было дано для других условий; попросите владельца доли одобрить эту регистрацию.</translation>
+    </message>
+    <message>
+        <source>Share %1 already has a different approval.</source>
+        <translation>У доли %1 уже есть другое одобрение.</translation>
+    </message>
+    <message>
+        <source>Received %1 · %2 of %3 approved</source>
+        <translation>Получено %1 · одобрили: %2 из %3</translation>
+    </message>
+    <message>
+        <source>Already received · %1 of %2 approved</source>
+        <translation>Уже получено · одобрили: %1 из %2</translation>
+    </message>
+    <message>
+        <source>Share %1 carries your owner key, but its refund goes to %2, which is not in this wallet.</source>
+        <translation>В доле %1 указан ваш ключ владельца, но её возврат поступает на %2, а этого адреса нет в этом кошельке.</translation>
+    </message>
+    <message>
+        <source>Share %1 carries your owner key, but its rewards go to %2, which is not in this wallet.</source>
+        <translation>В доле %1 указан ваш ключ владельца, но её вознаграждения поступают на %2, а этого адреса нет в этом кошельке.</translation>
+    </message>
+    <message>
+        <source>None of the shares in this registration has its owner key in this wallet, so nothing here says what this wallet's coins pay for. Do not fund it: ask whoever prepared it to put your share in the table.</source>
+        <translation>Ни у одной из долей этой регистрации нет ключа владельца в этом кошельке, поэтому здесь ничто не показывает, за что платят монеты этого кошелька. Не финансируйте её: попросите того, кто её подготовил, внести вашу долю в таблицу.</translation>
+    </message>
+    <message>
+        <source>This wallet counts more coins going into this transaction than can exist, so its records of these coins conflict and what it spends cannot be checked. Do not sign it.</source>
+        <translation>По данным этого кошелька, в эту транзакцию входит больше монет, чем может существовать; значит, его записи об этих монетах противоречат друг другу и проверить, что он тратит, невозможно. Не подписывайте её.</translation>
+    </message>
+    <message>
+        <source>This transaction spends %1 of this wallet's coins for %2 of shares, but returns only %3 of change to this wallet. Do not sign it; ask whoever prepared it for a new transaction.</source>
+        <translation>Эта транзакция тратит монеты этого кошелька на сумму %1 для долей на сумму %2, но возвращает на этот кошелёк сдачу всего %3. Не подписывайте её; попросите того, кто её подготовил, составить новую транзакцию.</translation>
+    </message>
+    <message>
+        <source>This wallet is watch-only and cannot sign.</source>
+        <translation>Этот кошелёк предназначен только для просмотра и не может подписывать.</translation>
+    </message>
+    <message>
+        <source>%1
+
+Approve only if that address is yours, for example on a hardware wallet. Approve anyway?</source>
+        <translation>%1
+
+Одобряйте, только если этот адрес ваш, например находится на аппаратном кошельке. Всё равно одобрить?</translation>
+    </message>
+    <message>
+        <source>Approve</source>
+        <translation>Одобрить</translation>
+    </message>
+    <message>
+        <source>Approving failed: %1</source>
+        <translation>Не удалось одобрить: %1</translation>
+    </message>
+    <message>
+        <source>the wallet stayed locked.</source>
+        <translation>кошелёк остался заблокированным.</translation>
+    </message>
+    <message>
+        <source>Approved. Press "Copy Approval" and send it to whoever collects the approvals.</source>
+        <translation>Одобрено. Нажмите «Копировать одобрение» и отправьте его тому, кто собирает одобрения.</translation>
+    </message>
+    <message>
+        <source>another operation is still running.</source>
+        <translation>другая операция всё ещё выполняется.</translation>
+    </message>
+    <message>
+        <source>Sign %1 of this wallet's coins into this registration? %2 goes in and %3 comes back as change.</source>
+        <translation>Подписать монеты этого кошелька (%1) для этой регистрации? Вносится %2, возвращается сдачей %3.</translation>
+    </message>
+    <message>
+        <source>Sign funding</source>
+        <translation>Подписать финансирование</translation>
+    </message>
+    <message>
+        <source>Signing failed: %1</source>
+        <translation>Не удалось подписать: %1</translation>
+    </message>
+    <message>
+        <source>The signed transaction is not the one you reviewed. Do not use it.</source>
+        <translation>Подписанная транзакция не та, которую вы проверяли. Не используйте её.</translation>
+    </message>
+    <message>
+        <source>The wallet signed an input this review did not count. Close this window and review the registration again.</source>
+        <translation>Кошелёк подписал вход, который не был учтён при этой проверке. Закройте это окно и проверьте регистрацию ещё раз.</translation>
+    </message>
+    <message>
+        <source>the wallet could not sign any of its inputs; they may already be spent.</source>
+        <translation>кошелёк не смог подписать ни один из своих входов; возможно, они уже потрачены.</translation>
+    </message>
+    <message>
+        <source>Every funding input is signed. Press "Broadcast" to send the registration.</source>
+        <translation>Все входы для финансирования подписаны. Нажмите «Отправить в сеть», чтобы отправить регистрацию.</translation>
+    </message>
+    <message>
+        <source>Signed. Press "Copy Transaction" and pass it on to whoever signs the next inputs.</source>
+        <translation>Подписано. Нажмите «Копировать транзакцию» и передайте её тому, кто подписывает следующие входы.</translation>
+    </message>
+    <message>
+        <source>Broadcast failed: %1</source>
+        <translation>Не удалось отправить в сеть: %1</translation>
+    </message>
+    <message>
+        <source>The registration was sent. Transaction: %1</source>
+        <translation>Регистрация отправлена. Транзакция: %1</translation>
+    </message>
+    <message>
+        <source>Copied this wallet's approval.</source>
+        <translation>Одобрение этого кошелька скопировано.</translation>
+    </message>
+    <message>
+        <source>Copied the registration transaction.</source>
+        <translation>Транзакция регистрации скопирована.</translation>
+    </message>
+    <message>
+        <source>✓ in this wallet</source>
+        <translation>✓ в этом кошельке</translation>
+    </message>
+    <message>
+        <source>Share %1 — %2 (%3%)</source>
+        <translation>Доля %1 — %2 (%3%)</translation>
+    </message>
+    <message>
+        <source>(you)</source>
+        <translation>(вы)</translation>
+    </message>
+    <message>
+        <source>Owner:</source>
+        <translation>Владелец:</translation>
+    </message>
+    <message>
+        <source>Refund:</source>
+        <translation>Возврат:</translation>
+    </message>
+    <message>
+        <source>Reward:</source>
+        <translation>Вознаграждение:</translation>
+    </message>
+    <message>
+        <source>same as refund</source>
+        <translation>как адрес возврата</translation>
+    </message>
+    <message>
+        <source>Participants</source>
+        <translation>Участники</translation>
+    </message>
+    <message>
+        <source>Not set — set later with a service update</source>
+        <translation>Не задан: можно задать позже обновлением сервиса</translation>
+    </message>
+    <message>
+        <source>Type:</source>
+        <translation>Тип:</translation>
+    </message>
+    <message>
+        <source>Evolution masternode</source>
+        <translation>Мастернода Evolution</translation>
+    </message>
+    <message>
+        <source>Regular</source>
+        <translation>Обычная</translation>
+    </message>
+    <message>
+        <source>Core P2P:</source>
+        <translation>Core P2P:</translation>
+    </message>
+    <message>
+        <source>Platform P2P:</source>
+        <translation>P2P платформы:</translation>
+    </message>
+    <message>
+        <source>Platform HTTPS:</source>
+        <translation>HTTPS платформы:</translation>
+    </message>
+    <message>
+        <source>Platform node ID:</source>
+        <translation>ID узла платформы:</translation>
+    </message>
+    <message>
+        <source>Service:</source>
+        <translation>Сервис:</translation>
+    </message>
+    <message>
+        <source>Operator key:</source>
+        <translation>Ключ оператора:</translation>
+    </message>
+    <message>
+        <source>Voting address:</source>
+        <translation>Адрес для голосования:</translation>
+    </message>
+    <message>
+        <source>Operator reward:</source>
+        <translation>Вознаграждение оператора:</translation>
+    </message>
+    <message>
+        <source>Masternode</source>
+        <translation>Мастернода</translation>
+    </message>
+    <message>
+        <source>Early period:</source>
+        <translation>Начальный период:</translation>
+    </message>
+    <message>
+        <source>%1 blocks (%2)</source>
+        <translation>%1 блоков (%2)</translation>
+    </message>
+    <message>
+        <source>Early-exit penalty:</source>
+        <translation>Штраф за досрочный выход:</translation>
+    </message>
+    <message>
+        <source>⚠ There is no early-exit penalty: any participant can force an early exit at no cost beyond the transaction fee.</source>
+        <translation>⚠ Штрафа за досрочный выход нет: любой участник может принудительно добиться досрочного выхода без каких-либо затрат, кроме комиссии за транзакцию.</translation>
+    </message>
+    <message>
+        <source>Exit terms</source>
+        <translation>Условия выхода</translation>
+    </message>
+    <message>
+        <source>This wallet pays:</source>
+        <translation>Этот кошелёк платит:</translation>
+    </message>
+    <message>
+        <source>nothing</source>
+        <translation>ничего</translation>
+    </message>
+    <message>
+        <source>%1 (%2 in, %3 change back)</source>
+        <translation>%1 (вносится %2, сдача %3)</translation>
+    </message>
+    <message>
+        <source>Inputs:</source>
+        <translation>Входы:</translation>
+    </message>
+    <message>
+        <source>%1, %2 signed</source>
+        <translation>%1, подписано: %2</translation>
+    </message>
+    <message>
+        <source>shared collateral</source>
+        <translation>совместный залог</translation>
+    </message>
+    <message>
+        <source>Outputs:</source>
+        <translation>Выходы:</translation>
+    </message>
+    <message>
+        <source>⚠ This transaction carries a lock time (%1); it cannot confirm before that block height or time.</source>
+        <translation>⚠ У этой транзакции есть время блокировки (%1); она не может быть подтверждена раньше этой высоты блока или этого времени.</translation>
+    </message>
+    <message>
+        <source>⚠ An input carries a relative lock; the transaction cannot confirm until that input's coin is old enough.</source>
+        <translation>⚠ У одного из входов есть относительная блокировка; транзакция не может быть подтверждена, пока монета этого входа не достигнет нужного возраста.</translation>
+    </message>
+    <message>
+        <source>Funding</source>
+        <translation>Финансирование</translation>
+    </message>
+    <message>
+        <source>Share %1</source>
+        <translation>Доля %1</translation>
+    </message>
+    <message>
+        <source>Approved</source>
+        <translation>Одобрено</translation>
+    </message>
+    <message>
+        <source>%1 of %2 approved</source>
+        <translation>одобрили: %1 из %2</translation>
+    </message>
+    <message>
+        <source>Waiting for Approvals</source>
+        <translation>Ожидание одобрений</translation>
+    </message>
+    <message>
+        <source>Paste the other participants' approvals, or send yours to whoever collects them.</source>
+        <translation>Вставьте одобрения других участников или отправьте своё тому, кто их собирает.</translation>
+    </message>
+    <message>
+        <source>Sign Funding</source>
+        <translation>Подписать финансирование</translation>
+    </message>
+    <message>
+        <source>Waiting for Funding</source>
+        <translation>Ожидание финансирования</translation>
+    </message>
+    <message>
+        <source>Pass the transaction on to the participants whose inputs are still unsigned.</source>
+        <translation>Передайте транзакцию участникам, чьи входы ещё не подписаны.</translation>
+    </message>
+    <message>
+        <source>Broadcast</source>
+        <translation>Отправить в сеть</translation>
+    </message>
+    <message>
+        <source>Sent</source>
+        <translation>Отправлено</translation>
     </message>
 </context>
 <context>
@@ -8527,8 +9141,12 @@ For more information on using this console, type %6.
         <translation>Это сообщение не является сообщением о совместной мастерноде.</translation>
     </message>
     <message>
-        <source>This transaction is not a shared masternode dissolution.</source>
-        <translation>Эта транзакция не является расформированием совместной мастерноды.</translation>
+        <source>This transaction is not a shared masternode registration or dissolution.</source>
+        <translation>Эта транзакция не является регистрацией или расформированием совместной мастерноды.</translation>
+    </message>
+    <message>
+        <source>✓ in this wallet</source>
+        <translation>✓ в этом кошельке</translation>
     </message>
     <message>
         <source>unnamed</source>
@@ -8625,6 +9243,26 @@ For more information on using this console, type %6.
     <message>
         <source>Exit terms</source>
         <translation>Условия выхода</translation>
+    </message>
+    <message>
+        <source>cannot be valued on this node yet</source>
+        <translation>пока нельзя оценить на этом узле</translation>
+    </message>
+    <message>
+        <source>no coins reserved yet</source>
+        <translation>монеты ещё не зарезервированы</translation>
+    </message>
+    <message>
+        <source>%1 (%2 in, %3 change back)</source>
+        <translation>%1 (вносится %2, сдача %3)</translation>
+    </message>
+    <message>
+        <source>⚠ That is at least %1 more than your %2 share. Do not approve unless you meant to pay it.</source>
+        <translation>⚠ Это как минимум на %1 больше вашей доли %2. Не одобряйте, если вы не собирались платить эту сумму.</translation>
+    </message>
+    <message>
+        <source>Your contribution:</source>
+        <translation>Ваш взнос:</translation>
     </message>
     <message>
         <source>Contributions:</source>
@@ -9726,6 +10364,10 @@ For more information on using this console, type %6.
         <translation>Адрес выплат оператора:</translation>
     </message>
     <message>
+        <source>The fee is paid from this address of your wallet.</source>
+        <translation>Комиссия оплачивается с этого адреса вашего кошелька.</translation>
+    </message>
+    <message>
         <source>Automatic uses the current operator payout, then the masternode payout. Select an address only to override that choice.</source>
         <translation>В автоматическом режиме используется текущий адрес выплат оператора, затем адрес выплат мастерноды. Выбирайте адрес, только чтобы переопределить этот выбор.</translation>
     </message>
@@ -9744,6 +10386,10 @@ For more information on using this console, type %6.
     <message>
         <source>Send Update</source>
         <translation>Отправить обновление</translation>
+    </message>
+    <message>
+        <source>Select a wallet address with funds to pay the transaction fee.</source>
+        <translation>Выберите адрес кошелька со средствами для оплаты комиссии за транзакцию.</translation>
     </message>
     <message>
         <source>Enter a valid Platform node ID (40 hexadecimal characters).</source>
@@ -10265,6 +10911,10 @@ Unable to restore backup of wallet.</source>
         <translation>-maxmempool должно быть минимум %d МБ</translation>
     </message>
     <message>
+        <source>A fatal internal error occurred, see debug.log for details</source>
+        <translation>Произошла критическая ошибка, подробности смотрите в файле debug.log</translation>
+    </message>
+    <message>
         <source>Cannot set -forcednsseed to true when setting -dnsseed to false.</source>
         <translation>Невозможно установить -forcednsseed в true, когда -dnsseed установлен в false.</translation>
     </message>
@@ -10297,14 +10947,6 @@ Unable to restore backup of wallet.</source>
         <translation>Ошибка: невозможно извлечь адрес назначения из сгенерированного scriptpubkey</translation>
     </message>
     <message>
-        <source>Error: Could not add watchonly tx to watchonly wallet</source>
-        <translation>Ошибка: не удалось добавить транзакцию только для просмотра в кошелёк только для просмотра</translation>
-    </message>
-    <message>
-        <source>Error: Could not delete watchonly transactions</source>
-        <translation>Ошибка: не удалось удалить транзакции только для просмотра</translation>
-    </message>
-    <message>
         <source>Error: Couldn't create cursor into database</source>
         <translation>Ошибка: Не удалось создать cursor в базе данных</translation>
     </message>
@@ -10335,10 +10977,6 @@ Unable to restore backup of wallet.</source>
     <message>
         <source>Error: No addresses available.</source>
         <translation>Ошибка: Нет доступных адресов.</translation>
-    </message>
-    <message>
-        <source>Error: Not all watchonly txs could be deleted</source>
-        <translation>Ошибка: удалось удалить не все транзакции только для просмотра</translation>
     </message>
     <message>
         <source>Error: This wallet already uses SQLite</source>
@@ -10377,18 +11015,6 @@ Unable to restore backup of wallet.</source>
         <translation>Не удалось удалить резервную копию, ошибка: %s</translation>
     </message>
     <message>
-        <source>Failed to finish interrupted invalid snapshot cleanup.</source>
-        <translation>Не удалось завершить прерванную очистку недопустимого снимка.</translation>
-    </message>
-    <message>
-        <source>Failed to finish interrupted snapshot marker promotion.</source>
-        <translation>Не удалось завершить прерванное повышение маркера снимка.</translation>
-    </message>
-    <message>
-        <source>Failed to inspect interrupted snapshot cleanup: %s</source>
-        <translation>Не удалось проверить прерванную очистку снимка: %s</translation>
-    </message>
-    <message>
         <source>Failed to recover interrupted snapshot cleanup: %s</source>
         <translation>Не удалось восстановить прерванную очистку снимка: %s</translation>
     </message>
@@ -10419,14 +11045,6 @@ Unable to restore backup of wallet.</source>
     <message>
         <source>Insufficient dbcache for block verification</source>
         <translation>Недостаточно dbcache для проверки блоков</translation>
-    </message>
-    <message>
-        <source>Interrupted snapshot cleanup has inconsistent coins and EvoDB tips.</source>
-        <translation>У прерванной очистки снимка несогласованные вершины монет и EvoDB.</translation>
-    </message>
-    <message>
-        <source>Interrupted snapshot cleanup is missing its snapshot EvoDB marker.</source>
-        <translation>У прерванной очистки снимка отсутствует маркер EvoDB снимка.</translation>
     </message>
     <message>
         <source>Invalid P2P permission: '%s'</source>
@@ -10513,10 +11131,6 @@ Unable to restore backup of wallet.</source>
         <translation>Режим обрезки несовместим с -addressindex.</translation>
     </message>
     <message>
-        <source>Prune mode is incompatible with -disablegovernance=false.</source>
-        <translation>Режим удаления блоков не совместим с -disablegovernance=false.</translation>
-    </message>
-    <message>
         <source>Prune mode is incompatible with -spentindex.</source>
         <translation>Режим обрезки несовместим с -spentindex.</translation>
     </message>
@@ -10561,10 +11175,6 @@ Unable to restore backup of wallet.</source>
         <translation>Подписант вернул ошибку: %s</translation>
     </message>
     <message>
-        <source>Snapshot chainstate EvoDB marker is missing. Reindex is required.</source>
-        <translation>Отсутствует маркер EvoDB состояния цепочки снимка. Требуется переиндексация.</translation>
-    </message>
-    <message>
         <source>Specified -walletdir "%s" does not exist</source>
         <translation>Указанный -walletdir "%s" не существует</translation>
     </message>
@@ -10587,10 +11197,6 @@ Unable to restore backup of wallet.</source>
     <message>
         <source>There is no ScriptPubKeyManager for this address</source>
         <translation>Для этого адреса нет ScriptPubKeyManager</translation>
-    </message>
-    <message>
-        <source>This is expected because you are running a pruned node.</source>
-        <translation>Это ожидаемо, поскольку Ваш узел работает в режиме удаления блоков.</translation>
     </message>
     <message>
         <source>This is the minimum transaction fee you pay on every transaction.</source>
@@ -10701,10 +11307,6 @@ Unable to restore backup of wallet.</source>
         <translation>Ошибка загрузки кошелька. Для работы кошелька требуется загрузка блоков, а текущее программное обеспечение не поддерживает загрузку кошельков во время загрузки блоков вне порядка при использовании снимков assumeutxo. Кошелек должен успешно загрузиться после того, как синхронизация ноды достигнет высоты %s.</translation>
     </message>
     <message>
-        <source>Error reading %s! All keys read correctly, but transaction data or address book entries might be missing or incorrect.</source>
-        <translation>Ошибка чтения %s! Все ключи прочитаны верно, но данные транзакций или записи адресной книги могут отсутствовать или быть неправильными.</translation>
-    </message>
-    <message>
         <source>Error reading %s! Transaction data may be missing or incorrect. Rescanning wallet.</source>
         <translation>Ошибка чтения %s! Данные транзакций могут отсутствовать или быть неверными. Повторное сканирование кошелька.</translation>
     </message>
@@ -10801,10 +11403,6 @@ Unable to restore backup of wallet.</source>
         <translation>Получатели на Platform нельзя сочетать с другой полезной нагрузкой специальной транзакции</translation>
     </message>
     <message>
-        <source>Please check that your computer's date and time are correct! If your clock is wrong, %s will not work properly.</source>
-        <translation>Пожалуйста, убедитесь что дата и время на Вашем компьютере выставлены правильно! %s не сможет работать корректно, если часы настроены неверно.</translation>
-    </message>
-    <message>
         <source>Please contribute if you find %s useful. Visit %s for further information about the software.</source>
         <translation>Пожалуйста, поддержите нас, если считаете %s полезным. Посетите %s для дополнительной информации.</translation>
     </message>
@@ -10819,10 +11417,6 @@ Unable to restore backup of wallet.</source>
     <message>
         <source>The automatic Tor onion service cannot use a wildcard onion bind because the Tor daemon wouldn't be able to forward incoming connections to us. Use a specific address such as -bind=127.0.0.1:&lt;port&gt;=onion, or disable the service with -listenonion=0.</source>
         <translation>Автоматическая служба Tor onion не может использовать универсальную привязку onion, потому что демон Tor не сможет перенаправлять к нам входящие подключения. Используйте конкретный адрес, например -bind=127.0.0.1:&lt;порт&gt;=onion, или отключите службу с помощью -listenonion=0.</translation>
-    </message>
-    <message>
-        <source>The automatic Tor onion service requires a dedicated onion bind. Use a specific address such as -bind=127.0.0.1:&lt;port&gt;=onion, or disable the service with -listenonion=0.</source>
-        <translation>Автоматической службе Tor onion нужна отдельная привязка onion. Используйте конкретный адрес, например -bind=127.0.0.1:&lt;порт&gt;=onion, или отключите службу с помощью -listenonion=0.</translation>
     </message>
     <message>
         <source>The inputs size exceeds the maximum weight. Please try sending a smaller amount or manually consolidating your wallet's UTXOs</source>
@@ -10843,10 +11437,6 @@ Unable to restore backup of wallet.</source>
     <message>
         <source>This is the transaction fee you may pay when fee estimates are not available.</source>
         <translation>Это комиссия, которую Вы заплатите при отправке транзакции, если расчет комиссии не доступен.</translation>
-    </message>
-    <message>
-        <source>Transaction index can't be disabled with governance validation enabled. Either start with -disablegovernance command line switch or enable transaction index.</source>
-        <translation>Индекс транзакций нельзя отключить при включённой проверке управления. Либо запустите с параметром командной строки -disablegovernance, либо включите индекс транзакций.</translation>
     </message>
     <message>
         <source>Transaction is non-standard (%s) and would not relay; sending to Platform addresses currently requires a node started with -acceptnonstdtxn=1</source>
@@ -10941,10 +11531,6 @@ Please try running the latest software version.
     <message>
         <source>-statsduration cannot be configured with a negative value.</source>
         <translation>-statsduration не может использовать отрицательное значение.</translation>
-    </message>
-    <message>
-        <source>A fatal internal error occurred, see debug.log for details</source>
-        <translation>Произошла критическая ошибка, подробности смотрите в файле debug.log</translation>
     </message>
     <message>
         <source>Block verification was interrupted</source>
@@ -11123,12 +11709,148 @@ Please try running the latest software version.
         <translation>Установлено очень большое значение %s! Комиссия такого размера может быть уплачена при проведении отдельной транзакции.</translation>
     </message>
     <message>
+        <source>-blockcompression=%d: levels above %d cost much more CPU per block for no measurable gain.</source>
+        <translation>-blockcompression=%d: уровни выше %d требуют гораздо больше ресурсов процессора на каждый блок без ощутимого выигрыша.</translation>
+    </message>
+    <message>
+        <source>An assumeutxo snapshot chainstate is in use, which a masternode cannot run on. Restart without -masternodeblsprivkey until the snapshot has been validated and a restart has promoted it.</source>
+        <translation>Используется состояние цепочки снимка assumeutxo, на котором мастернода работать не может. Перезапустите без -masternodeblsprivkey и работайте так, пока снимок не будет проверен, а перезапуск не повысит его до основного состояния.</translation>
+    </message>
+    <message>
+        <source>An assumeutxo snapshot chainstate is in use, which a node watching quorums cannot run on. Restart without -watchquorums until the snapshot has been validated and a restart has promoted it.</source>
+        <translation>Используется состояние цепочки снимка assumeutxo, на котором узел, наблюдающий за кворумами, работать не может. Перезапустите без -watchquorums и работайте так, пока снимок не будет проверен, а перезапуск не повысит его до основного состояния.</translation>
+    </message>
+    <message>
+        <source>An assumeutxo snapshot chainstate is in use, which pruning would break. Restart without -prune until the snapshot has been validated and a restart has promoted it.</source>
+        <translation>Используется состояние цепочки снимка assumeutxo, которое было бы нарушено удалением блоков. Перезапустите без -prune и работайте так, пока снимок не будет проверен, а перезапуск не повысит его до основного состояния.</translation>
+    </message>
+    <message>
         <source>Cannot provide specific connections and have addrman find outgoing connections at the same time.</source>
         <translation>Одновременное указание конкретных соединений и использование addrman для поиска исходящих соединений не допускается.</translation>
     </message>
     <message>
+        <source>Error reading %s! All keys read correctly, but transaction data or address metadata may be missing or incorrect.</source>
+        <translation>Ошибка чтения %s! Все ключи прочитаны верно, но данные транзакций или метаданные адресов могут отсутствовать или быть неверными.</translation>
+    </message>
+    <message>
+        <source>Error starting/committing db txn for wallet transactions removal process</source>
+        <translation>Ошибка при начале или фиксации транзакции БД для удаления транзакций кошелька</translation>
+    </message>
+    <message>
+        <source>Failed to remove the snapshot Evo state directory. Remove it manually before restarting.</source>
+        <translation>Не удалось удалить каталог состояния Evo снимка. Удалите его вручную перед перезапуском.</translation>
+    </message>
+    <message>
+        <source>Governance is disabled because this node has already pruned the old blocks it needs to build the governance collateral index. Restart once with -reindex to enable governance; the blockchain will be downloaded again but the node stays pruned.</source>
+        <translation>Управление отключено, потому что этот узел уже удалил старые блоки, необходимые для построения индекса залогов управления. Чтобы включить управление, один раз перезапустите с параметром -reindex; блокчейн будет скачан заново, но узел останется в режиме удаления блоков.</translation>
+    </message>
+    <message>
+        <source>Snapshot chainstate Evo state does not match its coins. Reindex is required.</source>
+        <translation>Состояние Evo цепочки снимка не соответствует её монетам. Требуется переиндексация.</translation>
+    </message>
+    <message>
+        <source>The Evo state of a snapshot chainstate was merged, but its coins were not promoted. Restart with -reindex-chainstate.</source>
+        <translation>Состояние Evo цепочки снимка было объединено, но её монеты не были повышены до основного состояния. Перезапустите с параметром -reindex-chainstate.</translation>
+    </message>
+    <message>
+        <source>The block files contain zstd-compressed records, but this build has no zstd support. Use a build with zstd support, or restart with -reindex to re-download the blocks.</source>
+        <translation>Файлы блоков содержат записи, сжатые с помощью zstd, но эта сборка не поддерживает zstd. Используйте сборку с поддержкой zstd или перезапустите с параметром -reindex, чтобы скачать блоки заново.</translation>
+    </message>
+    <message>
+        <source>The combination of the pre-selected inputs and the wallet automatic inputs selection exceeds the transaction maximum weight. Please try sending a smaller amount or manually consolidating your wallet's UTXOs</source>
+        <translation>Сочетание предварительно выбранных входов и входов, автоматически выбранных кошельком, превышает максимальный вес транзакции. Попробуйте отправить меньшую сумму или вручную объедините UTXO вашего кошелька</translation>
+    </message>
+    <message>
+        <source>Unconfirmed UTXOs are available, but spending them creates a chain of transactions that will be rejected by the mempool</source>
+        <translation>Доступны неподтверждённые UTXO, но их трата создаёт цепочку транзакций, которую мемпул отклонит</translation>
+    </message>
+    <message>
+        <source>Validating the -assumeutxo snapshot failed on this node's own data, which is unreadable or inconsistent (%s). The snapshot was not rejected. Restarting with -reindex-chainstate discards it and rebuilds the chainstate from blocks; restart with -reindex instead if block data is damaged.</source>
+        <translation>Не удалось проверить снимок -assumeutxo из-за собственных данных этого узла, которые не читаются или несогласованы (%s). Снимок не был отклонён. Перезапуск с параметром -reindex-chainstate отбросит его и перестроит состояние цепочки из блоков; если повреждены данные блоков, вместо этого перезапустите с параметром -reindex.</translation>
+    </message>
+    <message>
+        <source>Validating the -assumeutxo snapshot failed with an internal error (%s). The snapshot was not rejected. Please report this to %s. Restart with -reindex-chainstate to stop using the snapshot.</source>
+        <translation>Проверка снимка -assumeutxo завершилась внутренней ошибкой (%s). Снимок не был отклонён. Пожалуйста, сообщите об этом в %s. Перезапустите с параметром -reindex-chainstate, чтобы перестать использовать снимок.</translation>
+    </message>
+    <message>
+        <source>Your computer's date and time appear to be more than %d minutes out of sync with the network, this may lead to consensus failure. After you've confirmed your computer's clock, this message should no longer appear when you restart your node. Without a restart, it should stop showing automatically after you've connected to a sufficient number of new outbound peers, which may take some time. You can inspect the `timeoffset` field of the `getpeerinfo` and `getnetworkinfo` RPC methods to get more info.</source>
+        <translation>Похоже, дата и время на вашем компьютере расходятся с сетью более чем на %d минут, что может привести к нарушению консенсуса. После того как вы проверите часы компьютера, это сообщение не должно появляться при перезапуске узла. Без перезапуска оно должно исчезнуть автоматически, когда вы подключитесь к достаточному количеству новых исходящих пиров, что может занять некоторое время. Подробнее см. в поле `timeoffset` RPC-методов `getpeerinfo` и `getnetworkinfo`.</translation>
+    </message>
+    <message>
+        <source>whitebind may only be used for incoming connections ("out" was passed)</source>
+        <translation>whitebind можно использовать только для входящих соединений (передано "out")</translation>
+    </message>
+    <message>
+        <source>-assumeutxodata is only available on regtest.</source>
+        <translation>-assumeutxodata доступен только в regtest.</translation>
+    </message>
+    <message>
+        <source>-blockcompression must be between 0 and %d.</source>
+        <translation>Значение -blockcompression должно быть от 0 до %d.</translation>
+    </message>
+    <message>
+        <source>-blockcompression requires a build with zstd support.</source>
+        <translation>Для -blockcompression нужна сборка с поддержкой zstd.</translation>
+    </message>
+    <message>
+        <source>Amount for a Platform address must be at least %s</source>
+        <translation>Сумма для адреса Platform должна быть минимум %s</translation>
+    </message>
+    <message>
+        <source>Could not derive the asset lock funding key</source>
+        <translation>Не удалось вывести ключ финансирования блокировки активов</translation>
+    </message>
+    <message>
+        <source>Error: Could not add watchonly tx %s to watchonly wallet</source>
+        <translation>Ошибка: не удалось добавить транзакцию только для просмотра %s в кошелёк только для просмотра</translation>
+    </message>
+    <message>
+        <source>Error: Could not delete watchonly transactions. </source>
+        <translation>Ошибка: не удалось удалить транзакции только для просмотра. </translation>
+    </message>
+    <message>
+        <source>Error: Unable to read wallet's best block locator record</source>
+        <translation>Ошибка: не удалось прочитать запись локатора лучшего блока кошелька</translation>
+    </message>
+    <message>
+        <source>Error: Unable to write data to disk for wallet %s</source>
+        <translation>Ошибка: не удалось записать данные на диск для кошелька %s</translation>
+    </message>
+    <message>
+        <source>Error: Unable to write solvable wallet best block locator record</source>
+        <translation>Ошибка: не удалось записать локатор лучшего блока кошелька с разрешимыми скриптами</translation>
+    </message>
+    <message>
+        <source>Error: Unable to write watchonly wallet best block locator record</source>
+        <translation>Ошибка: не удалось записать локатор лучшего блока кошелька только для просмотра</translation>
+    </message>
+    <message>
+        <source>Error: cannot remove legacy wallet records</source>
+        <translation>Ошибка: не удаётся удалить устаревшие записи кошелька</translation>
+    </message>
+    <message>
+        <source>Error: database transaction cannot be executed for wallet %s</source>
+        <translation>Ошибка: не удаётся выполнить транзакцию базы данных для кошелька %s</translation>
+    </message>
+    <message>
+        <source>Failed to acquire rescan reserver during wallet initialization</source>
+        <translation>Не удалось зарезервировать повторное сканирование при инициализации кошелька</translation>
+    </message>
+    <message>
+        <source>Failed to finish the promotion of the snapshot Evo state.</source>
+        <translation>Не удалось завершить повышение состояния Evo снимка.</translation>
+    </message>
+    <message>
+        <source>Failed to start indexes, shutting down..</source>
+        <translation>Не удалось запустить индексы, завершение работы..</translation>
+    </message>
+    <message>
         <source>Failed to upgrade Evo database</source>
         <translation>Ошибка обновления базы данных Evo</translation>
+    </message>
+    <message>
+        <source>Failure removing transaction: %s</source>
+        <translation>Ошибка при удалении транзакции: %s</translation>
     </message>
     <message>
         <source>Host %s on unsupported network</source>
@@ -11141,6 +11863,10 @@ Please try running the latest software version.
     <message>
         <source>Invalid amount for %s=&lt;amount&gt;: '%s'</source>
         <translation>Некорректное значение в параметре %s=&lt;amount&gt;: '%s'</translation>
+    </message>
+    <message>
+        <source>Invalid amount</source>
+        <translation>Неверная сумма</translation>
     </message>
     <message>
         <source>Invalid port specified in %s: '%s'</source>
@@ -11163,8 +11889,16 @@ Please try running the latest software version.
         <translation>Нет текста перед разделителем схемы, неправильный формат URL</translation>
     </message>
     <message>
+        <source>Only direction was set, no permissions: '%s'</source>
+        <translation>Задано только направление, разрешения отсутствуют: '%s'</translation>
+    </message>
+    <message>
         <source>Port must be between %d and %d, supplied %d</source>
         <translation>Порт должен быть между %d и %d, указан %d</translation>
+    </message>
+    <message>
+        <source>Snapshot chainstate Evo state is missing. Reindex is required.</source>
+        <translation>Отсутствует состояние Evo цепочки снимка. Требуется переиндексация.</translation>
     </message>
     <message>
         <source>Socket not initialized, cannot send message</source>
@@ -11183,12 +11917,24 @@ Please try running the latest software version.
         <translation>Сумма транзакции слишком мала для оплаты комиссии</translation>
     </message>
     <message>
+        <source>The transactions removal process can only be executed within a db txn</source>
+        <translation>Удаление транзакций можно выполнить только в рамках транзакции БД</translation>
+    </message>
+    <message>
         <source>This is experimental software.</source>
         <translation>Это экспериментальное ПО.</translation>
     </message>
     <message>
+        <source>Transaction %s does not belong to this wallet</source>
+        <translation>Транзакция %s не принадлежит этому кошельку</translation>
+    </message>
+    <message>
         <source>Transaction amount too small</source>
         <translation>Сумма транзакции слишком мала</translation>
+    </message>
+    <message>
+        <source>Transaction could not be broadcast</source>
+        <translation>Не удалось отправить транзакцию в сеть</translation>
     </message>
     <message>
         <source>Transaction created successfully.</source>
@@ -11197,6 +11943,10 @@ Please try running the latest software version.
     <message>
         <source>Transaction fees are too high.</source>
         <translation>Комиссия по транзакции слишком большая.</translation>
+    </message>
+    <message>
+        <source>Transaction is non-standard (%s) and would not relay</source>
+        <translation>Транзакция нестандартная (%s) и не будет ретранслироваться</translation>
     </message>
     <message>
         <source>Transaction needs a change address, but we can't generate it.</source>
@@ -11243,6 +11993,10 @@ Please try running the latest software version.
         <translation>Не удалось подписать spork-сообщение. Неправильный ключ?</translation>
     </message>
     <message>
+        <source>Unable to store the operator public keys</source>
+        <translation>Не удалось сохранить публичные ключи оператора</translation>
+    </message>
+    <message>
         <source>Unable to unload the wallet before migrating</source>
         <translation>Не удалось выгрузить кошелёк перед миграцией</translation>
     </message>
@@ -11265,6 +12019,10 @@ Please try running the latest software version.
     <message>
         <source>Unsupported logging category %s=%s.</source>
         <translation>Неподдерживаемая категория отладочной информации %s=%s.</translation>
+    </message>
+    <message>
+        <source>Wallet file creation failed: %s</source>
+        <translation>Не удалось создать файл кошелька: %s</translation>
     </message>
     <message>
         <source>Wallet is locked.</source>
