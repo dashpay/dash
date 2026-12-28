@@ -380,6 +380,36 @@ BOOST_FIXTURE_TEST_CASE(pending_lock_queue_is_bounded_in_bytes, TestingSetup)
     BOOST_CHECK(enqueue_largest_lock(queued));
 }
 
+BOOST_FIXTURE_TEST_CASE(pending_lock_queue_reserves_capacity_for_other_peers, TestingSetup)
+{
+    auto& isman{*Assert(m_node.isman)};
+    const auto enqueue = [&](NodeId from, uint32_t index, size_t inputs = 1) {
+        auto islock{std::make_shared<instantsend::InstantSendLock>()};
+        islock->inputs.assign(inputs, COutPoint{Txid::FromUint256(uint256::ONE), index});
+        const uint256 hash{::SerializeHash(*islock)};
+        return isman.EnqueueInstantSendLock(from, hash, std::move(islock));
+    };
+    for (uint32_t i{0}; i < 64; ++i)
+        BOOST_REQUIRE(enqueue(1, i));
+    BOOST_CHECK(!enqueue(1, 64));
+    BOOST_CHECK(!enqueue(2, 0)); // A duplicate does not consume the second peer's budget.
+    BOOST_CHECK(enqueue(2, 64));
+    BOOST_CHECK_EQUAL(isman.GetCounts().m_unverified, 65U);
+    while (isman.FetchPendingLocks().m_pending_work) {}
+    BOOST_CHECK(enqueue(1, 65));
+    while (isman.FetchPendingLocks().m_pending_work) {}
+
+    uint32_t large{0};
+    while (large < 64 && enqueue(1, 100 + large, instantsend::InstantSendLock::MAX_INPUTS))
+        ++large;
+    BOOST_CHECK_GT(large, 0U);
+    BOOST_CHECK_LT(large, 64U);
+    BOOST_CHECK(!enqueue(1, 100 + large, instantsend::InstantSendLock::MAX_INPUTS));
+    BOOST_CHECK(enqueue(2, 200, instantsend::InstantSendLock::MAX_INPUTS));
+    while (isman.FetchPendingLocks().m_pending_work) {}
+    BOOST_CHECK(enqueue(1, 300, instantsend::InstantSendLock::MAX_INPUTS));
+}
+
 BOOST_AUTO_TEST_CASE(lock_inputs_of_asset_unlock)
 {
     // An asset unlock has no inputs; its lock pins the synthetic outpoint {DIP-27 request id, 0}

@@ -70,11 +70,23 @@ private:
     // they can be processed.
     static constexpr size_t MAX_PENDING_INSTANTSEND_LOCKS{1024};
     static constexpr size_t MAX_PENDING_INSTANTSEND_LOCKS_BYTES{16 * 1024 * 1024};
+    static constexpr size_t MAX_PENDING_INSTANTSEND_LOCKS_PER_PEER{64};
+    static constexpr size_t MAX_PENDING_INSTANTSEND_LOCKS_BYTES_PER_PEER{4 * 1024 * 1024};
+
+    struct PendingPeerUsage {
+        size_t count{0};
+        size_t bytes{0};
+    };
 
     mutable Mutex cs_pendingLocks;
     // Incoming and not verified yet
     Uint256HashMap<instantsend::PendingISLockFromPeer> pendingInstantSendLocks GUARDED_BY(cs_pendingLocks);
     size_t m_pending_islocks_bytes GUARDED_BY(cs_pendingLocks){0};
+    std::unordered_map<NodeId, PendingPeerUsage> m_pending_peer_usage GUARDED_BY(cs_pendingLocks);
+    void TrackPendingLock(NodeId from, const instantsend::InstantSendLock& islock)
+        EXCLUSIVE_LOCKS_REQUIRED(cs_pendingLocks);
+    void ForgetPendingLock(NodeId from, const instantsend::InstantSendLock& islock)
+        EXCLUSIVE_LOCKS_REQUIRED(cs_pendingLocks);
     // Tried to verify but there is no tx yet
     Uint256HashMap<instantsend::PendingISLockFromPeer> pendingNoTxInstantSendLocks GUARDED_BY(cs_pendingLocks);
     // Regtest-only: when false, FetchPendingLocks() hands out nothing so tests can queue a deterministic batch

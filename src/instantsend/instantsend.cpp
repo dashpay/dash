@@ -50,6 +50,23 @@ size_t EstimatePendingISLockBytes(const instantsend::InstantSendLock& islock)
 }
 } // anonymous namespace
 
+void CInstantSendManager::TrackPendingLock(NodeId from, const instantsend::InstantSendLock& islock)
+{
+    auto& usage = m_pending_peer_usage[from];
+    ++usage.count;
+    usage.bytes += EstimatePendingISLockBytes(islock);
+}
+
+void CInstantSendManager::ForgetPendingLock(NodeId from, const instantsend::InstantSendLock& islock)
+{
+    if (const auto it = m_pending_peer_usage.find(from); it != m_pending_peer_usage.end()) {
+        auto& usage = it->second;
+        usage.count -= std::min(usage.count, size_t{1});
+        usage.bytes -= std::min(usage.bytes, EstimatePendingISLockBytes(islock));
+        if (usage.count == 0) m_pending_peer_usage.erase(it);
+    }
+}
+
 bool CInstantSendManager::EnqueueInstantSendLock(NodeId from, const uint256& hash,
                                                  std::shared_ptr<instantsend::InstantSendLock> islock)
 {
@@ -75,6 +92,14 @@ bool CInstantSendManager::EnqueueInstantSendLock(NodeId from, const uint256& has
         return false;
     }
     const size_t lock_bytes = EstimatePendingISLockBytes(*islock);
+    if (from >= 0) {
+        const auto it = m_pending_peer_usage.find(from);
+        if (it != m_pending_peer_usage.end() &&
+            (it->second.count >= MAX_PENDING_INSTANTSEND_LOCKS_PER_PEER ||
+             it->second.bytes + lock_bytes > MAX_PENDING_INSTANTSEND_LOCKS_BYTES_PER_PEER)) {
+            return false;
+        }
+    }
     if (pendingInstantSendLocks.size() >= MAX_PENDING_INSTANTSEND_LOCKS ||
         m_pending_islocks_bytes + lock_bytes > MAX_PENDING_INSTANTSEND_LOCKS_BYTES) {
         // Drop instead of growing the queue without bound. A peer cannot pin
@@ -83,6 +108,7 @@ bool CInstantSendManager::EnqueueInstantSendLock(NodeId from, const uint256& has
                  __func__, pendingInstantSendLocks.size(), m_pending_islocks_bytes, hash.ToString(), from);
         return false;
     }
+    TrackPendingLock(from, *islock);
     pendingInstantSendLocks.emplace(hash, instantsend::PendingISLockFromPeer{from, std::move(islock)});
     m_pending_islocks_bytes += lock_bytes;
     return true;
@@ -114,6 +140,7 @@ instantsend::PendingState CInstantSendManager::FetchPendingLocks()
             break;
         }
         m_pending_islocks_bytes -= std::min(m_pending_islocks_bytes, EstimatePendingISLockBytes(*pending.islock));
+        ForgetPendingLock(pending.node_id, *pending.islock);
         ret.m_pending_is.push_back(instantsend::PendingISLockEntry{std::move(pending), islockHash});
         removed.emplace_back(islockHash);
     }
@@ -223,6 +250,7 @@ instantsend::InstantSendLockPtr CInstantSendManager::AttachISLockToTx(const CTra
         auto [entry_it, inserted] = pendingInstantSendLocks.try_emplace(it->first, it->second);
         if (inserted) {
             m_pending_islocks_bytes += EstimatePendingISLockBytes(*islock);
+            TrackPendingLock(it->second.node_id, *islock);
         }
         entry_it->second.verified = true;
         it = pendingNoTxInstantSendLocks.erase(it);
@@ -377,6 +405,7 @@ void CInstantSendManager::TryEmplacePendingLock(const uint256& hash, const NodeI
     LOCK(cs_pendingLocks);
     if (auto [_, inserted] = pendingInstantSendLocks.try_emplace(hash, instantsend::PendingISLockFromPeer{id, islock}); inserted) {
         m_pending_islocks_bytes += EstimatePendingISLockBytes(*islock);
+        TrackPendingLock(id, *islock);
     }
 }
 
