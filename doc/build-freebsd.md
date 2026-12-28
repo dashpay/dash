@@ -10,9 +10,12 @@ This guide describes how to build dashd, command-line utilities, and GUI on Free
 Run the following as root to install the base dependencies for building.
 
 ```bash
-pkg install cmake boost-libs git gmake libevent pkgconf libbacktrace zstd
+pkg install bash cmake boost-libs curl git gmake libevent pkgconf libbacktrace zstd
 
 ```
+
+dash-pkc has no system package and must be built using depends, see [dependencies.md](dependencies.md#dash-pkc).
+This needs Bazel.
 
 ###### Bazel
 

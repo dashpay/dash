@@ -8,7 +8,7 @@ as well as [packages.md](packages.md) for how to add packages.
 
 ### Ubuntu & Debian
 
-    apt install automake bison cmake curl libtool make patch pkg-config python3 xz-utils
+    apt install automake bison cmake curl libtool llvm make patch pkg-config python3 xz-utils
 
 To build dependencies for the current arch+OS:
 
@@ -19,7 +19,8 @@ To build dependencies for the current arch+OS:
 Install Xcode Command Line Tools and Homebrew Package Manager,
 see [build-osx.md](../doc/build-osx.md).
 
-    brew install cmake make ninja
+    brew install cmake llvm make ninja
+    export PATH="$PATH:$(brew --prefix llvm)/bin"
 
 To build dependencies for the current arch+OS:
 
@@ -73,7 +74,7 @@ The following can be set when running make: `make FOO=bar`
 - `NO_SQLITE`: Don't download/build/cache SQLite
 - `NO_USDT`: Don't download/build/cache packages needed for enabling USDT tracepoints
 - `MULTIPROCESS`: Build libmultiprocess (experimental)
-- `PLATFORM_GUI`: build the Rust toolchain and `dash-sdk-cxx` (the Dash Platform SDK's C++ binding) needed for
+- `PLATFORM_GUI`: build `dash-sdk-cxx` (the Dash Platform SDK's C++ binding) needed for
   `-DENABLE_PLATFORM_GUI=ON` (which the toolchain file then sets unless the GUI or wallet is off); cannot be combined with `NO_QT`
   or `NO_WALLET`. Not supported in Guix or release builds (the build refuses `GUIX_ENVIRONMENT`); CI builds and
   tests it on x86_64 Linux only. Uses a pinned prebuilt Rust toolchain and protoc, except on FreeBSD,
