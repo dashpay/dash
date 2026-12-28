@@ -372,6 +372,11 @@ bool CCoinJoinBaseSession::IsValidInOuts(Chainstate& active_chainstate, const ll
     for (const auto& txin : vin) {
         LogPrint(BCLog::COINJOIN, "CCoinJoinBaseSession::%s -- txin=%s\n", __func__, txin.ToString());
 
+        if ((txin.nSequence & CTxIn::SEQUENCE_LOCKTIME_DISABLE_FLAG) == 0) {
+            nMessageIDRet = ERR_INVALID_INPUT;
+            return false;
+        }
+
         if (txin.prevout.IsNull()) {
             LogPrint(BCLog::COINJOIN, "CCoinJoinBaseSession::%s -- ERROR: invalid input!\n", __func__);
             nMessageIDRet = ERR_INVALID_INPUT;

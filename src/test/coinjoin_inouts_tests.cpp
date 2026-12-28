@@ -561,6 +561,38 @@ struct InOutsChecker : CCoinJoinBaseSession
     using CCoinJoinBaseSession::IsValidInOuts;
 };
 
+BOOST_AUTO_TEST_CASE(validation_rejects_relative_input_locks)
+{
+    Chainstate& chainstate{Assert(m_node.chainman)->ActiveChainstate()};
+    const auto& isman{*Assert(m_node.isman)};
+    const auto& mempool{*Assert(m_node.mempool)};
+    const CAmount amount{CoinJoin::GetSmallestDenomination()};
+    const int session_denom{CoinJoin::AmountToDenomination(amount)};
+    std::vector<CTxIn> vin;
+    std::vector<CTxOut> vout;
+    for (uint32_t i{0}; i < 3; ++i) {
+        const COutPoint outpoint{Txid::FromUint256(uint256::ONE), i};
+        vin.emplace_back(outpoint);
+        vout.emplace_back(amount, P2PKHScript(i + 1));
+        LOCK(cs_main);
+        chainstate.CoinsTip().AddCoin(outpoint, Coin{CTxOut{amount, P2PKHScript(i + 10)}, 0, false}, false);
+    }
+
+    for (const bool final_tx : {false, true}) {
+        for (const uint32_t sequence : {0U, 1U, 0xffffU, 0x80000000U, 0xfffffffdU, 0xfffffffeU, CTxIn::SEQUENCE_FINAL}) {
+            vin.front().nSequence = sequence;
+            PoolMessage message{MSG_NOERR};
+            bool consume_collateral{true};
+            const bool accepted{InOutsChecker::IsValidInOuts(chainstate, isman, mempool, vin, vout, session_denom,
+                                                             /*fAllowRebalanceShapes=*/true, message,
+                                                             &consume_collateral, final_tx)};
+            BOOST_CHECK_EQUAL(accepted, (sequence & CTxIn::SEQUENCE_LOCKTIME_DISABLE_FLAG) != 0);
+            BOOST_CHECK_EQUAL(message, accepted ? MSG_NOERR : ERR_INVALID_INPUT);
+            BOOST_CHECK(!consume_collateral);
+        }
+    }
+}
+
 BOOST_AUTO_TEST_CASE(validation_uses_session_denom_snapshot)
 {
     Chainstate& chainstate{Assert(m_node.chainman)->ActiveChainstate()};
