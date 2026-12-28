@@ -307,7 +307,7 @@ are eligible. The exempt testnet cycles keep the old storage behaviour.
 - Fewer database reads and less lock contention in InstantSend and quorum signing. (#8268, #8338, #8339,
   #8340)
 - Large wallets sync faster: the records of a block are written in one database transaction (#8439), and
-  blocks before a wallet's birth time are skipped (bitcoin#27469).
+  blocks before a wallet's birth time are skipped (bitcoin#27469, #8635).
 
 ## Bitcoin Core backports
 
