@@ -276,7 +276,7 @@ $(host_prefix)/toolchain.cmake: check-packages
 check-packages: check-sources
 
 clean-all: clean
-	@rm -rf $(SOURCES_PATH) x86_64* i686* mips* arm* aarch64* powerpc* riscv32* riscv64* s390x*
+	@rm -rf $(SOURCES_PATH) x86_64* arm* aarch64* powerpc* riscv64*
 
 clean:
 	@rm -rf $(WORK_PATH) $(BASE_CACHE) $(BUILD) *.log
