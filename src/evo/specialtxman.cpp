@@ -1599,7 +1599,7 @@ bool CheckProRegTx(const CTransaction& tx, gsl::not_null<const CBlockIndex*> pin
                 if (std::string strError;
                     !CHashSigner::VerifyHashCanonical(consent_hash, opt_ptx->shares[i].keyIDOwner,
                                                       opt_ptx->vchJoinSigs[i], strError)) {
-                    return state.Invalid(TxValidationResult::TX_BAD_SPECIAL, "bad-protx-shares-sig");
+                    return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-protx-shares-sig");
                 }
             }
         }
@@ -1895,7 +1895,7 @@ bool CheckProUpShareTx(const CTransaction& tx, gsl::not_null<const CBlockIndex*>
             !CHashSigner::VerifyHashCanonical(::SerializeSigHash(*opt_ptx),
                                               mnState.shares[opt_ptx->shareIndex].keyIDOwner, opt_ptx->vchSig,
                                               strError)) {
-            return state.Invalid(TxValidationResult::TX_BAD_SPECIAL, "bad-proupshare-sig");
+            return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-proupshare-sig");
         }
     }
 
@@ -1948,7 +1948,7 @@ bool CheckProUpSharedRegTx(const CTransaction& tx, gsl::not_null<const CBlockInd
         for (size_t i = 0; i < mnState.shares.size(); i++) {
             if (std::string strError; !CHashSigner::VerifyHashCanonical(payload_hash, mnState.shares[i].keyIDOwner,
                                                                         opt_ptx->vchSigs[i], strError)) {
-                return state.Invalid(TxValidationResult::TX_BAD_SPECIAL, "bad-proupsharedreg-sig");
+                return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-proupsharedreg-sig");
             }
         }
     }
@@ -2055,13 +2055,13 @@ bool CheckProDisTxForList(const CTransaction& tx, const CProDisTx& ptx, const CD
             for (size_t i = 0; i < shares.size(); i++) {
                 if (std::string strError; !CHashSigner::VerifyHashCanonical(sign_hash, shares[i].keyIDOwner,
                                                                             ptx.vchSigs[i], strError)) {
-                    return state.Invalid(TxValidationResult::TX_BAD_SPECIAL, "bad-prodis-sig");
+                    return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-prodis-sig");
                 }
             }
         } else {
             if (std::string strError; !CHashSigner::VerifyHashCanonical(sign_hash, shares[ptx.actorIndex].keyIDOwner,
                                                                         ptx.vchSigs[0], strError)) {
-                return state.Invalid(TxValidationResult::TX_BAD_SPECIAL, "bad-prodis-sig");
+                return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-prodis-sig");
             }
         }
     }
