@@ -37,22 +37,6 @@ To build dependencies for the current arch+OS:
 
     gmake
 
-### NetBSD
-
-    pkgin install bash gmake
-
-To build dependencies for the current arch+OS:
-
-    gmake
-
-### OpenBSD
-
-    pkg_add bash gmake gtar
-
-To build dependencies for the current arch+OS:
-
-    gmake
-
 ## Configuring Dash Core
 
 **CMake by default will ignore the depends output.** To use libraries, tools,
@@ -91,7 +75,7 @@ The following can be set when running make: `make FOO=bar`
   `-DENABLE_PLATFORM_GUI=ON` (which the toolchain file then sets unless the GUI or wallet is off); cannot be combined with `NO_QT`
   or `NO_WALLET`. Not supported in Guix or release builds (the build refuses `GUIX_ENVIRONMENT`); CI builds and
   tests it on x86_64 Linux only. Uses a pinned prebuilt Rust toolchain and protoc, except on FreeBSD,
-  which builds protoc from source. Not available for `powerpc64-linux-gnu`, NetBSD, OpenBSD, or for hosts
+  which builds protoc from source. Not available for `powerpc64-linux-gnu`, or for hosts
   `packages/rust_stdlib.mk` has no entry for, such as `powerpc64le-linux-gnu`.
 - `DEBUG`: Disable some optimizations and enable more runtime checking
 - `HOST_ID_SALT`: Optional salt to use when generating host package ids
