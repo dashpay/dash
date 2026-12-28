@@ -15,6 +15,7 @@
 
 class ChainstateManager;
 
+class CBLSWorker;
 class CDeterministicMNManager;
 class CSporkManager;
 namespace llmq {
@@ -28,6 +29,9 @@ struct DbWrapperParams;
 
 namespace llmq {
 struct ObserverContext final : public QuorumRole, public CValidationInterface {
+private:
+    const std::unique_ptr<CBLSWorker> m_bls_worker;
+
 public:
     ObserverContext() = delete;
     ObserverContext(const ObserverContext&) = delete;
@@ -43,6 +47,7 @@ public:
     // We are only initialized if watch-only mode is enabled
     bool IsWatching() const override { return true; }
     bool SetQuorumSecretKeyShare(CQuorum& quorum, Span<CBLSSecretKey> skContributions) const override { return false; }
+    BLSVerificationVectorPtr BuildQuorumVerificationVector(Span<BLSVerificationVectorPtr> vvecs) const override;
 protected:
     // CValidationInterface
     void InitializeCurrentBlockTip(const CBlockIndex* tip, bool ibd) override;

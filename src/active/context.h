@@ -6,10 +6,15 @@
 #define BITCOIN_ACTIVE_CONTEXT_H
 
 #include <llmq/quorumsman.h>
+#include <sync.h>
 
 #include <validationinterface.h>
 
+#include <atomic>
+#include <condition_variable>
+#include <deque>
 #include <memory>
+#include <thread>
 
 class CBLSSecretKey;
 class CDeterministicMNManager;
@@ -59,7 +64,6 @@ struct DbWrapperParams;
 
 struct ActiveContext final : public llmq::QuorumRole, public CValidationInterface {
 private:
-    CBLSWorker& m_bls_worker;
     const bool m_quorums_watch{false};
     ValidationSignals* const m_signals;
 
@@ -67,7 +71,7 @@ public:
     ActiveContext() = delete;
     ActiveContext(const ActiveContext&) = delete;
     ActiveContext& operator=(const ActiveContext&) = delete;
-    explicit ActiveContext(CBLSWorker& bls_worker, ChainstateManager& chainman, CConnman& connman,
+    explicit ActiveContext(ChainstateManager& chainman, CConnman& connman,
                            CDeterministicMNManager& dmnman, CGovernanceManager& govman, CMNHFManager& mnhfman,
                            governance::SuperblockManager& superblocks, CSporkManager& sporkman,
                            const chainlock::Chainlocks& chainlocks, CTxMemPool& mempool,
@@ -88,6 +92,8 @@ public:
     bool IsWatching() const override;
     uint256 GetProTxHash() const override;
     bool SetQuorumSecretKeyShare(llmq::CQuorum& quorum, Span<CBLSSecretKey> skContributions) const override;
+    BLSVerificationVectorPtr BuildQuorumVerificationVector(Span<BLSVerificationVectorPtr> vvecs) const override;
+    void QueueQuorumForWarming(llmq::CQuorumCPtr pQuorum) const override EXCLUSIVE_LOCKS_REQUIRED(!m_cache_cs);
 
 protected:
     // CValidationInterface
@@ -99,6 +105,7 @@ public:
      * Entities that are only utilized when masternode mode is enabled
      * and are accessible in their own right
      */
+    const std::unique_ptr<CBLSWorker> bls_worker;
     const std::unique_ptr<CActiveMasternodeManager> nodeman;
     const std::unique_ptr<llmq::CDKGDebugManager> dkgdbgman;
     const std::unique_ptr<llmq::CDKGSessionManager> qdkgsman;
@@ -108,6 +115,16 @@ private:
     const std::unique_ptr<GovernanceSigner> gov_signer;
     const std::unique_ptr<llmq::CEHFSignalsHandler> ehf_sighandler;
     const std::unique_ptr<chainlock::ChainLockSigner> cl_signer;
+
+    // Recovery of public key shares is very slow, so a background thread pre-populates the caches of new quorums,
+    // which signature share verification reads
+    mutable Mutex m_cache_cs;
+    mutable std::condition_variable m_cache_cv;
+    mutable std::deque<llmq::CQuorumCPtr> m_cache_queue GUARDED_BY(m_cache_cs);
+    mutable std::atomic<bool> m_cache_stop{false};
+    mutable std::thread m_cache_thread;
+
+    void CacheWarmingThreadMain() const EXCLUSIVE_LOCKS_REQUIRED(!m_cache_cs);
 
 public:
     const std::unique_ptr<instantsend::InstantSendSigner> is_signer;

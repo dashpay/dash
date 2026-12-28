@@ -138,7 +138,7 @@ static ChainstateManager* GetChainman(const CoreContext& context, HTTPRequest* r
 }
 
 /**
- * Get the node context LLMQContext.
+ * Get the node context InstantSend manager.
  *
  * @param[in]  req The HTTP request, whose status code will be set if node
  *                 context InstantSend manager is not found.

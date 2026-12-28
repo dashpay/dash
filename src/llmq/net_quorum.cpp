@@ -25,7 +25,6 @@
 
 #include <bls/bls.h>
 #include <bls/bls_ies.h>
-#include <bls/bls_worker.h>
 #include <chain.h>
 #include <consensus/params.h>
 #include <ctpl_stl.h>
@@ -65,13 +64,12 @@
 
 namespace llmq {
 
-NetQuorum::NetQuorum(PeerManagerInternal* peer_manager, CBLSWorker& bls_worker,
+NetQuorum::NetQuorum(PeerManagerInternal* peer_manager,
                      CConnman& connman, const ChainstateManager& chainman,
                      const CMasternodeSync& mn_sync, const CSporkManager& sporkman,
                      QuorumRole* quorum_role, CActiveMasternodeManager* nodeman,
                      int16_t worker_count, const QvvecSyncModeMap& sync_map, bool quorums_recovery) :
     NetHandler(peer_manager),
-    m_bls_worker{bls_worker},
     m_connman{connman},
     m_chainman{chainman},
     m_mn_sync{mn_sync},
@@ -340,7 +338,7 @@ bool NetQuorum::ProcessContribQDATA(const CNode& pfrom, DataStream& vRecv,
         return true;
     }
 
-    if (!m_nodeman) {
+    if (!m_nodeman || !m_role) {
         return true;
     }
 
@@ -378,8 +376,7 @@ bool NetQuorum::ProcessContribQDATA(const CNode& pfrom, DataStream& vRecv,
         }
     }
 
-    if (!quorum.SetSecretKeyShare(m_bls_worker.AggregateSecretKeys(vecSecretKeys),
-                                  m_nodeman->GetProTxHash())) {
+    if (!m_role->SetQuorumSecretKeyShare(quorum, vecSecretKeys)) {
         m_peer_manager->PeerMisbehaving(pfrom.GetId(), 10, "invalid secret key share received");
         return false;
     }

@@ -41,7 +41,6 @@
 #include <hash.h>
 #include <llmq/blockprocessor.h>
 #include <llmq/commitment.h>
-#include <llmq/context.h>
 #include <llmq/params.h>
 #include <llmq/quorums.h>
 #include <llmq/quorumsman.h>
@@ -1807,8 +1806,7 @@ std::unique_ptr<EvoChainState> EmptyEvoState(node::NodeContext& node, const CBlo
 {
     LOCK(::cs_main);
     auto evo{std::make_unique<EvoChainState>(util::DbWrapperParams{.path = {}, .memory = true, .wipe = true},
-                                             *node.mn_metaman, *node.chainman, *node.llmq_ctx->bls_worker,
-                                             *node.llmq_ctx->bls_check_queue, *node.chainlocks, base->GetBlockHash())};
+                                             *node.mn_metaman, *node.chainman, *node.chainlocks, base->GetBlockHash())};
     evo->origin.SetSnapshotBaseIndex(base, base->nHeight);
     evo->SetChain(node.chainman->ActiveChain());
     return evo;

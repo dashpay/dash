@@ -118,12 +118,12 @@ CBlockPolicyEstimator& EnsureAnyFeeEstimator(const CoreContext& context)
     return EnsureFeeEstimator(EnsureAnyNodeContext(context));
 }
 
-LLMQContext& EnsureLLMQContext(const NodeContext& node)
+llmq::CSigningManager& EnsureSigningManager(const NodeContext& node)
 {
-    if (!node.llmq_ctx) {
-        throw JSONRPCError(RPC_INTERNAL_ERROR, "Node LLMQ context not found");
+    if (!node.sigman) {
+        throw JSONRPCError(RPC_INTERNAL_ERROR, "Node signing manager not found");
     }
-    return *node.llmq_ctx;
+    return *node.sigman;
 }
 
 EvoChainState& EnsureActiveEvo(const NodeContext& node)
@@ -159,11 +159,6 @@ void EnsureIndexCoversActiveChain(const ChainstateManager& chainman, const BaseI
     if (tip && (!best || best->GetAncestor(tip->nHeight) != tip)) {
         throw JSONRPCError(RPC_MISC_ERROR, strprintf("%s is syncing. Current height: %d", name, summary.best_block_height));
     }
-}
-
-LLMQContext& EnsureAnyLLMQContext(const CoreContext& context)
-{
-    return EnsureLLMQContext(EnsureAnyNodeContext(context));
 }
 
 llmq::CInstantSendManager& EnsureInstantSendManager(const NodeContext& node)

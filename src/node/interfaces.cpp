@@ -39,7 +39,6 @@
 #include <kernel/mempool_entry.h>
 #include <llmq/blockprocessor.h>
 #include <llmq/commitment.h>
-#include <llmq/context.h>
 #include <llmq/params.h>
 #include <llmq/quorums.h>
 #include <llmq/quorumsman.h>
