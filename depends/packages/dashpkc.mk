@@ -9,7 +9,7 @@ $(package)_cache_file_name:=dash-pkc-$($(package)_version)-graph.tar.gz
 $(package)_cache_sha256_hash:=4df2954da13719bcb888dfbfc22e0cb2afeb7191ad4cb72d38eb2a1faee19cbe
 $(package)_fetched_id:=$($(package)_cache_sha256_hash)
 $(package)_extra_sources:=$($(package)_cache_file_name)
-$(package)_dependencies:=native_rust native_bazel rust_stdlib
+$(package)_dependencies:=native_rust $(dashpkc_native_packages) rust_stdlib
 $(package)_bazel_target:=//pkgs/pkc/ffi/cxx:dashpkc++.install
 $(package)_bazel_options:=-c opt --//bazel:portable --//bazel:static
 
@@ -22,10 +22,18 @@ $(package)_platform_riscv64_linux:=linux_riscv64_glibc
 $(package)_platform_x86_64_mingw32:=windows_x86_64
 $(package)_platform_x86_64_darwin:=macos_x86_64
 $(package)_platform_aarch64_darwin:=macos_arm64
+$(package)_platform_x86_64_freebsd:=freebsd_x86_64
+$(package)_platform_aarch64_freebsd:=freebsd_arm64
 $(package)_platform:=$($(package)_platform_$(host_arch)_$(host_os))
 
 ifeq ($($(package)_platform),)
 $(error dashpkc: $(host) is not supported)
+endif
+
+ifeq ($(build_os),freebsd)
+ifneq ($(shell bazel --version 2>/dev/null),bazel 9.1.0)
+$(error dashpkc: FreeBSD needs Bazel 9.1.0 from an older revision of ports, see doc/build-freebsd.md)
+endif
 endif
 
 define $(package)_fetch_cmds
@@ -60,6 +68,9 @@ $(package)_env += CC_$$($(package)_build_target)="$(build_CC)" CXX_$$($(package)
 endif
 ifeq ($(host_os),darwin)
 $(package)_env += MACOSX_DEPLOYMENT_TARGET=$(OSX_MIN_VERSION)
+endif
+ifeq ($(build_os),freebsd)
+$(package)_env += JAVA_HOME=/usr/local/openjdk21
 endif
 $(package)_build_env += $$($(package)_env)
 $(package)_stage_env += $$($(package)_env)

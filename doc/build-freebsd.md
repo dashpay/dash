@@ -14,6 +14,21 @@ pkg install cmake boost-libs git gmake libevent pkgconf libbacktrace zstd
 
 ```
 
+###### Bazel
+
+dash-pkc assumes a host with Bazel 9.1.x available. Bazel publishes no binaries for FreeBSD and `pkg` ships a later version.
+Run the following as root to install it from the last revision of ports with the supported version:
+
+```bash
+pkg install go126 openjdk21 python312 zip
+mkdir bazel-ports
+fetch -o - https://github.com/freebsd/freebsd-ports/archive/3eee3a94c52006bf82ed7fc55fd0ee08be7260ff.tar.gz | tar -xzf - -C bazel-ports --strip-components 1
+make -C bazel-ports/devel/bazel9 BATCH=yes DEFAULT_VERSIONS=go=1.26 install clean
+pkg lock bazel9
+```
+
+`pkg lock` keeps `pkg upgrade` from replacing it.
+
 See [dependencies.md](dependencies.md) for a complete overview.
 
 ### 2. Clone Dash Repo

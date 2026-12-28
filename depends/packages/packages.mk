@@ -27,7 +27,9 @@ rust_packages = rust_stdlib
 rust_native_packages = native_rust
 
 dashpkc_packages = dashpkc
+ifneq ($(build_os),freebsd)
 dashpkc_native_packages = native_bazel
+endif
 
 platform_packages = platform_cxx
 platform_native_packages = native_protobuf
