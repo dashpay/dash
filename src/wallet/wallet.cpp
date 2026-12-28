@@ -4586,8 +4586,6 @@ PlatformKeyResult<FriendshipKeychain> CWallet::EnsureFriendshipReceivingKeychain
         result.status = PlatformKeyStatus::IMPORT_ERROR;
         return result;
     }
-    // A held chain is not an active one, so nothing else lowers the wallet's birth to its new one.
-    MaybeUpdateBirthTime(descriptor.creation_time);
 
     result.value = {friendship_xpub, /*rescan_from=*/descriptor.creation_time};
     return result;
@@ -4922,6 +4920,7 @@ void CWallet::AddScriptPubKeyMan(const uint256& id, std::unique_ptr<ScriptPubKey
 
     // Update birth time if needed
     MaybeUpdateBirthTime(spkm->GetTimeFirstKey());
+    spkm->NotifyFirstKeyTimeChanged.connect(std::bind(&CWallet::MaybeUpdateBirthTime, this, std::placeholders::_2));
 }
 
 void CWallet::SetupLegacyScriptPubKeyMan()
@@ -4961,7 +4960,6 @@ void CWallet::ConnectScriptPubKeyManNotifiers()
     for (const auto& spk_man : GetActiveScriptPubKeyMans()) {
         spk_man->NotifyWatchonlyChanged.connect(NotifyWatchonlyChanged);
         spk_man->NotifyCanGetAddressesChanged.connect(NotifyCanGetAddressesChanged);
-        spk_man->NotifyFirstKeyTimeChanged.connect(std::bind(&CWallet::MaybeUpdateBirthTime, this, std::placeholders::_2));
     }
 }
 

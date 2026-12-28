@@ -165,6 +165,22 @@ class CreateWalletTest(BitcoinTestFramework):
             assert_equal(walletinfo['keypoolsize'], keys)
             # hd_internals are not refilled by default for descriptor wallets atm
             assert_equal(walletinfo['keypoolsize_hd_internal'], keys)
+
+        self.log.info('Test that a new wallet sees a block paying it before any other wallet activity.')
+        node.createwallet(wallet_name='w6_encrypted', passphrase='thisisapassphrase')
+        new_wallets = ['w6_encrypted']
+        if not self.options.descriptors:
+            node.createwallet(wallet_name='w6_reloaded', blank=True)
+            node.unloadwallet('w6_reloaded')
+            node.loadwallet('w6_reloaded')
+            node.get_wallet_rpc('w6_reloaded').sethdseed()
+            new_wallets.append('w6_reloaded')
+        for name in new_wallets:
+            wallet = node.get_wallet_rpc(name)
+            block_hash = self.generatetoaddress(node, 1, wallet.getnewaddress())[0]
+            coinbase = node.getblock(block_hash)['tx'][0]
+            assert_equal([tx['txid'] for tx in wallet.listtransactions()], [coinbase])
+
         # Allow empty passphrase, but there should be a warning
         resp = self.nodes[0].createwallet(wallet_name='w7', disable_private_keys=False, blank=False, passphrase='')
         assert_equal(resp["warning"], EMPTY_PASSPHRASE_MSG)
