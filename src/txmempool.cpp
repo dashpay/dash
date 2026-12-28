@@ -635,6 +635,17 @@ static CAmount GetAssetUnlockAmount(const CTransaction& tx, const CAssetUnlockPa
     return tx.GetValueOut() + payload.getFee();
 }
 
+// Match the serialized property keys used by CDeterministicMNList.
+static uint256 GetAddressPropertyHash(const NetInfoEntry& entry)
+{
+    if (const auto service = entry.GetAddrPort()) {
+        const auto& params = service->IsAddrV1Compatible() ? CNetAddr::V1 : CNetAddr::V2;
+        return ::SerializeHash(params(*service));
+    }
+    if (const auto domain = entry.GetDomainPort()) return ::SerializeHash(*domain);
+    return uint256{};
+}
+
 void CTxMemPool::addUncheckedProTx(indexed_transaction_set::iterator& newit, const CTransaction& tx)
 {
     AssertLockHeld(cs);
@@ -645,20 +656,20 @@ void CTxMemPool::addUncheckedProTx(indexed_transaction_set::iterator& newit, con
             mapProTxRefs.emplace(tx_hash, proTx.collateralOutpoint.hash);
         }
         for (const auto& entry : proTx.netInfo->GetEntries()) {
-            mapProTxAddresses.emplace(entry, tx_hash);
+            mapProTxAddresses.emplace(GetAddressPropertyHash(entry), tx_hash);
         }
         if (proTx.IsShared()) {
             // A shared registration has a null keyIDOwner (which must never enter the map, or two
             // shared registrations would collide on it); the share owner keys take its place
             for (const auto& share : proTx.shares) {
-                mapProTxPubKeyIDs.emplace(share.keyIDOwner, tx_hash);
+                mapProTxPubKeyIDs.emplace(::SerializeHash(share.keyIDOwner), tx_hash);
             }
         } else {
-            mapProTxPubKeyIDs.emplace(proTx.keyIDOwner, tx_hash);
+            mapProTxPubKeyIDs.emplace(::SerializeHash(proTx.keyIDOwner), tx_hash);
         }
         mapProTxBlsPubKeyHashes.emplace(proTx.OperatorKey().GetHash(), tx_hash);
         if (proTx.nType == MnType::Evo && !proTx.platformNodeID.IsNull()) {
-            mapProTxPlatformNodeIDs.emplace(proTx.platformNodeID, tx_hash);
+            mapProTxPlatformNodeIDs.emplace(::SerializeHash(proTx.platformNodeID), tx_hash);
         }
         if (!proTx.collateralOutpoint.hash.IsNull()) {
             mapProTxCollaterals.emplace(proTx.collateralOutpoint, tx_hash);
@@ -673,10 +684,10 @@ void CTxMemPool::addUncheckedProTx(indexed_transaction_set::iterator& newit, con
             newit->validForProTxKey = dmn->pdmnState->OperatorKey().GetHash();
         }
         for (const auto& entry : proTx.netInfo->GetEntries()) {
-            mapProTxAddresses.emplace(entry, tx_hash);
+            mapProTxAddresses.emplace(GetAddressPropertyHash(entry), tx_hash);
         }
         if (proTx.nType == MnType::Evo && !proTx.platformNodeID.IsNull()) {
-            mapProTxPlatformNodeIDs.emplace(proTx.platformNodeID, tx_hash);
+            mapProTxPlatformNodeIDs.emplace(::SerializeHash(proTx.platformNodeID), tx_hash);
         }
     } else if (tx.nType == TRANSACTION_PROVIDER_UPDATE_REGISTRAR) {
         auto proTx = *Assert(GetTxPayload<CProUpRegTx>(tx));
@@ -801,18 +812,18 @@ void CTxMemPool::removeUncheckedProTx(const CTransaction& tx)
             eraseProTxRef(tx_hash, proTx.collateralOutpoint.hash);
         }
         for (const auto& entry : proTx.netInfo->GetEntries()) {
-            mapProTxAddresses.erase(entry);
+            mapProTxAddresses.erase(GetAddressPropertyHash(entry));
         }
         if (proTx.IsShared()) {
             for (const auto& share : proTx.shares) {
-                mapProTxPubKeyIDs.erase(share.keyIDOwner);
+                mapProTxPubKeyIDs.erase(::SerializeHash(share.keyIDOwner));
             }
         } else {
-            mapProTxPubKeyIDs.erase(proTx.keyIDOwner);
+            mapProTxPubKeyIDs.erase(::SerializeHash(proTx.keyIDOwner));
         }
         mapProTxBlsPubKeyHashes.erase(proTx.OperatorKey().GetHash());
         if (proTx.nType == MnType::Evo && !proTx.platformNodeID.IsNull()) {
-            mapProTxPlatformNodeIDs.erase(proTx.platformNodeID);
+            mapProTxPlatformNodeIDs.erase(::SerializeHash(proTx.platformNodeID));
         }
         mapProTxCollaterals.erase(proTx.collateralOutpoint);
         mapProTxCollaterals.erase(COutPoint(tx_hash, proTx.collateralOutpoint.n));
@@ -820,10 +831,10 @@ void CTxMemPool::removeUncheckedProTx(const CTransaction& tx)
         auto proTx = *Assert(GetTxPayload<CProUpServTx>(tx));
         eraseProTxRef(proTx.proTxHash, tx_hash);
         for (const auto& entry : proTx.netInfo->GetEntries()) {
-            mapProTxAddresses.erase(entry);
+            mapProTxAddresses.erase(GetAddressPropertyHash(entry));
         }
         if (proTx.nType == MnType::Evo && !proTx.platformNodeID.IsNull()) {
-            mapProTxPlatformNodeIDs.erase(proTx.platformNodeID);
+            mapProTxPlatformNodeIDs.erase(::SerializeHash(proTx.platformNodeID));
         }
     } else if (tx.nType == TRANSACTION_PROVIDER_UPDATE_REGISTRAR) {
         auto proTx = *Assert(GetTxPayload<CProUpRegTx>(tx));
@@ -1023,21 +1034,21 @@ void CTxMemPool::removeConflicts(const CTransaction &tx)
     }
 }
 
-void CTxMemPool::removeProTxPubKeyConflicts(const CTransaction &tx, const CKeyID &keyId)
+void CTxMemPool::removeProTxUniquePropertyConflicts(const CTransaction& tx, const uint256& property_hash)
 {
-    if (mapProTxPubKeyIDs.count(keyId)) {
-        uint256 conflictHash = mapProTxPubKeyIDs[keyId];
-        if (conflictHash != tx.GetHash() && mapTx.count(conflictHash)) {
-            removeRecursive(mapTx.find(conflictHash)->GetTx(), MemPoolRemovalReason::CONFLICT);
+    for (const auto* claims : {&mapProTxAddresses, &mapProTxPubKeyIDs, &mapProTxPlatformNodeIDs}) {
+        if (const auto it = claims->find(property_hash); it != claims->end()) {
+            const uint256 conflict_hash{it->second};
+            if (conflict_hash != tx.GetHash() && mapTx.count(conflict_hash)) {
+                removeRecursive(mapTx.find(conflict_hash)->GetTx(), MemPoolRemovalReason::CONFLICT);
+            }
         }
     }
-    // Owner key IDs and Platform node IDs share one uniqueness namespace in the masternode list
-    if (mapProTxPlatformNodeIDs.count(keyId)) {
-        uint256 conflictHash = mapProTxPlatformNodeIDs[keyId];
-        if (conflictHash != tx.GetHash() && mapTx.count(conflictHash)) {
-            removeRecursive(mapTx.find(conflictHash)->GetTx(), MemPoolRemovalReason::CONFLICT);
-        }
-    }
+}
+
+void CTxMemPool::removeProTxPubKeyConflicts(const CTransaction& tx, const CKeyID& keyId)
+{
+    removeProTxUniquePropertyConflicts(tx, ::SerializeHash(keyId));
 }
 
 void CTxMemPool::removeProTxPubKeyConflicts(const CTransaction& tx, const uint256& pubKeyHash)
@@ -1050,21 +1061,9 @@ void CTxMemPool::removeProTxPubKeyConflicts(const CTransaction& tx, const uint25
     }
 }
 
-void CTxMemPool::removeProTxPlatformNodeIDConflicts(const CTransaction &tx, const uint160 &platformNodeID)
+void CTxMemPool::removeProTxPlatformNodeIDConflicts(const CTransaction& tx, const uint160& platformNodeID)
 {
-    if (mapProTxPlatformNodeIDs.count(platformNodeID)) {
-        uint256 conflictHash = mapProTxPlatformNodeIDs[platformNodeID];
-        if (conflictHash != tx.GetHash() && mapTx.count(conflictHash)) {
-            removeRecursive(mapTx.find(conflictHash)->GetTx(), MemPoolRemovalReason::CONFLICT);
-        }
-    }
-    // Owner key IDs and Platform node IDs share one uniqueness namespace in the masternode list
-    if (mapProTxPubKeyIDs.count(CKeyID{platformNodeID})) {
-        uint256 conflictHash = mapProTxPubKeyIDs[CKeyID{platformNodeID}];
-        if (conflictHash != tx.GetHash() && mapTx.count(conflictHash)) {
-            removeRecursive(mapTx.find(conflictHash)->GetTx(), MemPoolRemovalReason::CONFLICT);
-        }
-    }
+    removeProTxUniquePropertyConflicts(tx, ::SerializeHash(platformNodeID));
 }
 
 void CTxMemPool::removeProTxCollateralConflicts(const CTransaction &tx, const COutPoint &collateralOutpoint)
@@ -1265,12 +1264,7 @@ void CTxMemPool::removeProTxConflicts(const CTransaction& tx, const CDeterminist
         auto& proTx = *opt_proTx;
 
         for (const auto& entry : proTx.netInfo->GetEntries()) {
-            if (mapProTxAddresses.count(entry)) {
-                uint256 conflictHash = mapProTxAddresses[entry];
-                if (conflictHash != tx_hash && mapTx.count(conflictHash)) {
-                    removeRecursive(mapTx.find(conflictHash)->GetTx(), MemPoolRemovalReason::CONFLICT);
-                }
-            }
+            removeProTxUniquePropertyConflicts(tx, GetAddressPropertyHash(entry));
         }
         if (proTx.IsShared()) {
             for (const auto& share : proTx.shares) {
@@ -1303,12 +1297,7 @@ void CTxMemPool::removeProTxConflicts(const CTransaction& tx, const CDeterminist
         }
 
         for (const auto& entry : opt_proTx->netInfo->GetEntries()) {
-            if (mapProTxAddresses.count(entry)) {
-                uint256 conflictHash = mapProTxAddresses[entry];
-                if (conflictHash != tx_hash && mapTx.count(conflictHash)) {
-                    removeRecursive(mapTx.find(conflictHash)->GetTx(), MemPoolRemovalReason::CONFLICT);
-                }
-            }
+            removeProTxUniquePropertyConflicts(tx, GetAddressPropertyHash(entry));
         }
         if (opt_proTx->nType == MnType::Evo && !opt_proTx->platformNodeID.IsNull()) {
             removeProTxPlatformNodeIDConflicts(tx, opt_proTx->platformNodeID);
@@ -1744,10 +1733,18 @@ bool CTxMemPool::existsProviderTxConflict(const CTransaction &tx) const {
         return false;
     };
 
-    // Owner key IDs and Platform node IDs share one uniqueness namespace in the masternode list
-    auto isOwnerOrPlatformNodeIDClaimed = [&](const uint160& id) EXCLUSIVE_LOCKS_REQUIRED(cs) {
+    auto isUniquePropertyClaimed = [&](const uint256& hash, const uint256& own = uint256{}) EXCLUSIVE_LOCKS_REQUIRED(cs) {
         AssertLockHeld(cs);
-        return mapProTxPubKeyIDs.count(CKeyID{id}) || mapProTxPlatformNodeIDs.count(id);
+        for (const auto* claims : {&mapProTxAddresses, &mapProTxPubKeyIDs, &mapProTxPlatformNodeIDs}) {
+            // An update may retain its registered address or Platform ID, but it must not claim an owner key.
+            if (const auto it = claims->find(hash);
+                it != claims->end() && (it->second != own || claims == &mapProTxPubKeyIDs))
+                return true;
+        }
+        return false;
+    };
+    auto isOwnerOrPlatformNodeIDClaimed = [&](const uint160& id) EXCLUSIVE_LOCKS_REQUIRED(cs) {
+        return isUniquePropertyClaimed(::SerializeHash(id));
     };
 
     const uint256 tx_hash{tx.GetHash()};
@@ -1759,7 +1756,7 @@ bool CTxMemPool::existsProviderTxConflict(const CTransaction &tx) const {
         }
         auto& proTx = *opt_proTx;
         for (const auto& entry : proTx.netInfo->GetEntries()) {
-            if (mapProTxAddresses.count(entry)) {
+            if (isUniquePropertyClaimed(GetAddressPropertyHash(entry))) {
                 return true;
             }
         }
@@ -1807,19 +1804,10 @@ bool CTxMemPool::existsProviderTxConflict(const CTransaction &tx) const {
             return true; // i.e. can't decode payload == conflict
         }
         for (const auto& entry : opt_proTx->netInfo->GetEntries()) {
-            auto it = mapProTxAddresses.find(entry);
-            if (it != mapProTxAddresses.end() && it->second != opt_proTx->proTxHash) {
-                return true;
-            }
+            if (isUniquePropertyClaimed(GetAddressPropertyHash(entry), opt_proTx->proTxHash)) return true;
         }
         if (opt_proTx->nType == MnType::Evo && !opt_proTx->platformNodeID.IsNull()) {
-            auto it = mapProTxPlatformNodeIDs.find(opt_proTx->platformNodeID);
-            if (it != mapProTxPlatformNodeIDs.end() && it->second != opt_proTx->proTxHash) {
-                return true;
-            }
-            if (mapProTxPubKeyIDs.count(CKeyID{opt_proTx->platformNodeID})) {
-                return true;
-            }
+            if (isUniquePropertyClaimed(::SerializeHash(opt_proTx->platformNodeID), opt_proTx->proTxHash)) return true;
         }
         // Conflict with a replacement ProRegTx that reuses this MN's external collateral.
         if (auto dmn = DMNManager().GetListAtChainTip().GetMN(opt_proTx->proTxHash)) {
