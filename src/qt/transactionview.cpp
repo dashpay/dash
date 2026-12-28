@@ -48,9 +48,16 @@
 #include <QTimer>
 #include <QUrl>
 #include <QVBoxLayout>
+#include <QVariant>
 
 /** Date format for persistence */
 static const char* PERSISTENCE_DATE_FORMAT = "yyyy-MM-dd";
+
+/** Skips the write to disk that storing an unchanged value would cause */
+static void SaveSetting(QSettings& settings, const QString& key, const QVariant& value)
+{
+    if (settings.value(key) != value) settings.setValue(key, value);
+}
 
 TransactionView::TransactionView(QWidget* parent) :
     QWidget(parent)
@@ -326,10 +333,10 @@ void TransactionView::chooseDate(int idx)
         break;
     }
     // Persist new date settings
-    settings.setValue("transactionDate", idx);
+    SaveSetting(settings, "transactionDate", idx);
     if (dateWidget->itemData(idx).toInt() == Range){
-        settings.setValue("transactionDateFrom", dateFrom->date().toString(PERSISTENCE_DATE_FORMAT));
-        settings.setValue("transactionDateTo", dateTo->date().toString(PERSISTENCE_DATE_FORMAT));
+        SaveSetting(settings, "transactionDateFrom", dateFrom->date().toString(PERSISTENCE_DATE_FORMAT));
+        SaveSetting(settings, "transactionDateTo", dateTo->date().toString(PERSISTENCE_DATE_FORMAT));
     }
 }
 
@@ -341,7 +348,7 @@ void TransactionView::chooseType(int idx)
         typeWidget->itemData(idx).toUInt());
     // Persist settings
     QSettings settings;
-    settings.setValue("transactionTypeFilter", typeWidget->itemData(idx).toUInt());
+    SaveSetting(settings, "transactionTypeFilter", typeWidget->itemData(idx).toUInt());
 }
 
 void TransactionView::chooseWatchonly(int idx)
@@ -712,8 +719,8 @@ void TransactionView::dateRangeChanged()
 
     // Persist new date range
     QSettings settings;
-    settings.setValue("transactionDateFrom", dateFrom->date().toString(PERSISTENCE_DATE_FORMAT));
-    settings.setValue("transactionDateTo", dateTo->date().toString(PERSISTENCE_DATE_FORMAT));
+    SaveSetting(settings, "transactionDateFrom", dateFrom->date().toString(PERSISTENCE_DATE_FORMAT));
+    SaveSetting(settings, "transactionDateTo", dateTo->date().toString(PERSISTENCE_DATE_FORMAT));
 
     transactionProxyModel->setDateRange(
             GUIUtil::StartOfDay(dateFrom->date()),

@@ -1102,7 +1102,9 @@ bool OptionsModel::setOption(OptionID option, const QVariant& value, const std::
         break;
     case MaskValues:
         m_mask_values = value.toBool();
-        settings.setValue("mask_values", m_mask_values);
+        if (settings.value("mask_values", false).toBool() != m_mask_values) {
+            settings.setValue("mask_values", m_mask_values);
+        }
         break;
     default:
         break;
