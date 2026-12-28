@@ -593,6 +593,38 @@ BOOST_AUTO_TEST_CASE(validation_rejects_relative_input_locks)
     }
 }
 
+BOOST_AUTO_TEST_CASE(relative_input_locks_preserve_malformed_input_penalties)
+{
+    Chainstate& chainstate{Assert(m_node.chainman)->ActiveChainstate()};
+    const auto& isman{*Assert(m_node.isman)};
+    const auto& mempool{*Assert(m_node.mempool)};
+    const CAmount amount{CoinJoin::GetSmallestDenomination()};
+    const int denom{CoinJoin::AmountToDenomination(amount)};
+    std::vector<CTxIn> vin;
+    std::vector<CTxOut> vout;
+    for (uint32_t i{0}; i < 3; ++i) {
+        const COutPoint outpoint{Txid::FromUint256(uint256::ONE), i};
+        vin.emplace_back(outpoint);
+        vout.emplace_back(amount, P2PKHScript(i + 1));
+        LOCK(cs_main);
+        chainstate.CoinsTip().AddCoin(outpoint, Coin{CTxOut{amount, P2PKHScript(i + 10)}, 0, false}, false);
+    }
+    for (const bool final_tx : {false, true}) {
+        for (const size_t null_index : {size_t{0}, size_t{1}}) {
+            auto malformed{vin};
+            malformed.front().nSequence = 1;
+            malformed[null_index].prevout.SetNull();
+            PoolMessage message{MSG_NOERR};
+            bool consume_collateral{false};
+            BOOST_CHECK(!InOutsChecker::IsValidInOuts(chainstate, isman, mempool, malformed, vout, denom,
+                                                      /*fAllowRebalanceShapes=*/true, message, &consume_collateral,
+                                                      final_tx));
+            BOOST_CHECK_EQUAL(message, ERR_INVALID_INPUT);
+            BOOST_CHECK(consume_collateral);
+        }
+    }
+}
+
 BOOST_AUTO_TEST_CASE(validation_uses_session_denom_snapshot)
 {
     Chainstate& chainstate{Assert(m_node.chainman)->ActiveChainstate()};
