@@ -472,7 +472,7 @@ class WalletMigrationTest(BitcoinTestFramework):
         addr_info = wallet.getaddressinfo(addr)
         desc = descsum_create("pk(" + addr_info["pubkey"] + ")")
 
-        self.nodes[0].generatetodescriptor(1, desc, invalid_call=False)
+        self.generatetodescriptor(self.nodes[0], 1, desc)
 
         bals = wallet.getbalances()
 
