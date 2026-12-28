@@ -25,6 +25,7 @@ from test_framework.messages import (
     ser_string,
     tx_from_hex,
 )
+from test_framework.p2p import P2PDataStore
 from test_framework.script import CScript
 from test_framework.test_framework import DashTestFramework, p2p_port
 from test_framework.util import (
@@ -160,6 +161,15 @@ class MasternodeSharesTest(DashTestFramework):
         flipped = 27 + (header & 4) + ((header & 3) ^ 1)
         s_neg = (ORDER - int.from_bytes(sig[33:], "big")).to_bytes(32, "big")
         return base64.b64encode(bytes([flipped]) + sig[1:33] + s_neg).decode()
+
+    def assert_peer_disconnected(self, node, tx, reason):
+        """Observe the relay consequence of an immutable signature failure."""
+        tx.rehash()
+        peer = node.add_p2p_connection(P2PDataStore())
+        try:
+            peer.send_txs_and_test([tx], node, success=False, expect_disconnect=True, reject_reason=reason)
+        finally:
+            node.disconnect_p2ps()
 
     def assert_rejected_transaction(self, node, tx, reason, *, mempool_reason=None):
         """Bypass wallet construction and mempool policy with an independently submitted block."""
@@ -855,9 +865,10 @@ class MasternodeSharesTest(DashTestFramework):
         raw_sig = bytearray(base64.b64decode(tampered[0]["signature"]))
         raw_sig[10] ^= 0x01
         tampered[0]["signature"] = base64.b64encode(bytes(raw_sig)).decode()
-        res, _ = submit_with_sigs(tampered)
+        res, bad_hex = submit_with_sigs(tampered)
         assert_equal(res["allowed"], False)
         assert_equal(res["reject-reason"], "bad-protx-shares-sig")
+        self.assert_peer_disconnected(node, tx_from_hex(bad_hex), "bad-protx-shares-sig")
 
         # The high-S malleation of a valid consent signature recovers the same key but is
         # non-canonical, so it must be rejected too (otherwise the registration txid is malleable)
@@ -944,6 +955,7 @@ class MasternodeSharesTest(DashTestFramework):
         res = node.testmempoolaccept([update_tx.serialize().hex()])[0]
         assert_equal(res["allowed"], False)
         assert_equal(res["reject-reason"], "bad-proupshare-sig")
+        self.assert_peer_disconnected(node, update_tx, "bad-proupshare-sig")
         node.sendrawtransaction(update_hex)
         self.bump_mocktime(10 * 60 + 1)
         self.generate(node, 1, sync_fun=self.no_op)
@@ -1009,6 +1021,12 @@ class MasternodeSharesTest(DashTestFramework):
         ]
         assert_raises_rpc_error(None, "bad-proupsharedreg-sig", node.protx,
                                 "shared_combine", prepared["tx"], swapped, True)
+        bad_registrar = tx_from_hex(node.protx("shared_combine", prepared["tx"], sigs))
+        bad_registrar.vExtraPayload = bad_registrar.vExtraPayload[:-130] + b"".join(
+            base64.b64decode(signature["signature"]) for signature in swapped)
+        signed_registrar = node.signrawtransactionwithwallet(bad_registrar.serialize().hex())
+        assert_equal(signed_registrar["complete"], True)
+        self.assert_peer_disconnected(node, tx_from_hex(signed_registrar["hex"]), "bad-proupsharedreg-sig")
         # ... as is the high-S malleation of an otherwise valid share signature
         high_s = [dict(s) for s in sigs]
         high_s[1]["signature"] = self.high_s(high_s[1]["signature"])
@@ -1109,6 +1127,11 @@ class MasternodeSharesTest(DashTestFramework):
         self.log.info("A penalty-paying unilateral dissolution succeeds during the early period")
         registered_height = node.protx("info", protx_hash)["state"]["registeredHeight"]
         assert_greater_than(registered_height + EARLY_PERIOD_BLOCKS, node.getblockcount() + 1)
+        invalid_unilateral = tx_from_hex(node.protx("shared_dissolve", protx_hash, 1, DISSOLVE_FEE, False))
+        payload = bytearray(invalid_unilateral.vExtraPayload)
+        payload[-1] ^= 1
+        invalid_unilateral.vExtraPayload = bytes(payload)
+        self.assert_peer_disconnected(node, invalid_unilateral, "bad-prodis-sig")
         dissolve_txid = node.protx("shared_dissolve", protx_hash, 1, DISSOLVE_FEE)
         dissolve_tx = node.getrawtransaction(dissolve_txid, 1)
         assert_equal(dissolve_tx["proDisTx"]["proTxHash"], protx_hash)
@@ -1205,6 +1228,12 @@ class MasternodeSharesTest(DashTestFramework):
         # rather than returned as an unusable "standby"
         assert_raises_rpc_error(-8, "requires a signature from every share", node.protx,
                                 "shared_combine", prepared["tx"], [sigs[0]])
+        bad_sigs = [dict(signature) for signature in sigs]
+        bad_sigs[0]["signature"], bad_sigs[1]["signature"] = bad_sigs[1]["signature"], bad_sigs[0]["signature"]
+        invalid_unanimous = tx_from_hex(node.protx("shared_combine", prepared["tx"], sigs))
+        invalid_unanimous.vExtraPayload = invalid_unanimous.vExtraPayload[:-130] + b"".join(
+            base64.b64decode(signature["signature"]) for signature in bad_sigs)
+        self.assert_peer_disconnected(node, invalid_unanimous, "bad-prodis-sig")
         dissolve_txid2 = node.protx("shared_combine", prepared["tx"], sigs, True)
         dissolve_tx2 = node.getrawtransaction(dissolve_txid2, 1)
         assert_equal(dissolve_tx2["proDisTx"]["sigCount"], 2)
