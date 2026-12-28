@@ -1599,7 +1599,7 @@ bool CheckProRegTx(const CTransaction& tx, gsl::not_null<const CBlockIndex*> pin
                 if (std::string strError;
                     !CHashSigner::VerifyHashCanonical(consent_hash, opt_ptx->shares[i].keyIDOwner,
                                                       opt_ptx->vchJoinSigs[i], strError)) {
-                    return state.Invalid(TxValidationResult::TX_BAD_SPECIAL, "bad-protx-shares-sig");
+                    return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-protx-shares-sig");
                 }
             }
         }

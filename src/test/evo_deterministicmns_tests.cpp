@@ -3453,6 +3453,53 @@ BOOST_AUTO_TEST_CASE(evonode_registration_needs_evo_shares)
     FuncEvoNodeRegistrationNeedsEvoShares(setup);
 }
 
+BOOST_AUTO_TEST_CASE(shared_registration_signature_failure_classification)
+{
+    TestChainV24SignalBeforeV19Setup setup;
+    setup.MineToV19();
+    setup.MineToV24();
+    const std::array<CKey, 2> owners{GenerateRandomKey(), GenerateRandomKey()};
+    const CAmount collateral{GetMnType(MnType::Regular).collat_amount};
+    const CollateralShares shares{{collateral - 100 * COIN, GenerateRandomAddress(), CScript{},
+                                   owners[0].GetPubKey().GetID()},
+                                  {100 * COIN, GenerateRandomAddress(), CScript{}, owners[1].GetPubKey().GetID()}};
+    CMutableTransaction tx{CreateExtAddrProRegTx(MnType::Regular, {}, shares)};
+    auto pro_reg{*Assert(GetTxPayload<CProRegTx>(tx))};
+    const uint256 consent_hash{pro_reg.MakeSharedRegConsentHash(CTransaction{tx})};
+    const auto sign_consent = [&](const CKey& key, auto& signature_out) {
+        std::vector<unsigned char> signature;
+        BOOST_REQUIRE(CHashSigner::SignHash(consent_hash, key, signature));
+        BOOST_REQUIRE_EQUAL(signature.size(), signature_out.size());
+        std::copy(signature.begin(), signature.end(), signature_out.begin());
+    };
+    for (size_t i{0}; i < owners.size(); ++i) {
+        sign_consent(owners[i], pro_reg.vchJoinSigs[i]);
+    }
+    SetTxPayload(tx, pro_reg);
+    const auto check = [&](const CMutableTransaction& candidate, bool check_sigs, TxValidationState& state) {
+        LOCK(cs_main);
+        return CheckProRegTx(CTransaction{candidate}, setup.chainman.ActiveChain().Tip(), setup.dmnman,
+                             setup.chainman.ActiveChainstate().CoinsTip(), setup.chainman.GetConsensus(),
+                             TipRules(setup.chainman), state, check_sigs);
+    };
+    TxValidationState valid_state;
+    BOOST_REQUIRE_MESSAGE(check(tx, /*check_sigs=*/true, valid_state), valid_state.ToString());
+
+    const CKey other_owner{GenerateRandomKey()};
+    for (size_t i{0}; i < owners.size(); ++i) {
+        auto invalid_pro_reg{pro_reg};
+        sign_consent(other_owner, invalid_pro_reg.vchJoinSigs[i]);
+        CMutableTransaction invalid_tx{tx};
+        SetTxPayload(invalid_tx, invalid_pro_reg);
+        TxValidationState state;
+        BOOST_CHECK(!check(invalid_tx, /*check_sigs=*/true, state));
+        BOOST_CHECK_EQUAL(state.GetRejectReason(), "bad-protx-shares-sig");
+        BOOST_CHECK(state.GetResult() == TxValidationResult::TX_CONSENSUS);
+        TxValidationState unchecked_state;
+        BOOST_CHECK(check(invalid_tx, /*check_sigs=*/false, unchecked_state));
+    }
+}
+
 // Until evo_shares activates, a registrar update keeps an EvoNode at a single owner payout, also when it
 // rotates the operator key
 void FuncEvoNodePayoutUpdateNeedsEvoShares(TestChainV24SignalBeforeV19Setup& setup)
