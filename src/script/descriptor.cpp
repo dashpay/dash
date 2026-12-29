@@ -5,6 +5,7 @@
 #include <script/descriptor.h>
 
 #include <key_io.h>
+#include <mldsa/mldsa65.h>
 #include <policy/policy.h>
 #include <pubkey.h>
 #include <script/interpreter.h>
@@ -12,6 +13,7 @@
 #include <script/script.h>
 #include <script/signingprovider.h>
 #include <script/solver.h>
+#include <slhdsa/slhdsa128s.h>
 
 #include <common/args.h>
 #include <common/system.h>
@@ -946,6 +948,37 @@ public:
     bool IsSingleType() const final { return false; }
 };
 
+/** A signature scheme of the leaf scripts of post-quantum outputs (dashpay/dips#202) */
+struct LeafKeyType {
+    const char* name;
+    size_t pubkey_size;
+    opcodetype opcode;
+};
+
+constexpr std::array LEAF_KEY_TYPES{
+    LeafKeyType{"mldsa65", mldsa65::PUBLIC_KEY_SIZE, OP_CHECKMLDSA65SIG},
+    LeafKeyType{"slhdsa128s", slhdsa128s::PUBLIC_KEY_SIZE, OP_CHECKSLHDSA128SSIG},
+};
+
+/** A parsed mldsa65(H) or slhdsa128s(H) descriptor: a leaf script that one signature satisfies. */
+class LeafKeyDescriptor final : public DescriptorImpl
+{
+    const std::vector<unsigned char> m_pubkey;
+    const opcodetype m_opcode;
+protected:
+    std::string ToStringExtra() const override { return HexStr(m_pubkey); }
+    std::vector<CScript> MakeScripts(const std::vector<CPubKey>&, Span<const CScript>, FlatSigningProvider&) const override { return Vector(CScript() << m_pubkey << m_opcode); }
+public:
+    LeafKeyDescriptor(const LeafKeyType& type, std::vector<unsigned char> pubkey) : DescriptorImpl({}, type.name), m_pubkey(std::move(pubkey)), m_opcode(type.opcode) {}
+    bool IsSingleType() const final { return true; }
+
+    /** Private keys of these schemes are not supported, so that there is no private form. */
+    bool ToStringHelper(const SigningProvider* arg, std::string& out, const StringType type, const DescriptorCache* cache = nullptr) const override
+    {
+        return type != StringType::PRIVATE && DescriptorImpl::ToStringHelper(arg, out, type, cache);
+    }
+};
+
 /** A parsed tr(...) descriptor. */
 class TRDescriptor final : public DescriptorImpl
 {
@@ -1498,6 +1531,15 @@ std::unique_ptr<DescriptorImpl> ParseScript(uint32_t& key_exp_index, Span<const 
     Assume(ctx == ParseScriptContext::TOP || ctx == ParseScriptContext::P2SH || ctx == ParseScriptContext::P2TR);
     auto expr = Expr(sp);
     if (ctx == ParseScriptContext::P2TR) {
+        for (const auto& type : LEAF_KEY_TYPES) {
+            if (!Func(type.name, expr)) continue;
+            const std::string str(expr.begin(), expr.end());
+            if (!IsHex(str) || str.size() != 2 * type.pubkey_size) {
+                error = strprintf("%s(): Public key is not %u bytes in hex", type.name, type.pubkey_size);
+                return nullptr;
+            }
+            return std::make_unique<LeafKeyDescriptor>(type, ParseHex(str));
+        }
         error = strprintf("tr(): '%s' is not a valid leaf", std::string(expr.begin(), expr.end()));
         return nullptr;
     }
@@ -1718,7 +1760,16 @@ std::unique_ptr<DescriptorImpl> ParseScript(uint32_t& key_exp_index, Span<const 
 
 std::unique_ptr<DescriptorImpl> InferScript(const CScript& script, ParseScriptContext ctx, const SigningProvider& provider)
 {
-    if (ctx == ParseScriptContext::P2TR) return nullptr;
+    if (ctx == ParseScriptContext::P2TR) {
+        CScript::const_iterator pc{script.begin()};
+        opcodetype opcode;
+        std::vector<unsigned char> pubkey;
+        if (!script.GetOp(pc, opcode, pubkey) || !script.GetOp(pc, opcode) || script != CScript() << pubkey << opcode) return nullptr;
+        for (const auto& type : LEAF_KEY_TYPES) {
+            if (opcode == type.opcode && pubkey.size() == type.pubkey_size) return std::make_unique<LeafKeyDescriptor>(type, std::move(pubkey));
+        }
+        return nullptr;
+    }
 
     std::vector<std::vector<unsigned char>> data;
     TxoutType txntype = Solver(script, data);
