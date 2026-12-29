@@ -37,7 +37,6 @@
 #include <netmessagemaker.h>
 #include <node/blockstorage.h>
 #include <protocol.h>
-#include <random.h>
 #include <saltedhasher.h>
 #include <serialize.h>
 #include <span.h>
@@ -52,7 +51,6 @@
 #include <util/time.h>
 #include <validation.h>
 
-#include <algorithm>
 #include <atomic>
 #include <exception>
 #include <functional>
@@ -63,7 +61,6 @@
 #include <stdint.h>
 #include <string.h>
 #include <type_traits>
-#include <unordered_set>
 #include <utility>
 
 namespace llmq {
@@ -248,113 +245,6 @@ bool CheckDKGMessageStructure(const CDKGPrematureCommitment& qc, const Consensus
 
 namespace {
 
-// returns a set of NodeIds which sent invalid messages
-template <typename Message>
-std::unordered_set<NodeId> BatchVerifyMessageSigs(CDKGSession& session,
-                                                  const std::vector<std::pair<NodeId, std::shared_ptr<Message>>>& messages)
-{
-    if (messages.empty()) {
-        return {};
-    }
-
-    std::unordered_set<NodeId> ret;
-    bool revertToSingleVerification = false;
-    FastRandomContext rng;
-
-    std::vector<CBLSSignature> sigs;
-    std::vector<CBLSPublicKey> pubKeys;
-    std::vector<uint256> messageHashes;
-    Uint256HashSet messageHashesSet;
-    sigs.reserve(messages.size());
-    pubKeys.reserve(messages.size());
-    messageHashes.reserve(messages.size());
-    for (const auto& [nodeId, msg] : messages) {
-        auto member = session.GetMember(msg->proTxHash);
-        if (!member) {
-            // should not happen as it was verified before
-            ret.emplace(nodeId);
-            continue;
-        }
-
-        // An invalid signature must never reach VerifyWeightedBatchInsecure(), which
-        // asserts that its operands are valid. Mark the sender bad and skip it instead
-        // of aggregating it. This guard is mandatory: it covers every
-        // message type the batch verifier is instantiated for, including those whose
-        // per-message PreVerifyMessage does not (yet) reject invalid signatures.
-        if (!msg->sig.IsValid()) {
-            ret.emplace(nodeId);
-            continue;
-        }
-        CBLSPublicKey pubKey{member->dmn->pdmnState->pubKeyOperator.Get()};
-        if (!pubKey.IsValid()) {
-            // should not happen as operator keys are validated on registration
-            ret.emplace(nodeId);
-            continue;
-        }
-
-        auto msgHash = msg->GetSignHash();
-        if (!messageHashesSet.emplace(msgHash).second) {
-            // can only happen in 2 cases:
-            // 1. Someone sent us the same message twice but with differing signature, meaning that at least one of them
-            //    must be invalid. In this case, we'd have to revert to single message verification nevertheless
-            // 2. Someone managed to find a way to create two different binary representations of a message that deserializes
-            //    to the same object representation. This would be some form of malleability. However, this shouldn't be
-            //    possible as only deterministic/unique BLS signatures and very simple data types are involved
-            revertToSingleVerification = true;
-            break;
-        }
-
-        sigs.emplace_back(msg->sig);
-        pubKeys.emplace_back(pubKey);
-        messageHashes.emplace_back(msgHash);
-    }
-    if (!revertToSingleVerification) {
-        if (pubKeys.empty()) {
-            // Every message had an unknown member or invalid signature; all such
-            // senders are already in ret. VerifyWeightedBatchInsecure() asserts that
-            // its spans are non-empty, so bail out here.
-            return ret;
-        }
-        if (VerifyWeightedBatchInsecure(sigs, pubKeys, messageHashes, rng)) {
-            // all good
-            return ret;
-        }
-
-        // are all messages from the same node?
-        bool nodeIdsAllSame = std::adjacent_find(messages.begin(), messages.end(),
-                                                 [](const auto& first, const auto& second) {
-                                                     return first.first != second.first;
-                                                 }) == messages.end();
-
-        // if yes, take a short path and return a set with only him
-        if (nodeIdsAllSame) {
-            ret.emplace(messages[0].first);
-            return ret;
-        }
-        // different nodes, let's figure out who are the bad ones
-    }
-
-    for (const auto& [nodeId, msg] : messages) {
-        if (ret.count(nodeId)) {
-            continue;
-        }
-
-        auto member = session.GetMember(msg->proTxHash);
-        if (member == nullptr || !msg->sig.IsValid()) {
-            // Examined messages with these properties are already in ret, but the
-            // early break on a duplicate hash above can leave some unexamined.
-            // Stay defensive: never dereference a null member or verify an invalid sig.
-            ret.emplace(nodeId);
-            continue;
-        }
-        bool valid = msg->sig.VerifyInsecure(member->dmn->pdmnState->pubKeyOperator.Get(), msg->GetSignHash());
-        if (!valid) {
-            ret.emplace(nodeId);
-        }
-    }
-    return ret;
-}
-
 void RelayInvToParticipants(const CDKGSession& session, const CConnman& connman, PeerManagerInternal& peerman,
                             const CInv& inv)
 {
@@ -457,20 +347,31 @@ bool ProcessPendingMessageBatch(const CConnman& connman, CDKGSession& session, c
         return true;
     }
 
-    auto badNodes = BatchVerifyMessageSigs(session, preverifiedMessages);
-    if (!badNodes.empty()) {
-        for (auto nodeId : badNodes) {
-            LogPrint(BCLog::LLMQ_DKG, "%s -- failed to verify signature, peer=%d\n", __func__, nodeId);
-            peerman.PeerMisbehaving(nodeId, 100);
-        }
-    }
-
-    for (const auto& p : preverifiedMessages) {
-        const NodeId& nodeId = p.first;
-        if (badNodes.count(nodeId)) {
+    CBLSBatchVerifier<NodeId, size_t> verifier{/*_secureVerification=*/false, /*_perMessageFallback=*/true};
+    for (size_t i = 0; i < preverifiedMessages.size(); ++i) {
+        const auto& [nodeId, msg] = preverifiedMessages[i];
+        const auto* member = session.GetMember(msg->proTxHash);
+        const CBLSPublicKey pubKey{member ? member->dmn->pdmnState->pubKeyOperator.Get() : CBLSPublicKey{}};
+        // PushMessage() asserts that both are valid
+        if (!msg->sig.IsValid() || !pubKey.IsValid()) {
+            verifier.badSources.emplace(nodeId);
+            verifier.badMessages.emplace(i);
             continue;
         }
-        const std::optional<CInv> inv = session.ReceiveMessage(*p.second);
+        verifier.PushMessage(nodeId, i, msg->GetSignHash(), msg->sig, pubKey);
+    }
+    verifier.Verify();
+
+    for (const NodeId nodeId : verifier.badSources) {
+        LogPrint(BCLog::LLMQ_DKG, "%s -- failed to verify signature, peer=%d\n", __func__, nodeId);
+        peerman.PeerMisbehaving(nodeId, 100);
+    }
+
+    for (size_t i = 0; i < preverifiedMessages.size(); ++i) {
+        // Keep the valid messages of a bad peer: they are signed by other members, and their hashes are
+        // already marked as seen, so they would not be requested again
+        if (verifier.badMessages.count(i)) continue;
+        const std::optional<CInv> inv = session.ReceiveMessage(*preverifiedMessages[i].second);
         if (inv) {
             RelayInvToParticipants(session, connman, peerman, *inv);
         }

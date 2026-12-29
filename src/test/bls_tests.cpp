@@ -392,6 +392,13 @@ void FuncBatchVerifier()
     Verify(msgs);
 
     msgs.clear();
+    // valid and invalid messages from the only source
+    AddMessage(msgs, 1, 1, 1, true);
+    AddMessage(msgs, 1, 2, 2, false);
+    AddMessage(msgs, 1, 3, 3, true);
+    Verify(msgs);
+
+    msgs.clear();
     // errors cancelling out between distinct messages from one source
     AddMessage(msgs, 1, 1, 1, true);
     AddCancellingMessages(msgs, 2, 2, 2, 2, 3, 3, /*sameKey=*/false);
