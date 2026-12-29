@@ -53,6 +53,20 @@ def parse_function_calls(function_name, source_code):
     return re.findall(r"[^a-zA-Z_](?=({}\(.*).*)".format(function_name), " " + " ".join(lines))
 
 
+def parse_function_calls_batch(function_names, source_code):
+    """Return calls grouped by function name after one source scan."""
+    assert function_names and all(type(name) is str and name for name in function_names)
+    lines = [re.sub("// .*", " ", line).strip()
+             for line in source_code.split("\n")
+             if not line.strip().startswith("#")]
+    names = "|".join(re.escape(name) for name in function_names)
+    calls = {name: [] for name in function_names}
+    for match in re.finditer(r"[^a-zA-Z_](?=((?:" + names + r")\(.*).*)", " " + " ".join(lines)):
+        call = match.group(1)
+        name = call.split("(", 1)[0]
+        calls[name].append(call)
+    return calls
+
 def normalize(s):
     """Return a normalized version of string s with newlines, tabs and C style comments ("/* ... */")
     replaced with spaces. Multiple spaces are replaced with a single space.
@@ -280,27 +294,47 @@ def main():
                                      "specifiers in the format string.")
     parser.add_argument("--skip-arguments", type=int, help="number of arguments before the format string "
                         "argument (e.g. 1 in the case of fprintf)", default=0)
-    parser.add_argument("function_name", help="function name (e.g. fprintf)", default=None)
+    parser.add_argument("--function", action="append", dest="function_specs",
+                        metavar="FUNCTION,SKIP", help="check multiple functions in one pass")
+    parser.add_argument("--files", nargs="+", help="source files for batch mode")
+    parser.add_argument("function_name", nargs="?", help="function name (e.g. fprintf)", default=None)
     parser.add_argument("file", nargs="*", help="C++ source code file (e.g. foo.cpp)")
     args = parser.parse_args()
-    exit_code = 0
-    for filename in args.file:
+    if args.function_specs:
+        function_specs = [tuple(spec.split(",", 1)) for spec in args.function_specs]
+        filenames = args.files or []
+    else:
+        function_specs = [(args.function_name, str(args.skip_arguments))]
+        filenames = args.file
+    sources = {}
+    for filename in filenames:
         with open(filename, "r", encoding="utf-8") as f:
-            for function_call_str in parse_function_calls(args.function_name, f.read()):
-                parts = parse_function_call_and_arguments(args.function_name, function_call_str)
+            sources[filename] = f.read()
+    exit_code = 0
+    batch_calls = ({filename: parse_function_calls_batch([name for name, _ in function_specs], source)
+                    for filename, source in sources.items()}
+                   if args.function_specs else {})
+    for function_name, skip_arguments in function_specs:
+        skip_arguments = int(skip_arguments)
+        for filename, source in sources.items():
+            function_calls = (batch_calls[filename][function_name]
+                              if args.function_specs
+                              else parse_function_calls(function_name, source))
+            for function_call_str in function_calls:
+                parts = parse_function_call_and_arguments(function_name, function_call_str)
                 relevant_function_call_str = unescape("".join(parts))[:512]
-                if (f.name, relevant_function_call_str) in FALSE_POSITIVES:
+                if (filename, relevant_function_call_str) in FALSE_POSITIVES:
                     continue
-                if len(parts) < 3 + args.skip_arguments:
+                if len(parts) < 3 + skip_arguments:
                     exit_code = 1
-                    print("{}: Could not parse function call string \"{}(...)\": {}".format(f.name, args.function_name, relevant_function_call_str))
+                    print("{}: Could not parse function call string \"{}(...)\": {}".format(filename, function_name, relevant_function_call_str))
                     continue
-                argument_count = len(parts) - 3 - args.skip_arguments
-                format_str = parse_string_content(parts[1 + args.skip_arguments])
+                argument_count = len(parts) - 3 - skip_arguments
+                format_str = parse_string_content(parts[1 + skip_arguments])
                 format_specifier_count = count_format_specifiers(format_str)
                 if format_specifier_count != argument_count:
                     exit_code = 1
-                    print("{}: Expected {} argument(s) after format string but found {} argument(s): {}".format(f.name, format_specifier_count, argument_count, relevant_function_call_str))
+                    print("{}: Expected {} argument(s) after format string but found {} argument(s): {}".format(filename, format_specifier_count, argument_count, relevant_function_call_str))
                     continue
     sys.exit(exit_code)
 
