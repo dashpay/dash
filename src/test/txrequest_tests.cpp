@@ -5,28 +5,27 @@
 
 #include <txrequest.h>
 #include <uint256.h>
+#include <util/string.h>
+#include <util/vector.h>
 
 #include <test/util/random.h>
 #include <test/util/setup_common.h>
 
 #include <algorithm>
 #include <functional>
-#include <optional>
 #include <vector>
 
 #include <boost/test/unit_test.hpp>
 
-std::string v2s(const std::vector<CInv>& v) {
-    std::string out;
-    for (auto i : v) {
-        if (!out.empty()) out += ", ";
-        out += i.ToString();
-    }
-    return strprintf("v[%d] = {%s}", v.size(), out);
-}
 BOOST_FIXTURE_TEST_SUITE(txrequest_tests, BasicTestingSetup)
 
 namespace {
+
+std::string FormatInventory(const std::vector<CInv>& inventory)
+{
+    const auto items = Join(inventory, ", ", [](const CInv& inv) { return inv.ToString(); });
+    return strprintf("v[%d] = {%s}", inventory.size(), items);
+}
 
 constexpr std::chrono::microseconds MIN_TIME = std::chrono::microseconds::min();
 constexpr std::chrono::microseconds MAX_TIME = std::chrono::microseconds::max();
@@ -134,17 +133,13 @@ public:
         });
     }
 
-    /** Schedule a ReceivedResponse call at the Scheduler's current time.
-     *  If expected_completed is provided, verify that the call reports completing an announcement
-     *  (or not) accordingly. */
-    void ReceivedResponse(NodeId peer, const CInv& txhash, std::optional<bool> expected_completed = std::nullopt)
+    /** Schedule a ReceivedResponse call at the Scheduler's current time. */
+    void ReceivedResponse(NodeId peer, const CInv& txhash, bool expected_completed)
     {
         auto& runner = m_runner;
         runner.actions.emplace_back(m_now, [=,&runner]() {
             const bool completed = runner.txrequest.ReceivedResponse(peer, txhash);
-            if (expected_completed.has_value()) {
-                BOOST_CHECK_EQUAL(completed, *expected_completed);
-            }
+            BOOST_CHECK_EQUAL(completed, expected_completed);
             runner.txrequest.SanityCheck();
         });
     }
@@ -182,11 +177,8 @@ public:
             BOOST_CHECK_MESSAGE(real_inflight == inflight, strprintf("[" + comment + "] inflight %i (%i expected)", real_inflight, inflight));
             BOOST_CHECK_MESSAGE(real_candidates == candidates, strprintf("[" + comment + "] candidates %i (%i expected)", real_candidates, candidates));
 
-            if (ret != expected) {
-                std::cerr << "     ret: " << v2s(ret) << std::endl;
-                std::cerr << "expected: " << v2s(expected) << std::endl;
-            }
-            BOOST_CHECK_MESSAGE(ret == expected, "[" + comment + "] mismatching requestables");
+            BOOST_CHECK_MESSAGE(ret == expected, "[" << comment << "] mismatching requestables, got "
+                                                     << FormatInventory(ret) << " expected " << FormatInventory(expected));
         });
     }
 
@@ -238,23 +230,14 @@ public:
         return ret;
     }
 
-    /** Generate a random GenTxid; the txhash follows NewTxHash; the is_wtxid flag is random. */
-    CInv NewGTxid(const std::vector<std::vector<NodeId>>& orders = {})
-    {
-        return NewTxHash(orders);
-    }
-
     /** Generate a new random NodeId to use as peer. The same NodeId is never returned twice
      *  (across all Scenarios combined). */
     NodeId NewPeer()
     {
-        bool ok;
-        NodeId ret;
-        do {
-            ret = InsecureRandBits(63);
-            ok = m_runner.peerset.insert(ret).second;
-        } while(!ok);
-        return ret;
+        while (true) {
+            const NodeId peer = InsecureRandBits(63);
+            if (m_runner.peerset.insert(peer).second) return peer;
+        }
     }
 
     std::chrono::microseconds Now() const { return m_now; }
@@ -267,7 +250,7 @@ public:
 void BuildSingleTest(Scenario& scenario, int config)
 {
     auto peer = scenario.NewPeer();
-    auto gtxid = scenario.NewGTxid();
+    auto gtxid = scenario.NewTxHash();
     bool immediate = config & 1;
     bool preferred = config & 2;
     auto delay = immediate ? NO_TIME : RandomTime8s();
@@ -335,7 +318,7 @@ void BuildPriorityTest(Scenario& scenario, int config)
     // Construct a transaction that under random rules would be preferred by peer2 or peer1,
     // depending on configuration.
     bool prio1 = config & 1;
-    auto gtxid = prio1 ? scenario.NewGTxid({{peer1, peer2}}) : scenario.NewGTxid({{peer2, peer1}});
+    auto gtxid = prio1 ? scenario.NewTxHash({{peer1, peer2}}) : scenario.NewTxHash({{peer2, peer1}});
     bool pref1 = config & 2, pref2 = config & 4;
 
     scenario.ReceivedInv(peer1, gtxid, pref1, MIN_TIME);
@@ -405,11 +388,7 @@ void BuildBigPriorityTest(Scenario& scenario, int peers)
         npref_peers.push_back(scenario.NewPeer());
         preferred[npref_peers.back()] = false;
     }
-    // Make a list of all peers, in order of intended request order (concatenation of pref_peers and npref_peers).
-    std::vector<NodeId> request_order;
-    request_order.reserve(num_pref + num_npref);
-    for (int i = 0; i < num_pref; ++i) request_order.push_back(pref_peers[i]);
-    for (int i = 0; i < num_npref; ++i) request_order.push_back(npref_peers[i]);
+    auto request_order = Cat(pref_peers, npref_peers);
 
     // Determine the announcement order randomly.
     std::vector<NodeId> announce_order = request_order;
@@ -417,7 +396,7 @@ void BuildBigPriorityTest(Scenario& scenario, int peers)
 
     // Find a gtxid whose txhash prioritization is consistent with the required ordering within pref_peers and
     // within npref_peers.
-    auto gtxid = scenario.NewGTxid({pref_peers, npref_peers});
+    auto gtxid = scenario.NewTxHash({pref_peers, npref_peers});
 
     // Decide reqtimes in opposite order of the expected request order. This means that as time passes we expect the
     // to-be-requested-from-peer will change every time a subsequent reqtime is passed.
@@ -480,8 +459,8 @@ void BuildRequestOrderTest(Scenario& scenario, int config)
     scenario.SetTestName(strprintf("RequestOrder(config=%i)", config));
 
     auto peer = scenario.NewPeer();
-    auto gtxid1 = scenario.NewGTxid();
-    auto gtxid2 = scenario.NewGTxid();
+    auto gtxid1 = scenario.NewTxHash();
+    auto gtxid2 = scenario.NewTxHash();
 
     auto reqtime2 = scenario.Now() + RandomTime8s();
     auto reqtime1 = reqtime2 + RandomTime8s();
@@ -538,13 +517,8 @@ void BuildWtxidTest(Scenario& scenario, int config)
     // independently (distinct inv types are separate announcements).
     auto max_reqtime = std::max(reqtimeT, reqtimeW);
     if (max_reqtime > scenario.Now()) scenario.AdvanceTime(max_reqtime - scenario.Now());
-    if (config & 2) {
-        scenario.Check(peerT, {txid}, 1, 0, 0, "w1");
-        scenario.Check(peerW, {wtxid}, 1, 0, 0, "w2");
-    } else {
-        scenario.Check(peerT, {txid}, 1, 0, 0, "w3");
-        scenario.Check(peerW, {wtxid}, 1, 0, 0, "w4");
-    }
+    scenario.Check(peerT, {txid}, 1, 0, 0, config & 2 ? "w1" : "w3");
+    scenario.Check(peerW, {wtxid}, 1, 0, 0, config & 2 ? "w2" : "w4");
 
     // Let the preferred announcement be requested. It's not going to be delivered.
     auto expiry = RandomTime8s();
@@ -587,7 +561,7 @@ void BuildTimeBackwardsTest(Scenario& scenario)
 {
     auto peer1 = scenario.NewPeer();
     auto peer2 = scenario.NewPeer();
-    auto gtxid = scenario.NewGTxid({{peer1, peer2}});
+    auto gtxid = scenario.NewTxHash({{peer1, peer2}});
 
     // Announce from peer2.
     auto reqtime = scenario.Now() + RandomTime8s();
@@ -633,8 +607,8 @@ void BuildWeirdRequestsTest(Scenario& scenario)
 {
     auto peer1 = scenario.NewPeer();
     auto peer2 = scenario.NewPeer();
-    auto gtxid1 = scenario.NewGTxid({{peer1, peer2}});
-    auto gtxid2 = scenario.NewGTxid({{peer2, peer1}});
+    auto gtxid1 = scenario.NewTxHash({{peer1, peer2}});
+    auto gtxid2 = scenario.NewTxHash({{peer2, peer1}});
 
     // Announce gtxid1 by peer1.
     scenario.ReceivedInv(peer1, gtxid1, true, MIN_TIME);

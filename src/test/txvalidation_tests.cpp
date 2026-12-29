@@ -15,12 +15,6 @@
 
 #include <boost/test/unit_test.hpp>
 
-
-struct TestChain100NoDIP0001Setup : public TestChain100Setup {
-    TestChain100NoDIP0001Setup()
-        : TestChain100Setup{ChainType::REGTEST, {"-testactivationheight=dip0001@2000"}} {}
-};
-
 struct TestChain100DIP3Setup : public TestChain100Setup {
     TestChain100DIP3Setup()
         : TestChain100Setup{ChainType::REGTEST, {"-dip3params=101:500"}} {}
@@ -38,10 +32,8 @@ BOOST_FIXTURE_TEST_CASE(tx_mempool_reject_coinbase, TestChain100Setup)
 
     coinbaseTx.nVersion = 1;
     coinbaseTx.vin.resize(1);
-    coinbaseTx.vout.resize(1);
     coinbaseTx.vin[0].scriptSig = CScript() << OP_11 << OP_EQUAL;
-    coinbaseTx.vout[0].nValue = 1 * CENT;
-    coinbaseTx.vout[0].scriptPubKey = scriptPubKey;
+    coinbaseTx.vout.emplace_back(CENT, scriptPubKey);
 
     BOOST_CHECK(CTransaction(coinbaseTx).IsCoinBase());
 
@@ -51,11 +43,7 @@ BOOST_FIXTURE_TEST_CASE(tx_mempool_reject_coinbase, TestChain100Setup)
     const MempoolAcceptResult result = m_node.chainman->ProcessTransaction(MakeTransactionRef(coinbaseTx));
 
     BOOST_CHECK(result.m_result_type == MempoolAcceptResult::ResultType::INVALID);
-
-    // Check that the transaction hasn't been added to mempool.
     BOOST_CHECK_EQUAL(m_node.mempool->size(), initialPoolSize);
-
-    // Check that the validation state reflects the unsuccessful attempt.
     BOOST_CHECK(result.m_state.IsInvalid());
     BOOST_CHECK_EQUAL(result.m_state.GetRejectReason(), "coinbase");
     BOOST_CHECK(result.m_state.GetResult() == TxValidationResult::TX_CONSENSUS);

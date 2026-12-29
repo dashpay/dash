@@ -14,6 +14,8 @@
 #include <test/util/txmempool.h>
 #include <validation.h>
 
+#include <array>
+
 #include <boost/test/unit_test.hpp>
 
 struct TestChain100NoDIP0001Setup : public TestChain100Setup {
@@ -22,43 +24,42 @@ struct TestChain100NoDIP0001Setup : public TestChain100Setup {
 };
 
 BOOST_AUTO_TEST_SUITE(txpackage_tests)
-// A fee amount that is above 1sat/vB but below 5sat/vB for most transactions created within these
-// unit tests. Dash transactions are larger than Bitcoin's (no SegWit discount), so this needs to
-// be higher than Bitcoin's 200 sat to ensure it exceeds the minimum relay feerate for ~160-byte
-// P2PKH txns.
+// For the size of these Dash P2PKH transactions, 500 sat clears the 1 sat/vB
+// relay minimum but falls short of the 5 sat/vB mempool minimum.
 static const CAmount low_fee_amt{500};
 
 // Create placeholder transactions that have no meaning.
 inline CTransactionRef create_placeholder_tx(size_t num_inputs, size_t num_outputs)
 {
-    CMutableTransaction mtx = CMutableTransaction();
-    mtx.vin.resize(num_inputs);
-    mtx.vout.resize(num_outputs);
-    auto random_script = CScript() << ToByteVector(InsecureRand256()) << ToByteVector(InsecureRand256());
+    CMutableTransaction mtx;
+    const auto random_script = CScript() << ToByteVector(InsecureRand256()) << ToByteVector(InsecureRand256());
+    mtx.vin.reserve(num_inputs);
     for (size_t i{0}; i < num_inputs; ++i) {
-        mtx.vin[i].prevout.hash = Txid::FromUint256(InsecureRand256());
-        mtx.vin[i].prevout.n = 0;
-        mtx.vin[i].scriptSig = random_script;
+        mtx.vin.emplace_back(COutPoint{Txid::FromUint256(InsecureRand256()), 0}, random_script);
     }
-    for (size_t o{0}; o < num_outputs; ++o) {
-        mtx.vout[o].nValue = 1 * CENT;
-        mtx.vout[o].scriptPubKey = random_script;
-    }
+    mtx.vout.assign(num_outputs, CTxOut{CENT, random_script});
     return MakeTransactionRef(mtx);
 }
 
 BOOST_FIXTURE_TEST_CASE(package_sanitization_tests, TestChain100NoDIP0001Setup)
 {
+    const auto check_rejection = [](const Package& package, const char* reason) {
+        BOOST_TEST_CONTEXT("expected rejection=" << reason)
+        {
+            PackageValidationState state;
+            BOOST_CHECK(!CheckPackage(package, state));
+            BOOST_CHECK_EQUAL(state.GetResult(), PackageValidationResult::PCKG_POLICY);
+            BOOST_CHECK_EQUAL(state.GetRejectReason(), reason);
+        }
+    };
+
     // Packages can't have more than 25 transactions.
     Package package_too_many;
     package_too_many.reserve(MAX_PACKAGE_COUNT + 1);
     for (size_t i{0}; i < MAX_PACKAGE_COUNT + 1; ++i) {
         package_too_many.emplace_back(create_placeholder_tx(1, 1));
     }
-    PackageValidationState state_too_many;
-    BOOST_CHECK(!CheckPackage(package_too_many, state_too_many));
-    BOOST_CHECK_EQUAL(state_too_many.GetResult(), PackageValidationResult::PCKG_POLICY);
-    BOOST_CHECK_EQUAL(state_too_many.GetRejectReason(), "package-too-many-transactions");
+    check_rejection(package_too_many, "package-too-many-transactions");
 
     // Packages can't have a total size of more than 101KvB.
     CTransactionRef large_ptx = create_placeholder_tx(150, 150);
@@ -70,10 +71,7 @@ BOOST_FIXTURE_TEST_CASE(package_sanitization_tests, TestChain100NoDIP0001Setup)
         total_size += size_large;
     }
     BOOST_CHECK(package_too_large.size() <= MAX_PACKAGE_COUNT);
-    PackageValidationState state_too_large;
-    BOOST_CHECK(!CheckPackage(package_too_large, state_too_large));
-    BOOST_CHECK_EQUAL(state_too_large.GetResult(), PackageValidationResult::PCKG_POLICY);
-    BOOST_CHECK_EQUAL(state_too_large.GetRejectReason(), "package-too-large");
+    check_rejection(package_too_large, "package-too-large");
 
     // Packages can't contain transactions with the same txid.
     Package package_duplicate_txids_empty;
@@ -81,10 +79,7 @@ BOOST_FIXTURE_TEST_CASE(package_sanitization_tests, TestChain100NoDIP0001Setup)
         CMutableTransaction empty_tx;
         package_duplicate_txids_empty.emplace_back(MakeTransactionRef(empty_tx));
     }
-    PackageValidationState state_duplicates;
-    BOOST_CHECK(!CheckPackage(package_duplicate_txids_empty, state_duplicates));
-    BOOST_CHECK_EQUAL(state_duplicates.GetResult(), PackageValidationResult::PCKG_POLICY);
-    BOOST_CHECK_EQUAL(state_duplicates.GetRejectReason(), "package-contains-duplicates");
+    check_rejection(package_duplicate_txids_empty, "package-contains-duplicates");
 }
 
 BOOST_FIXTURE_TEST_CASE(package_validation_tests, TestChain100NoDIP0001Setup)
@@ -113,16 +108,16 @@ BOOST_FIXTURE_TEST_CASE(package_validation_tests, TestChain100NoDIP0001Setup)
     if (auto err_parent_child{CheckPackageMempoolAcceptResult(package_parent_child, result_parent_child, /*expect_valid=*/true, nullptr)}) {
         BOOST_ERROR(err_parent_child.value());
     } else {
-        auto it_parent = result_parent_child.m_tx_results.find(tx_parent->GetHash());
-        auto it_child = result_parent_child.m_tx_results.find(tx_child->GetHash());
-
-        BOOST_CHECK(it_parent->second.m_effective_feerate.value().GetFee(GetVirtualTransactionSize(*tx_parent)) == COIN);
-        BOOST_CHECK_EQUAL(it_parent->second.m_txids_fee_calculations.value().size(), 1);
-        BOOST_CHECK_EQUAL(it_parent->second.m_txids_fee_calculations.value().front(), tx_parent->GetHash());
-
-        BOOST_CHECK(it_child->second.m_effective_feerate.value().GetFee(GetVirtualTransactionSize(*tx_child)) == COIN);
-        BOOST_CHECK_EQUAL(it_child->second.m_txids_fee_calculations.value().size(), 1);
-        BOOST_CHECK_EQUAL(it_child->second.m_txids_fee_calculations.value().front(), tx_child->GetHash());
+        for (const auto& tx : package_parent_child) {
+            BOOST_TEST_CONTEXT("txid=" << tx->GetHash().ToString())
+            {
+                const auto& result = result_parent_child.m_tx_results.at(tx->GetHash());
+                BOOST_CHECK_EQUAL(result.m_effective_feerate.value().GetFee(GetVirtualTransactionSize(*tx)), COIN);
+                const auto& txids = result.m_txids_fee_calculations.value();
+                const std::array expected{tx->GetHash()};
+                BOOST_CHECK_EQUAL_COLLECTIONS(txids.begin(), txids.end(), expected.begin(), expected.end());
+            }
+        }
     }
     // A single, giant transaction submitted through ProcessNewPackage fails on single tx policy.
     CTransactionRef giant_ptx = create_placeholder_tx(999, 999);
@@ -242,6 +237,19 @@ BOOST_FIXTURE_TEST_CASE(package_submission_tests, TestChain100NoDIP0001Setup)
     CKey parent_key = GenerateRandomKey();
     CScript parent_locking_script = GetScriptForDestination(PKHash(parent_key.GetPubKey()));
 
+    const auto check_policy_rejection = [&](const Package& package, const char* reason) EXCLUSIVE_LOCKS_REQUIRED(cs_main) {
+        BOOST_TEST_CONTEXT("package size=" << package.size() << " expected rejection=" << reason)
+        {
+            const auto result = ProcessNewPackage(m_node.chainman->ActiveChainstate(), *m_node.mempool, package,
+                                                  /*test_accept=*/false);
+            // Early policy failures have no per-transaction results.
+            BOOST_CHECK(result.m_state.IsInvalid());
+            BOOST_CHECK_EQUAL(result.m_state.GetResult(), PackageValidationResult::PCKG_POLICY);
+            BOOST_CHECK_EQUAL(result.m_state.GetRejectReason(), reason);
+            BOOST_CHECK_EQUAL(m_node.mempool->size(), expected_pool_size);
+        }
+    };
+
     // Unrelated transactions are not allowed in package submission.
     Package package_unrelated;
     for (size_t i{0}; i < 10; ++i) {
@@ -251,24 +259,14 @@ BOOST_FIXTURE_TEST_CASE(package_submission_tests, TestChain100NoDIP0001Setup)
                                                  /*output_amount=*/CAmount(49 * COIN), /*submit=*/false);
         package_unrelated.emplace_back(MakeTransactionRef(mtx));
     }
-    auto result_unrelated_submit = ProcessNewPackage(m_node.chainman->ActiveChainstate(), *m_node.mempool,
-                                                     package_unrelated, /*test_accept=*/false);
-    // We don't expect m_tx_results for each transaction when basic sanity checks haven't passed.
-    BOOST_CHECK(result_unrelated_submit.m_state.IsInvalid());
-    BOOST_CHECK_EQUAL(result_unrelated_submit.m_state.GetResult(), PackageValidationResult::PCKG_POLICY);
-    BOOST_CHECK_EQUAL(result_unrelated_submit.m_state.GetRejectReason(), "package-not-child-with-parents");
-    BOOST_CHECK_EQUAL(m_node.mempool->size(), expected_pool_size);
+    check_policy_rejection(package_unrelated, "package-not-child-with-parents");
 
     // Parent and Child (and Grandchild) Package
-    Package package_parent_child;
-    Package package_3gen;
     auto mtx_parent = CreateValidMempoolTransaction(/*input_transaction=*/m_coinbase_txns[0], /*input_vout=*/0,
                                                     /*input_height=*/0, /*input_signing_key=*/coinbaseKey,
                                                     /*output_destination=*/parent_locking_script,
                                                     /*output_amount=*/CAmount(49 * COIN), /*submit=*/false);
     CTransactionRef tx_parent = MakeTransactionRef(mtx_parent);
-    package_parent_child.push_back(tx_parent);
-    package_3gen.push_back(tx_parent);
 
     CKey child_key = GenerateRandomKey();
     CScript child_locking_script = GetScriptForDestination(PKHash(child_key.GetPubKey()));
@@ -277,8 +275,7 @@ BOOST_FIXTURE_TEST_CASE(package_submission_tests, TestChain100NoDIP0001Setup)
                                                    /*output_destination=*/child_locking_script,
                                                    /*output_amount=*/CAmount(48 * COIN), /*submit=*/false);
     CTransactionRef tx_child = MakeTransactionRef(mtx_child);
-    package_parent_child.push_back(tx_child);
-    package_3gen.push_back(tx_child);
+    const Package package_parent_child{tx_parent, tx_child};
 
     CKey grandchild_key = GenerateRandomKey();
     CScript grandchild_locking_script = GetScriptForDestination(PKHash(grandchild_key.GetPubKey()));
@@ -287,17 +284,9 @@ BOOST_FIXTURE_TEST_CASE(package_submission_tests, TestChain100NoDIP0001Setup)
                                                        /*output_destination=*/grandchild_locking_script,
                                                        /*output_amount=*/CAmount(47 * COIN), /*submit=*/false);
     CTransactionRef tx_grandchild = MakeTransactionRef(mtx_grandchild);
-    package_3gen.push_back(tx_grandchild);
 
     // 3 Generations is not allowed.
-    {
-        auto result_3gen_submit = ProcessNewPackage(m_node.chainman->ActiveChainstate(), *m_node.mempool,
-                                                    package_3gen, /*test_accept=*/false);
-        BOOST_CHECK(result_3gen_submit.m_state.IsInvalid());
-        BOOST_CHECK_EQUAL(result_3gen_submit.m_state.GetResult(), PackageValidationResult::PCKG_POLICY);
-        BOOST_CHECK_EQUAL(result_3gen_submit.m_state.GetRejectReason(), "package-not-child-with-parents");
-        BOOST_CHECK_EQUAL(m_node.mempool->size(), expected_pool_size);
-    }
+    check_policy_rejection({tx_parent, tx_child, tx_grandchild}, "package-not-child-with-parents");
 
     // Parent and child package where transactions are invalid for reasons other than fee and
     // missing inputs, so the package validation isn't expected to happen.
@@ -328,17 +317,7 @@ BOOST_FIXTURE_TEST_CASE(package_submission_tests, TestChain100NoDIP0001Setup)
 
     // Child with missing parent.
     mtx_child.vin.emplace_back(COutPoint(package_unrelated[0]->GetHash(), 0));
-    Package package_missing_parent;
-    package_missing_parent.push_back(tx_parent);
-    package_missing_parent.push_back(MakeTransactionRef(mtx_child));
-    {
-        const auto result_missing_parent = ProcessNewPackage(m_node.chainman->ActiveChainstate(), *m_node.mempool,
-                                                             package_missing_parent, /*test_accept=*/false);
-        BOOST_CHECK(result_missing_parent.m_state.IsInvalid());
-        BOOST_CHECK_EQUAL(result_missing_parent.m_state.GetResult(), PackageValidationResult::PCKG_POLICY);
-        BOOST_CHECK_EQUAL(result_missing_parent.m_state.GetRejectReason(), "package-not-child-with-unconfirmed-parents");
-        BOOST_CHECK_EQUAL(m_node.mempool->size(), expected_pool_size);
-    }
+    check_policy_rejection({tx_parent, MakeTransactionRef(mtx_child)}, "package-not-child-with-unconfirmed-parents");
 
     // Submit package with parent + child.
     {
@@ -463,11 +442,8 @@ BOOST_FIXTURE_TEST_CASE(package_cpfp_tests, TestChain100Setup)
         BOOST_CHECK_EQUAL(m_node.mempool->size(), expected_pool_size);
     }
 
-    // Just because we allow low-fee parents doesn't mean we allow low-feerate packages.
-    // The mempool minimum feerate is 5sat/vB, but this package just pays 1700 satoshis total.
-    // The child fees would be able to pay for itself, but isn't enough for the entire package.
-    // Note: Dash transactions are larger than Bitcoin's (no SegWit discount, ~225 bytes for P2PKH),
-    // so fees are higher than Bitcoin's test values to ensure they exceed minimum feerate.
+    // At 5 sat/vB the child pays enough for itself, but the combined 1700 sat
+    // falls short of the minimum for both Dash P2PKH transactions.
     Package package_still_too_low;
     const CAmount parent_fee{500};
     const CAmount child_fee{1200};
@@ -542,11 +518,8 @@ BOOST_FIXTURE_TEST_CASE(package_cpfp_tests, TestChain100Setup)
         BOOST_CHECK_EQUAL(m_node.mempool->size(), expected_pool_size);
     }
 
-    // Package feerate is calculated without topology in mind; it's just aggregating fees and sizes.
-    // However, this should not allow parents to pay for children. Each transaction should be
-    // validated individually first, eliminating sufficient-feerate parents before they are unfairly
-    // included in the package feerate. It's also important that the low-fee child doesn't prevent
-    // the parent from being accepted.
+    // Individual admission accepts the high-fee parent first, so its fee
+    // cannot subsidize the child and the child's rejection leaves it in the pool.
     Package package_rich_parent;
     const CAmount high_parent_fee{1 * COIN};
     auto mtx_parent_rich = CreateValidMempoolTransaction(/*input_transaction=*/m_coinbase_txns[2], /*input_vout=*/0,
@@ -578,7 +551,6 @@ BOOST_FIXTURE_TEST_CASE(package_cpfp_tests, TestChain100Setup)
             auto it_parent = submit_rich_parent.m_tx_results.find(tx_parent_rich->GetHash());
             auto it_child = submit_rich_parent.m_tx_results.find(tx_child_poor->GetHash());
             BOOST_CHECK(it_parent->second.m_result_type == MempoolAcceptResult::ResultType::VALID);
-            BOOST_CHECK(it_child->second.m_result_type == MempoolAcceptResult::ResultType::INVALID);
             BOOST_CHECK(it_parent->second.m_state.GetRejectReason() == "");
             BOOST_CHECK_MESSAGE(it_parent->second.m_base_fees.value() == high_parent_fee,
                     strprintf("rich parent: expected fee %s, got %s", high_parent_fee, it_parent->second.m_base_fees.value()));

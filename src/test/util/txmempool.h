@@ -17,7 +17,6 @@ struct PackageMempoolAcceptResult;
 CTxMemPool::Options MemPoolOptionsForTest(const node::NodeContext& node);
 
 struct TestMemPoolEntryHelper {
-    // Default values
     CAmount nFee{0};
     NodeSeconds time{};
     unsigned int nHeight{1};
@@ -29,7 +28,6 @@ struct TestMemPoolEntryHelper {
     CTxMemPoolEntry FromTx(const CMutableTransaction& tx) const;
     CTxMemPoolEntry FromTx(const CTransactionRef& tx) const;
 
-    // Change the default value
     TestMemPoolEntryHelper& Fee(CAmount _fee) { nFee = _fee; return *this; }
     TestMemPoolEntryHelper& Time(NodeSeconds tp) { time = tp; return *this; }
     TestMemPoolEntryHelper& Height(unsigned int _height) { nHeight = _height; return *this; }
