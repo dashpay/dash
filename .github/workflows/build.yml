@@ -382,7 +382,7 @@ jobs:
     name: Cppcheck
     uses: ./.github/workflows/cppcheck.yml
     needs: [check-skip, container-slim]
-    if: ${{ needs.check-skip.outputs.run-pr == 'true' }}
+    if: ${{ needs.check-skip.outputs.run-pr == 'true' && needs.check-skip.outputs.run-build-tests == 'true' }}
     with:
       container-path: ${{ needs.container-slim.outputs.path }}
       runs-on: ${{ needs.check-skip.outputs['runner-fast'] }}

@@ -30,6 +30,9 @@ with fallback values.
 | Push (`run-push`) | Pushes and PRs labeled `full-ci` | All PR targets plus `mac`, `aarch64-linux`, `linux64_fuzz`, and `win64` builds, and `linux64_tsan` build/unit tests |
 | Nightly (`run-nightly`) | Daily `05:15 UTC` schedule on `dashpay/dash`, PRs labeled `full-ci`, and manual `workflow_dispatch` | `linux64_tsan` and `linux64_multiprocess` `--extended` functional tests, `linux64_asan` `--extended` functional tests, and `linux64_fuzz` corpus replay (plus scheduled/dispatched corpus expansion and `dashpay/qa-assets` PR submission on `dashpay/dash`) |
 
+Pull requests that change only Markdown files outside `src/` run lint but skip
+cppcheck, builds and tests unless they have the `full-ci` label.
+
 To run all three tiers on a pull request before merge, add the `full-ci` label
 and then use "Re-run all jobs" on the pull request's latest `CI` run (cancel
 it first if it is still running). Adding a label does not start a run, since
