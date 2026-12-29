@@ -42,7 +42,7 @@ class HTTPBasicsTest(BitcoinTestFramework):
     def run_test(self):
         url = urllib.parse.urlparse(self.nodes[0].url)
 
-        def send_command(method, params, auth, expected_status, should_not_match=False):
+        def send_command(method, params, auth, expected_status):
             conn = http.client.HTTPConnection(url.hostname, url.port)
             conn.connect()
             body = {"method": method}
@@ -50,10 +50,7 @@ class HTTPBasicsTest(BitcoinTestFramework):
                 body["params"] = params
             conn.request('POST', '/', json.dumps(body), {"Authorization": "Basic " + str_to_b64str(auth)})
             resp = conn.getresponse()
-            if should_not_match:
-                assert resp.status != expected_status
-            else:
-                assert_equal(resp.status, expected_status)
+            assert_equal(resp.status, expected_status)
             conn.close()
 
         rpcuser_authpair_platform = "platform-user:password123"

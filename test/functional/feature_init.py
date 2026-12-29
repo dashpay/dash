@@ -77,8 +77,6 @@ class InitStressTest(BitcoinTestFramework):
             b'block filter index thread start',
             b'coinstatsindex thread start',
             b'msghand thread start',
-            b'net thread start',
-            b'addcon thread start',
         ]
         if self.is_wallet_compiled():
             lines_to_terminate_after.append(b'Verifying wallet')

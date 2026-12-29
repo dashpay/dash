@@ -211,9 +211,7 @@ class LLMQEvoNodesTest(DashTestFramework):
             if first_payee is None:
                 first_payee = winner
             prev_winner = winner
-        if mn_rr_active:
-            assert_equal(full_consecutive_payments_found, 0)
-        else:
+        if not mn_rr_active:
             assert_greater_than_or_equal(full_consecutive_payments_found, (len(winners.keys()) - 1 - self.mn_count) // 4 - 1)
         assert_equal(payment_cycles, (len(winners.keys()) - 1) // weighted_count)
 

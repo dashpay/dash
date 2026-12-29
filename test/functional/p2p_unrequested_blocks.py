@@ -137,8 +137,6 @@ class AcceptBlockTest(BitcoinTestFramework):
                 assert_equal(x['status'], "headers-only")
                 tip_entry_found = True
         assert tip_entry_found
-        self.nodes[0].getblock(block_h3.hash)
-
         # But this block should be accepted by node since it has more work.
         self.nodes[0].getblock(block_h3.hash)
         self.log.info("Unrequested more-work block accepted")
