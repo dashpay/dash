@@ -5,8 +5,7 @@
 
 import sys
 import re
-import multiprocessing
-from typing import Dict, List, Set
+from typing import Dict, Iterator, List, Optional, Set
 
 MAPPING = {
     'core_read.cpp': 'core_io.cpp',
@@ -37,33 +36,51 @@ def module_name(path):
         return path[:-4]
     return None
 
-files = dict()
-deps: Dict[str, Set[str]] = dict()
-
-# Defined at module level (reading the global `deps`) so it pickles by reference
-# for multiprocessing.Pool; forked workers inherit the populated `deps`.
-def handle_module2(module):
-    # Build the transitive closure of dependencies of module
-    closure: Dict[str, List[str]] = dict()
-    for dep in deps[module]:
-        closure[dep] = []
-    while True:
-        old_size = len(closure)
-        old_closure_keys = sorted(closure.keys())
-        for src in old_closure_keys:
-            for dep in deps[src]:
-                if dep not in closure:
-                    closure[dep] = closure[src] + [src]
-        if len(closure) == old_size:
+def shortest_cycle_from(graph: Dict[str, Set[str]], start: str, limit: int) -> Optional[List[str]]:
+    paths: Dict[str, List[str]] = {start: []}
+    frontier = [start]
+    for _ in range(limit):
+        following = []
+        # Preserve the original tie-break by visiting each breadth-first layer in module order.
+        for src in sorted(frontier):
+            path = paths[src] + [src]
+            if start in graph[src]:
+                return path
+            for dep in graph[src]:
+                if dep not in paths:
+                    paths[dep] = path
+                    following.append(dep)
+        if not following:
             break
-    # If module is in its own transitive closure, it's a circular dependency; check if it is the shortest
-    if module in closure:
-        return [module] + closure[module]
-
+        frontier = following
     return None
+
+
+def find_cycles(graph: Dict[str, Set[str]]) -> Iterator[List[str]]:
+    while graph:
+        # Every module on a cycle has both an incoming and an outgoing edge.
+        incoming: Set[str] = set().union(*graph.values())
+        keep = {module for module in incoming if graph[module]}
+        if len(keep) != len(graph):
+            graph = {module: graph[module] & keep for module in keep}
+            continue
+
+        best: Optional[List[str]] = None
+        for module in sorted(graph):
+            limit = len(best) - 1 if best else len(graph)
+            cycle = shortest_cycle_from(graph, module, limit)
+            if cycle:
+                best = cycle
+        if not best:
+            return
+        yield best
+        graph[best[-1]].remove(best[0])
+
 
 if __name__=="__main__":
     RE = re.compile("^#include <(.*)>")
+    files = dict()
+    deps: Dict[str, Set[str]] = dict()
 
     def handle_module(arg):
         module = module_name(arg)
@@ -93,43 +110,9 @@ if __name__=="__main__":
     # TODO: implement support for multiple include directories
     for arg in sorted(files.keys()):
         build_list_direct(arg)
-    # Loop to find the shortest (remaining) circular dependency
 
-    def shortest_c_dep():
-        have_cycle: bool = False
-
-        sorted_keys = None
-
-        while True:
-
-            shortest_cycles = None
-            if sorted_keys is None:
-                sorted_keys = sorted(deps.keys())
-
-            # Use fork so workers inherit the populated `deps` global without
-            # having to pickle it for every task. fork is unavailable on
-            # Windows, so fall back to a serial map there.
-            if "fork" in multiprocessing.get_all_start_methods():
-                with multiprocessing.get_context("fork").Pool(8) as pool:
-                    cycles = pool.map(handle_module2, sorted_keys)
-            else:
-                cycles = list(map(handle_module2, sorted_keys))
-
-            for cycle in cycles:
-                if cycle is not None and (shortest_cycles is None or len(cycle) < len(shortest_cycles)):
-                    shortest_cycles = cycle
-
-            if shortest_cycles is None:
-                break
-            # We have the shortest circular dependency; report it
-            module = shortest_cycles[0]
-            print("Circular dependency: %s" % (" -> ".join(shortest_cycles + [module])))
-            # And then break the dependency to avoid repeating in other cycles
-            deps[shortest_cycles[-1]] -= {module}
-            sorted_keys = None
-            have_cycle = True
-
-        if have_cycle:
-            return True
-
-    sys.exit(1 if shortest_c_dep() else 0)
+    exit_code = 0
+    for cycle in find_cycles(deps):
+        print("Circular dependency: %s" % (" -> ".join(cycle + [cycle[0]])))
+        exit_code = 1
+    sys.exit(exit_code)
