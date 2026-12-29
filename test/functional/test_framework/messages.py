@@ -655,6 +655,9 @@ class CTransaction:
             r += ser_string(self.vExtraPayload)
         return r
 
+    def wtxid_bytes(self):
+        return hash256(self.serialize_with_witness())
+
     def witness_entry(self):
         """The entry of the transaction in the witnesses of a block"""
         if not self.has_witness():
@@ -1294,12 +1297,7 @@ def witness_merkle_root(txs):
     """The merkleRootWitnesses of a block whose transactions after the coinbase are txs: the root over
     their wtxids, with a leaf of zero for the coinbase. The wtxid is the hash of the serialization with
     witnesses (for a version 2 asset unlock, its instance hash)."""
-    return CBlock.get_merkle_root([ser_uint256(0)] + [hash256(tx.serialize_with_witness()) for tx in txs])
-
-
-def witness_entries(block):
-    """The entries of the witnesses of a block, as a witnesses message carries them"""
-    return ser_compact_size(len(block.vtx)) + b"".join(tx.witness_entry() for tx in block.vtx)
+    return CBlock.get_merkle_root([ser_uint256(0)] + [tx.wtxid_bytes() for tx in txs])
 
 
 class CCbTx:
@@ -2543,6 +2541,96 @@ class msg_getblocktxn:
 
     def __repr__(self):
         return "msg_getblocktxn(block_txn_request=%s)" % (repr(self.block_txn_request))
+
+
+def ser_tx_indexes(block_hash, indexes):
+    """A block hash and ascending transaction indexes, coded by differences"""
+    diffs = [index - (indexes[i - 1] + 1 if i > 0 else 0) for i, index in enumerate(indexes)]
+    return ser_uint256(block_hash) + ser_compact_size(len(indexes)) + b"".join(ser_compact_size(diff) for diff in diffs)
+
+
+def deser_tx_indexes(f):
+    block_hash, indexes = deser_uint256(f), []
+    for _ in range(deser_compact_size(f)):
+        indexes.append(deser_compact_size(f) + (indexes[-1] + 1 if indexes else 0))
+    return block_hash, indexes
+
+
+class msg_getwtxids:
+    __slots__ = ("block_hash",)
+    msgtype = b"getwtxids"
+
+    def __init__(self, block_hash=0):
+        self.block_hash = block_hash
+
+    def deserialize(self, f):
+        self.block_hash = deser_uint256(f)
+
+    def serialize(self):
+        return ser_uint256(self.block_hash)
+
+    def __repr__(self):
+        return "msg_getwtxids(block_hash=%064x)" % self.block_hash
+
+
+class msg_wtxids:
+    """The indexes of the transactions of a block that have a witness, and their wtxids, 32 bytes each"""
+    __slots__ = ("block_hash", "indexes", "wtxids")
+    msgtype = b"wtxids"
+
+    def __init__(self, block_hash=0, indexes=(), wtxids=()):
+        self.block_hash = block_hash
+        self.indexes = list(indexes)
+        self.wtxids = list(wtxids)
+
+    def deserialize(self, f):
+        self.block_hash, self.indexes = deser_tx_indexes(f)
+        self.wtxids = [f.read(32) for _ in self.indexes]
+
+    def serialize(self):
+        return ser_tx_indexes(self.block_hash, self.indexes) + b"".join(self.wtxids)
+
+    def __repr__(self):
+        return "msg_wtxids(block_hash=%064x indexes=%s)" % (self.block_hash, self.indexes)
+
+
+class msg_getwitnesses:
+    __slots__ = ("block_hash", "indexes")
+    msgtype = b"getwitnesses"
+
+    def __init__(self, block_hash=0, indexes=()):
+        self.block_hash = block_hash
+        self.indexes = list(indexes)
+
+    def deserialize(self, f):
+        self.block_hash, self.indexes = deser_tx_indexes(f)
+
+    def serialize(self):
+        return ser_tx_indexes(self.block_hash, self.indexes)
+
+    def __repr__(self):
+        return "msg_getwitnesses(block_hash=%064x indexes=%s)" % (self.block_hash, self.indexes)
+
+
+class msg_witnesses:
+    """`entries` are the serialized entries of the transactions `indexes`, one after another"""
+    __slots__ = ("block_hash", "indexes", "entries")
+    msgtype = b"witnesses"
+
+    def __init__(self, block_hash=0, indexes=(), entries=b""):
+        self.block_hash = block_hash
+        self.indexes = list(indexes)
+        self.entries = entries
+
+    def deserialize(self, f):
+        self.block_hash, self.indexes = deser_tx_indexes(f)
+        self.entries = f.read()
+
+    def serialize(self):
+        return ser_tx_indexes(self.block_hash, self.indexes) + self.entries
+
+    def __repr__(self):
+        return "msg_witnesses(block_hash=%064x indexes=%s entries=%d bytes)" % (self.block_hash, self.indexes, len(self.entries))
 
 
 class msg_blocktxn:
