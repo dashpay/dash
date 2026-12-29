@@ -11,8 +11,8 @@
 #include <policy/policy.h>
 #include <policy/settings.h>
 #include <primitives/transaction.h>
-#include <util/epochguard.h>
 #include <util/check.h>
+#include <util/epochguard.h>
 #include <util/overflow.h>
 
 #include <chrono>

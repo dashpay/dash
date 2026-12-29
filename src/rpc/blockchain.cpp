@@ -14,9 +14,9 @@
 #include <coins.h>
 #include <common/args.h>
 #include <consensus/amount.h>
-#include <core_io.h>
 #include <consensus/params.h>
 #include <consensus/validation.h>
+#include <core_io.h>
 #include <deploymentinfo.h>
 #include <deploymentstatus.h>
 #include <index/blockfilterindex.h>
@@ -26,13 +26,13 @@
 #include <index/txindex.h>
 #include <kernel/coinstats.h>
 #include <logging/timer.h>
-#include <node/blockstorage.h>
+#include <merkleblock.h>
 #include <net.h>
 #include <net_processing.h>
+#include <node/blockstorage.h>
 #include <node/context.h>
 #include <node/transaction.h>
 #include <node/utxo_snapshot.h>
-#include <merkleblock.h>
 #include <primitives/transaction.h>
 #include <rpc/server.h>
 #include <rpc/server_util.h>

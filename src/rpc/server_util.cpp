@@ -6,10 +6,10 @@
 #include <config/bitcoin-config.h>
 #endif
 
-#include <common/args.h>
 #include <rpc/server_util.h>
 
 #include <banman.h>
+#include <common/args.h>
 #include <index/base.h>
 #include <net_processing.h>
 #include <node/context.h>

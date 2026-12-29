@@ -3,18 +3,19 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+#include <util/time.h>
+
 #include <compat/compat.h>
 #include <tinyformat.h>
-#include <util/time.h>
 #include <util/check.h>
 
 #include <atomic>
 #include <chrono>
 #include <ctime>
 #include <locale>
-#include <thread>
 #include <sstream>
 #include <string>
+#include <thread>
 
 void UninterruptibleSleep(const std::chrono::microseconds& n) { std::this_thread::sleep_for(n); }
 

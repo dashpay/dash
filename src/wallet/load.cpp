@@ -3,9 +3,9 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
-#include <common/args.h>
 #include <wallet/load.h>
 
+#include <common/args.h>
 #include <coinjoin/client.h>
 #include <coinjoin/options.h>
 #include <net.h>

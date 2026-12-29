@@ -2,13 +2,13 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+#include <chainparams.h>
 #include <common/args.h>
 #include <common/init.h>
-#include <chainparams.h>
 #include <common/system.h>
 #include <logging.h>
-#include <util/fs.h>
 #include <tinyformat.h>
+#include <util/fs.h>
 #include <util/translation.h>
 
 #include <algorithm>

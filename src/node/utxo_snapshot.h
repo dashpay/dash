@@ -8,13 +8,13 @@
 
 #include <chainparams.h>
 #include <kernel/chainparams.h>
-#include <serialize.h>
 #include <kernel/cs_main.h>
-#include <util/fs.h>
+#include <serialize.h>
 #include <sync.h>
 #include <uint256.h>
 #include <util/chaintype.h>
 #include <util/check.h>
+#include <util/fs.h>
 
 #include <cstdint>
 #include <optional>

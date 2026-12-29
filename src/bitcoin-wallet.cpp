@@ -8,14 +8,14 @@
 
 #include <chainparams.h>
 #include <chainparamsbase.h>
+#include <clientversion.h>
 #include <common/args.h>
 #include <common/system.h>
 #include <compat/compat.h>
 #include <interfaces/init.h>
+#include <key.h>
 #include <logging.h>
 #include <util/strencodings.h>
-#include <clientversion.h>
-#include <key.h>
 #include <pubkey.h>
 #include <tinyformat.h>
 #include <util/exception.h>

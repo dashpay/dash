@@ -25,8 +25,8 @@
 #include <util/time.h>
 #include <util/translation.h>
 #include <validation.h>
-#include <wallet/wallet.h>
 #include <wallet/rpc/util.h>
+#include <wallet/wallet.h>
 
 #include <cstdint>
 #include <fstream>

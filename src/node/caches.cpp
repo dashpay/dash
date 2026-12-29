@@ -2,9 +2,9 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
-#include <common/args.h>
 #include <node/caches.h>
 
+#include <common/args.h>
 #include <index/addressindex.h>
 #include <index/spentindex.h>
 #include <index/timestampindex.h>

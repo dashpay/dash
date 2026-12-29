@@ -7,8 +7,8 @@
 
 #include <util/fastrange.h>
 
-#include <array>
 #include <algorithm> // std::find
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <cstring>

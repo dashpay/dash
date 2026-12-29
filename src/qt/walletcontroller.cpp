@@ -7,9 +7,9 @@
 #include <qt/askpassphrasedialog.h>
 #include <qt/clientmodel.h>
 #include <qt/createwalletdialog.h>
-#include <qt/mnemonicverificationdialog.h>
 #include <qt/guiconstants.h>
 #include <qt/guiutil.h>
+#include <qt/mnemonicverificationdialog.h>
 #include <qt/walletmodel.h>
 
 #include <coinjoin/client.h>

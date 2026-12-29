@@ -17,9 +17,9 @@
 #include <script/signingprovider.h>
 #include <univalue.h>
 #include <util/strencodings.h>
+#include <util/translation.h>
 #include <validation.h>
 #include <txmempool.h>
-#include <util/translation.h>
 
 void AddInputs(CMutableTransaction& rawTx, const UniValue& inputs_in)
 {
