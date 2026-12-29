@@ -58,6 +58,10 @@ interfaces::ProviderTxResult<interfaces::ProviderTxSubmission> UpdateRegistrar(
 interfaces::ProviderTxResult<interfaces::ProviderTxSubmission> Revoke(node::NodeContext& node, interfaces::Wallet& wallet,
                                                                       const interfaces::ProviderRevokeRequest& request);
 
+//! Lattice keys of a masternode (ProUpPqTx)
+interfaces::ProviderTxResult<interfaces::ProviderTxSubmission> UpdatePq(node::NodeContext& node, interfaces::Wallet& wallet,
+                                                                        const interfaces::ProviderPqUpdateRequest& request);
+
 interfaces::ProviderTxResult<interfaces::PreparedSharedRegistration> PrepareSharedRegistration(
     node::NodeContext& node, const interfaces::SharedRegistrationRequest& request);
 
