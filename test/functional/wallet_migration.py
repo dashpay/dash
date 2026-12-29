@@ -80,12 +80,9 @@ class WalletMigrationTest(BitcoinTestFramework):
         assert_equal(addr_info["hdmasterfingerprint"], addr_info_old["hdmasterfingerprint"])
 
     def assert_list_txs_equal(self, received_list_txs, expected_list_txs):
-        for d in received_list_txs:
-            if "parent_descs" in d:
-                del d["parent_descs"]
-        for d in expected_list_txs:
-            if "parent_descs" in d:
-                del d["parent_descs"]
+        for transactions in (received_list_txs, expected_list_txs):
+            for tx in transactions:
+                tx.pop("parent_descs", None)
         assert_equal(received_list_txs, expected_list_txs)
 
     def check_address(self, wallet, addr, is_mine, is_change, label):

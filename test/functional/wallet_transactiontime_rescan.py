@@ -27,7 +27,6 @@ class TransactionTimeRescanTest(BitcoinTestFramework):
 
     def set_test_params(self):
         self.disable_mocktime = True
-        self.setup_clean_chain = False
         self.num_nodes = 3
         self.extra_args = [["-keypool=400"],
                            ["-keypool=400"],
@@ -44,12 +43,9 @@ class TransactionTimeRescanTest(BitcoinTestFramework):
         usernode = self.nodes[1]     # user node with correct time
         restorenode = self.nodes[2]  # node used to restore user wallet and check time determination in ComputeSmartTime (wallet.cpp)
 
-        # time constant
         cur_time = int(time.time())
         ten_days = 10 * 24 * 60 * 60
 
-        # synchronize nodes and time
-        self.sync_all()
         set_node_times(self.nodes, cur_time)
 
         # prepare miner wallet
@@ -65,13 +61,11 @@ class TransactionTimeRescanTest(BitcoinTestFramework):
         usernode.createwallet(wallet_name='wo', disable_private_keys=True)
         wo_wallet = usernode.get_wallet_rpc('wo')
 
-        wo_wallet.importaddress(wo1)
-        wo_wallet.importaddress(wo2)
-        wo_wallet.importaddress(wo3)
+        for address in (wo1, wo2, wo3):
+            wo_wallet.importaddress(address)
 
         self.log.info('Start transactions')
 
-        # check blockcount
         assert_equal(minernode.getblockcount(), 200)
 
         # generate some DASH to create transactions and check blockcount
@@ -79,38 +73,17 @@ class TransactionTimeRescanTest(BitcoinTestFramework):
         self.generatetoaddress(minernode, initial_mine, m1)
         assert_equal(minernode.getblockcount(), initial_mine + 200)
 
-        # synchronize nodes and time
-        self.sync_all()
-        set_node_times(self.nodes, cur_time + ten_days)
-        # send 10 DASH to user's first watch-only address
-        self.log.info('Send 10 DASH to user')
-        miner_wallet.sendtoaddress(wo1, 10)
-
-        # generate blocks and check blockcount
-        self.generatetoaddress(minernode, COINBASE_MATURITY, m1)
-        assert_equal(minernode.getblockcount(), initial_mine + 300)
-
-        # synchronize nodes and time
-        self.sync_all()
-        set_node_times(self.nodes, cur_time + ten_days + ten_days)
-        # send 5 DASH to our second watch-only address
-        self.log.info('Send 5 DASH to user')
-        miner_wallet.sendtoaddress(wo2, 5)
-
-        # generate blocks and check blockcount
-        self.generatetoaddress(minernode, COINBASE_MATURITY, m1)
-        assert_equal(minernode.getblockcount(), initial_mine + 400)
-
-        # synchronize nodes and time
-        self.sync_all()
-        set_node_times(self.nodes, cur_time + ten_days + ten_days + ten_days)
-        # send 1 DASH to our third watch-only address
-        self.log.info('Send 1 DASH to user')
-        miner_wallet.sendtoaddress(wo3, 1)
-
-        # generate more blocks and check blockcount
-        self.generatetoaddress(minernode, COINBASE_MATURITY, m1)
-        assert_equal(minernode.getblockcount(), initial_mine + 500)
+        payments = [
+            (wo1, 10, cur_time + ten_days, initial_mine + 300),
+            (wo2, 5, cur_time + ten_days * 2, initial_mine + 400),
+            (wo3, 1, cur_time + ten_days * 3, initial_mine + 500),
+        ]
+        for address, amount, payment_time, expected_height in payments:
+            set_node_times(self.nodes, payment_time)
+            self.log.info(f'Send {amount} DASH to user')
+            miner_wallet.sendtoaddress(address, amount)
+            self.generatetoaddress(minernode, COINBASE_MATURITY, m1)
+            assert_equal(minernode.getblockcount(), expected_height)
 
         self.log.info('Check user\'s final balance and transaction count')
         assert_equal(wo_wallet.getbalance(), 16)
@@ -128,7 +101,6 @@ class TransactionTimeRescanTest(BitcoinTestFramework):
                 assert_equal(tx['blocktime'], cur_time + ten_days + ten_days + ten_days)
                 assert_equal(tx['time'], cur_time + ten_days + ten_days + ten_days)
 
-        # restore user wallet without rescan
         self.log.info('Restore user wallet on another node without rescan')
         restorenode.createwallet(wallet_name='wo', disable_private_keys=True)
         restorewo_wallet = restorenode.get_wallet_rpc('wo')
@@ -141,9 +113,8 @@ class TransactionTimeRescanTest(BitcoinTestFramework):
             set_node_times(self.nodes, cur_time + ten_days + ten_days + ten_days + ten_days)
             self.generatetoaddress(minernode, 10, m1)
 
-        restorewo_wallet.importaddress(wo1, rescan=False)
-        restorewo_wallet.importaddress(wo2, rescan=False)
-        restorewo_wallet.importaddress(wo3, rescan=False)
+        for address in (wo1, wo2, wo3):
+            restorewo_wallet.importaddress(address, rescan=False)
 
         self.log.info('Testing abortrescan when no rescan is in progress')
         assert_equal(restorewo_wallet.getwalletinfo()['scanning'], False)

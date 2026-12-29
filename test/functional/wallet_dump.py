@@ -225,10 +225,9 @@ class WalletDumpTest(BitcoinTestFramework):
         result = self.nodes[0].getaddressinfo(multisig_addr)
         assert result['ismine'] == True
 
-        if self.is_bdb_compiled():
-            self.log.info('Check that wallet is flushed')
-            with self.nodes[0].assert_debug_log(['Flushing wallet.dat'], timeout=20):
-                self.nodes[0].getnewaddress()
+        self.log.info('Check that wallet is flushed')
+        with self.nodes[0].assert_debug_log(['Flushing wallet.dat'], timeout=20):
+            self.nodes[0].getnewaddress()
 
         # Make sure that dumpwallet doesn't have a lock order issue when there is an unconfirmed tx and it is reloaded
         # See https://github.com/bitcoin/bitcoin/issues/22489

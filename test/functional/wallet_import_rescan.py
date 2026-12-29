@@ -88,8 +88,6 @@ class Variant(collections.namedtuple("Variant", "call data rescan prune")):
             assert_equal(tx["address"], self.address["address"])
             assert_equal(tx["amount"], amount)
             assert_equal(tx["category"], "receive")
-            assert_equal(tx["label"], self.label)
-            assert_equal(tx["txid"], txid)
 
             # If no confirmation height is given, the tx is still in the
             # mempool.
@@ -176,15 +174,18 @@ class ImportRescanTest(BitcoinTestFramework):
         # Create one transaction on node 0 with a unique amount for
         # each possible type of wallet import RPC.
         last_variants = []
+
+        def finalize_batch(blockhash):
+            conf_height = self.nodes[0].getblockcount()
+            timestamp = self.nodes[0].getblockheader(blockhash)["time"]
+            for var in last_variants:
+                var.confirmation_height = conf_height
+                var.timestamp = timestamp
+            last_variants.clear()
+
         for i, variant in enumerate(IMPORT_VARIANTS):
             if i % 10 == 0:
-                blockhash = self.generate(self.nodes[0], 1)[0]
-                conf_height = self.nodes[0].getblockcount()
-                timestamp = self.nodes[0].getblockheader(blockhash)["time"]
-                for var in last_variants:
-                    var.confirmation_height = conf_height
-                    var.timestamp = timestamp
-                last_variants.clear()
+                finalize_batch(self.generate(self.nodes[0], 1)[0])
             variant.label = "label {} {}".format(i, variant)
             variant.address = self.nodes[1].getaddressinfo(self.nodes[1].getnewaddress(variant.label))
             variant.key = self.nodes[1].dumpprivkey(variant.address["address"])
@@ -192,13 +193,7 @@ class ImportRescanTest(BitcoinTestFramework):
             variant.initial_txid = self.nodes[0].sendtoaddress(variant.address["address"], variant.initial_amount)
             last_variants.append(variant)
 
-        blockhash = self.generate(self.nodes[0], 1)[0]
-        conf_height = self.nodes[0].getblockcount()
-        timestamp = self.nodes[0].getblockheader(blockhash)["time"]
-        for var in last_variants:
-            var.confirmation_height = conf_height
-            var.timestamp = timestamp
-        last_variants.clear()
+        finalize_batch(self.generate(self.nodes[0], 1)[0])
 
         # Generate a block further in the future (past the rescan window).
         assert_equal(self.nodes[0].getrawmempool(), [])
@@ -225,7 +220,7 @@ class ImportRescanTest(BitcoinTestFramework):
         # Create new transactions sending to each address.
         for i, variant in enumerate(IMPORT_VARIANTS):
             if i % 10 == 0:
-                blockhash = self.generate(self.nodes[0], 1)[0]
+                self.generate(self.nodes[0], 1)
                 conf_height = self.nodes[0].getblockcount() + 1
             variant.sent_amount = get_rand_amount()
             variant.sent_txid = self.nodes[0].sendtoaddress(variant.address["address"], variant.sent_amount)

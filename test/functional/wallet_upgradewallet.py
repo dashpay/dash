@@ -5,7 +5,7 @@
 """upgradewallet RPC functional test
 
 Requires previous releases binaries, see test/README.md.
-Only v0.15.2 and v0.16.3 are required by this test. The others are used in feature_backwards_compatibility.py
+Only v18.2.2 and v0.16.1.1 are required by this test. The others are used in feature_backwards_compatibility.py
 """
 
 import os
@@ -41,7 +41,6 @@ class UpgradeWalletTest(BitcoinTestFramework):
 
     def skip_test_if_missing_module(self):
         self.skip_if_no_wallet()
-        self.skip_if_no_bdb()
         self.skip_if_no_previous_releases()
 
     def setup_nodes(self):
@@ -54,14 +53,8 @@ class UpgradeWalletTest(BitcoinTestFramework):
         self.import_deterministic_coinbase_privkeys()
 
     def dumb_sync_blocks(self):
-        """
-        Little helper to sync older wallets.
-        Notice that v0.15.2's regtest is hardforked, so there is
-        no sync for it.
-        v0.15.2 is only being used to test for version upgrade
-        and master hash key presence.
-        v0.16.3 is being used to test for version upgrade and balances.
-        Further info: https://github.com/bitcoin/bitcoin/pull/18774#discussion_r416967844
+        """Submit blocks only to v18.2.2 for the balance check after upgrade.
+        The v0.16.1.1 wallet supplies the non-HD upgrade cases.
         """
         node_from = self.nodes[0]
         v18_2_node = self.nodes[1]
@@ -122,52 +115,30 @@ class UpgradeWalletTest(BitcoinTestFramework):
         v16_1_wallet = v16_1_node.wallets_path / "wallet.dat"
         self.stop_nodes()
 
-        shutil.rmtree(node_master_wallet_dir)
-        os.mkdir(node_master_wallet_dir)
-        shutil.copy(
-            v18_2_wallet,
-            node_master_wallet_dir
-        )
+        def replace_wallet(source, load=True):
+            if load:
+                node_master.get_wallet_rpc(self.default_wallet_name).unloadwallet()
+            shutil.rmtree(node_master_wallet_dir)
+            os.mkdir(node_master_wallet_dir)
+            shutil.copy(source, node_master_wallet_dir)
+            if load:
+                node_master.loadwallet(self.default_wallet_name)
+
+        replace_wallet(v18_2_wallet, load=False)
         self.restart_node(0, ['-nowallet'])
         node_master.loadwallet('')
 
-        def copy_v16():
-            node_master.get_wallet_rpc(self.default_wallet_name).unloadwallet()
-            # Copy the 18.2.2 wallet to the last Dash Core version and open it:
-            shutil.rmtree(node_master_wallet_dir)
-            os.mkdir(node_master_wallet_dir)
-            shutil.copy(
-                v18_2_wallet,
-                node_master_wallet_dir
-            )
-            node_master.loadwallet(self.default_wallet_name)
-
-        def copy_non_hd():
-            node_master.get_wallet_rpc(self.default_wallet_name).unloadwallet()
-            # Copy the 0.16.1.1 wallet to the last Dash Core version and open it:
-            shutil.rmtree(node_master_wallet_dir)
-            os.mkdir(node_master_wallet_dir)
-            shutil.copy(
-                v16_1_wallet,
-                node_master_wallet_dir
-            )
-            node_master.loadwallet(self.default_wallet_name)
-
-
         self.restart_node(0)
-        copy_v16()
+        replace_wallet(v18_2_wallet)
         wallet = node_master.get_wallet_rpc(self.default_wallet_name)
         self.test_upgradewallet(wallet, previous_version=120200, expected_version=120200)
         # wallet should still contain the same balance
         assert_equal(wallet.getbalance(), v18_2_balance)
 
-        copy_non_hd()
+        replace_wallet(v16_1_wallet)
         wallet = node_master.get_wallet_rpc(self.default_wallet_name)
         # should have no master key hash before conversion
         assert_equal('hdchainid' in wallet.getwalletinfo(), False)
-        # calling upgradewallet with explicit version number
-        # should return nothing if successful
-
         self.log.info("Test upgradewallet to HD will have version 120200 but no HD seed actually appeared")
         self.test_upgradewallet(wallet, previous_version=61000, expected_version=120200, requested_version=169900)
         # after conversion master key hash should not be present yet
@@ -178,7 +149,7 @@ class UpgradeWalletTest(BitcoinTestFramework):
         assert_is_hex_string(wallet.getwalletinfo()['hdchainid'])
 
         self.log.info("Intermediary versions don't effect anything")
-        copy_non_hd()
+        replace_wallet(v16_1_wallet)
         # Wallet starts with 61000 (legacy "latest")
         assert_equal(61000, wallet.getwalletinfo()['walletversion'])
         wallet.unloadwallet()
@@ -191,7 +162,7 @@ class UpgradeWalletTest(BitcoinTestFramework):
         node_master.loadwallet('')
 
         self.log.info('Wallets cannot be downgraded')
-        copy_non_hd()
+        replace_wallet(v16_1_wallet)
         self.test_upgradewallet_error(wallet, previous_version=61000, requested_version=40000,
             msg="Cannot downgrade wallet from version 61000 to version 40000. Wallet version unchanged.")
         wallet.unloadwallet()
@@ -227,10 +198,9 @@ class UpgradeWalletTest(BitcoinTestFramework):
         info = wallet.getaddressinfo(wallet.getnewaddress())
         assert_equal(seed_id.hex(), info['hdchainid'])
         assert_equal("m/44'/1'/0'/0/0", info['hdkeypath'])
-        prev_seed_id = info['hdchainid']
         # Change key should be the same keypool
         info = wallet.getaddressinfo(wallet.getrawchangeaddress())
-        assert_equal(prev_seed_id, info['hdchainid'])
+        assert_equal(seed_id.hex(), info['hdchainid'])
         assert_equal("m/44'/1'/0'/1/0", info['hdkeypath'])
 
         assert_equal(120200, wallet.getwalletinfo()['walletversion'])
@@ -246,11 +216,10 @@ class UpgradeWalletTest(BitcoinTestFramework):
             desc_wallet = self.nodes[0].get_wallet_rpc("desc_upgrade_nopriv")
             self.test_upgradewallet(desc_wallet, previous_version=120200, expected_version=120200)
 
-        if self.is_bdb_compiled():
-            self.log.info("Upgrading a wallet with private keys disabled")
-            self.nodes[0].createwallet(wallet_name="privkeys_disabled_upgrade", disable_private_keys=True, descriptors=False)
-            disabled_wallet = self.nodes[0].get_wallet_rpc("privkeys_disabled_upgrade")
-            self.test_upgradewallet(disabled_wallet, previous_version=120200, expected_version=120200)
+        self.log.info("Upgrading a wallet with private keys disabled")
+        self.nodes[0].createwallet(wallet_name="privkeys_disabled_upgrade", disable_private_keys=True, descriptors=False)
+        disabled_wallet = self.nodes[0].get_wallet_rpc("privkeys_disabled_upgrade")
+        self.test_upgradewallet(disabled_wallet, previous_version=120200, expected_version=120200)
 
 if __name__ == '__main__':
     UpgradeWalletTest().main()

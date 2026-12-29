@@ -55,17 +55,10 @@ class ImportPrunedFundsTest(BitcoinTestFramework):
         assert_equal(self.nodes[1].getblockcount(), COINBASE_MATURITY + 1)
 
         # Address Test - before import
-        address_info = self.nodes[1].getaddressinfo(address1)
-        assert_equal(address_info['iswatchonly'], False)
-        assert_equal(address_info['ismine'], False)
-
-        address_info = self.nodes[1].getaddressinfo(address2)
-        assert_equal(address_info['iswatchonly'], False)
-        assert_equal(address_info['ismine'], False)
-
-        address_info = self.nodes[1].getaddressinfo(address3)
-        assert_equal(address_info['iswatchonly'], False)
-        assert_equal(address_info['ismine'], False)
+        for address in [address1, address2, address3]:
+            address_info = self.nodes[1].getaddressinfo(address)
+            assert_equal(address_info['iswatchonly'], False)
+            assert_equal(address_info['ismine'], False)
 
         # Send funds to self
         txnid1 = self.nodes[0].sendtoaddress(address1, 0.1)

@@ -57,9 +57,7 @@ class ImportDescriptorsTest(BitcoinTestFramework):
             wrpc = wallet
 
         result = wrpc.importdescriptors([req])
-        observed_warnings = []
-        if 'warnings' in result[0]:
-            observed_warnings = result[0]['warnings']
+        observed_warnings = result[0].get('warnings', [])
         assert_equal("\n".join(sorted(warnings)), "\n".join(sorted(observed_warnings)))
         assert_equal(result[0]['success'], success)
         if error_code is not None:
@@ -610,15 +608,12 @@ class ImportDescriptorsTest(BitcoinTestFramework):
                                   error_message="Descriptors of post-quantum outputs cannot be imported yet",
                                   wallet=wallet)
 
-        # we have only one type of descriptors so we can't trigger this warning
-        self.log.info("Descriptors with no type cannot be active")
+        self.log.info("Import an active pk descriptor without warnings")
         self.test_importdesc({"desc": descsum_create("pk(tpubDCJtdt5dgJpdhW4MtaVYDhG4T4tF6jcLR1PxL43q9pq1mxvXgMS9Mzw1HnXG15vxUGQJMMSqCQHMTy3F1eW5VkgVroWzchsPD5BUojrcWs8/*)"),
                               "active": True,
                               "range": 1,
                               "timestamp": "now"},
-                              success=True,
-                              #warnings=["Unknown output type, cannot set descriptor to active."]
-                              )
+                              success=True)
 
         self.log.info("Test importing a descriptor to an encrypted wallet")
 

@@ -19,7 +19,6 @@ class CreateWalletWatchonlyTest(BitcoinTestFramework):
 
     def set_test_params(self):
         self.num_nodes = 1
-        self.supports_cli = True
 
     def skip_test_if_missing_module(self):
         self.skip_if_no_wallet()
@@ -40,16 +39,12 @@ class CreateWalletWatchonlyTest(BitcoinTestFramework):
         wo_wallet.importpubkey(pubkey=def_wallet.getaddressinfo(wo_addr)['pubkey'])
         wo_wallet.importpubkey(pubkey=def_wallet.getaddressinfo(wo_change)['pubkey'])
 
-        # generate some btc for testing
         self.generatetoaddress(node, COINBASE_MATURITY + 1, a1)
 
-        # send 1 btc to our watch-only address
         txid = def_wallet.sendtoaddress(wo_addr, 1)
         self.generate(self.nodes[0], 1)
 
-        # getbalance
         self.log.info('include_watchonly should default to true for watch-only wallets')
-        self.log.info('Testing getbalance watch-only defaults')
         assert_equal(wo_wallet.getbalance(), 1)
         assert_equal(len(wo_wallet.listtransactions()), 1)
         assert_equal(wo_wallet.getbalance(include_watchonly=False), 0)
@@ -59,26 +54,14 @@ class CreateWalletWatchonlyTest(BitcoinTestFramework):
         assert_raises_rpc_error(-4, msg, wo_wallet.sendtoaddress, a1, 0.1)
         assert_raises_rpc_error(-4, msg, wo_wallet.sendmany, amounts={a1: 0.1})
 
-        self.log.info('Testing listreceivedbyaddress watch-only defaults')
-        result = wo_wallet.listreceivedbyaddress()
-        assert_equal(len(result), 1)
-        assert_equal(result[0]["involvesWatchonly"], True)
-        result = wo_wallet.listreceivedbyaddress(include_watchonly=False)
-        assert_equal(len(result), 0)
-
-        self.log.info('Testing listreceivedbylabel watch-only defaults')
-        result = wo_wallet.listreceivedbylabel()
-        assert_equal(len(result), 1)
-        assert_equal(result[0]["involvesWatchonly"], True)
-        result = wo_wallet.listreceivedbylabel(include_watchonly=False)
-        assert_equal(len(result), 0)
-
-        self.log.info('Testing listtransactions watch-only defaults')
-        result = wo_wallet.listtransactions()
-        assert_equal(len(result), 1)
-        assert_equal(result[0]["involvesWatchonly"], True)
-        result = wo_wallet.listtransactions(include_watchonly=False)
-        assert_equal(len(result), 0)
+        for name in ("listreceivedbyaddress", "listreceivedbylabel", "listtransactions"):
+            self.log.info(f'Testing {name} watch-only defaults')
+            method = getattr(wo_wallet, name)
+            result = method()
+            assert_equal(len(result), 1)
+            assert_equal(result[0]["involvesWatchonly"], True)
+            result = method(include_watchonly=False)
+            assert_equal(len(result), 0)
 
         self.log.info('Testing listsinceblock watch-only defaults')
         result = wo_wallet.listsinceblock()

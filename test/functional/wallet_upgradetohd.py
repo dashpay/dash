@@ -83,7 +83,6 @@ class WalletUpgradeToHDTest(BitcoinTestFramework):
         self.log.info("Should no longer be able to start it with HD disabled")
         self.stop_node(0)
         node.assert_start_raises_init_error(['-usehd=0'], "Error: Error loading %s: You can't disable HD on an already existing HD wallet" % self.default_wallet_name)
-        self.extra_args = []
         self.start_node(0, [])
         balance_after = node.getbalance()
 
@@ -119,8 +118,7 @@ class WalletUpgradeToHDTest(BitcoinTestFramework):
         self.log.info("Same mnemonic, another mnemonic passphrase, no wallet passphrase, should result in a different set of keys")
         new_mnemonic_passphrase = "somewords"
         assert node.upgradetohd(mnemonic[0], new_mnemonic_passphrase)
-        assert_equal(mnemonic[0], get_mnemonic(node)[0])
-        assert_equal(new_mnemonic_passphrase, get_mnemonic(node)[1])
+        assert_equal((mnemonic[0], new_mnemonic_passphrase), get_mnemonic(node))
         if not self.options.descriptors:
             new_chainid = node.getwalletinfo()['hdchainid']
             assert chainid != new_chainid
@@ -135,8 +133,7 @@ class WalletUpgradeToHDTest(BitcoinTestFramework):
 
         self.log.info("Same mnemonic, another mnemonic passphrase, no wallet passphrase, should result in a different set of keys (again)")
         assert node.upgradetohd(mnemonic[0], new_mnemonic_passphrase)
-        assert_equal(mnemonic[0], get_mnemonic(node)[0])
-        assert_equal(new_mnemonic_passphrase, get_mnemonic(node)[1])
+        assert_equal((mnemonic[0], new_mnemonic_passphrase), get_mnemonic(node))
         if not self.options.descriptors:
             assert_equal(new_chainid, node.getwalletinfo()['hdchainid'])
         assert_equal(balance_non_HD, node.getbalance())
@@ -182,23 +179,23 @@ class WalletUpgradeToHDTest(BitcoinTestFramework):
 
         self.recover_non_hd()
 
+        # Encryption tops up the keypool, so the balance already differs before the rescan.
+        def check_encrypted_recovery(walletpass):
+            node.walletpassphrase(walletpass, 100)
+            assert_equal(mnemonic, get_mnemonic(node))
+            if not self.options.descriptors:
+                assert_equal(chainid, node.getwalletinfo()['hdchainid'])
+            assert balance_non_HD != node.getbalance()
+            node.keypoolrefill(4)
+            node.rescanblockchain()
+            assert_equal(balance_after, node.getbalance())
+
         self.log.info("Same mnemonic, same mnemonic passphrase, encrypt wallet on upgrade, should recover all coins after rescan")
         walletpass = "111pass222"
         assert node.upgradetohd(mnemonic[0], "", walletpass)
         assert_raises_rpc_error(-13, "Error: Please enter the wallet passphrase with walletpassphrase first.", node.rescanblockchain)
         assert_raises_rpc_error(-13, "Error: Please enter the wallet passphrase with walletpassphrase first.", node.dumphdinfo)
-        node.walletpassphrase(walletpass, 100)
-        assert_equal(mnemonic, get_mnemonic(node))
-        if not self.options.descriptors:
-            assert_equal(chainid, node.getwalletinfo()['hdchainid'])
-        # Note: wallet encryption results in additional keypool topup,
-        # so we can't compare new balance to balance_non_HD here,
-        # assert_equal(balance_non_HD, node.getbalance())  # won't work
-        assert balance_non_HD != node.getbalance()
-        node.keypoolrefill(4)
-        node.rescanblockchain()
-        # All coins should be recovered
-        assert_equal(balance_after, node.getbalance())
+        check_encrypted_recovery(walletpass)
 
         self.recover_non_hd()
 
@@ -216,18 +213,7 @@ class WalletUpgradeToHDTest(BitcoinTestFramework):
             assert_raises_rpc_error(-13, "Error: Please enter the wallet passphrase with walletpassphrase first.", node.dumphdinfo)
         else:
             assert_raises_rpc_error(-13, "Error: Please enter the wallet passphrase with walletpassphrase first.", node.listdescriptors, True)
-        node.walletpassphrase(walletpass, 100)
-        assert_equal(mnemonic, get_mnemonic(node))
-        if not self.options.descriptors:
-            assert_equal(chainid, node.getwalletinfo()['hdchainid'])
-        # Note: wallet encryption results in additional keypool topup,
-        # so we can't compare new balance to balance_non_HD here,
-        # assert_equal(balance_non_HD, node.getbalance())  # won't work
-        assert balance_non_HD != node.getbalance()
-        node.keypoolrefill(4)
-        node.rescanblockchain()
-        # All coins should be recovered
-        assert_equal(balance_after, node.getbalance())
+        check_encrypted_recovery(walletpass)
 
         self.log.info("Test upgradetohd with user defined mnemonic")
         custom_mnemonic = "similar behave slot swim scissors throw planet view ghost laugh drift calm"
@@ -264,8 +250,7 @@ class WalletUpgradeToHDTest(BitcoinTestFramework):
         w12 = node.get_wallet_rpc("wallet-12")
         ret = w12.upgradetohd(custom_mnemonic, "custom-passphrase")
         assert_equal(ret, "Make sure that you have backup of your mnemonic.")
-        assert_equal(get_mnemonic(w12)[0], custom_mnemonic)
-        assert_equal(get_mnemonic(w12)[1], "custom-passphrase")
+        assert_equal(get_mnemonic(w12), (custom_mnemonic, "custom-passphrase"))
         assert_equal(12, w12.getbalance())
         if self.options.descriptors:
             self.log.info("The mnemonic passphrase changes the operator keys")

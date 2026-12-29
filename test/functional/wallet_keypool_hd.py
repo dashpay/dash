@@ -5,12 +5,9 @@
 
 # Exercise the wallet keypool, and interaction with wallet encryption/locking
 
-# Add python-bitcoinrpc to module search path:
-
 import time
 from decimal import Decimal
 
-from test_framework.authproxy import JSONRPCException
 from test_framework.test_framework import BitcoinTestFramework
 from test_framework.util import assert_equal, assert_raises_rpc_error
 from test_framework.wallet_util import WalletUnlock
@@ -33,7 +30,6 @@ class KeyPoolTest(BitcoinTestFramework):
         if not self.options.descriptors:
             assert addr_before_encrypting_data['hdchainid'] == wallet_info_old['hdchainid']
 
-        # Encrypt wallet and wait to terminate
         nodes[0].encryptwallet('test')
         if self.options.descriptors:
             # Import hardened derivation only descriptors
@@ -72,45 +68,26 @@ class KeyPoolTest(BitcoinTestFramework):
         addr_data = nodes[0].getaddressinfo(addr)
         wallet_info = nodes[0].getwalletinfo()
 
-        # we don't have feature of replacing seed due to bitcoin#17681 is DNM, no need to check if masterfingerprint is changed
-        # assert addr_before_encrypting_data['hdmasterfingerprint'] != addr_data['hdmasterfingerprint']
         if not self.options.descriptors:
             assert addr_data['hdchainid'] == wallet_info['hdchainid']
 
-        try:
-            addr = nodes[0].getnewaddress()
-            raise AssertionError('Keypool should be exhausted after one address')
-        except JSONRPCException as e:
-            assert e.error['code']==-12
+        assert_raises_rpc_error(-12, None, nodes[0].getnewaddress)
 
-        # put six (plus 2) new keys in the keypool (100% external-, +100% internal-keys, 1 in min)
         with WalletUnlock(nodes[0], 'test'):
             nodes[0].keypoolrefill(6)
         wi = nodes[0].getwalletinfo()
-        if self.options.descriptors:
-            # this counters are zero, bitcoin have here 6 * 3 (3 different types)
-            assert_equal(wi['keypoolsize_hd_internal'], 6)
-            assert_equal(wi['keypoolsize'], 6)
-        else:
-            assert_equal(wi['keypoolsize_hd_internal'], 6)
-            assert_equal(wi['keypoolsize'], 6)
+        # Only one output type contributes to each keypool.
+        assert_equal(wi['keypoolsize_hd_internal'], 6)
+        assert_equal(wi['keypoolsize'], 6)
 
         # drain the internal keys
-        nodes[0].getrawchangeaddress()
-        nodes[0].getrawchangeaddress()
-        nodes[0].getrawchangeaddress()
-        nodes[0].getrawchangeaddress()
-        nodes[0].getrawchangeaddress()
-        nodes[0].getrawchangeaddress()
+        for _ in range(6):
+            nodes[0].getrawchangeaddress()
         # remember keypool sizes
         wi = nodes[0].getwalletinfo()
         kp_size_before = [wi['keypoolsize_hd_internal'], wi['keypoolsize']]
         # the next one should fail
-        try:
-            nodes[0].getrawchangeaddress()
-            raise AssertionError('Keypool should be exhausted after six addresses')
-        except JSONRPCException as e:
-            assert e.error['code']==-12
+        assert_raises_rpc_error(-12, None, nodes[0].getrawchangeaddress)
         # check that keypool sizes did not change
         wi = nodes[0].getwalletinfo()
         kp_size_after = [wi['keypoolsize_hd_internal'], wi['keypoolsize']]
@@ -118,22 +95,14 @@ class KeyPoolTest(BitcoinTestFramework):
 
         addr = set()
         # drain the external keys
-        addr.add(nodes[0].getnewaddress())
-        addr.add(nodes[0].getnewaddress())
-        addr.add(nodes[0].getnewaddress())
-        addr.add(nodes[0].getnewaddress())
-        addr.add(nodes[0].getnewaddress())
-        addr.add(nodes[0].getnewaddress())
+        for _ in range(6):
+            addr.add(nodes[0].getnewaddress())
         assert len(addr) == 6
         # remember keypool sizes
         wi = nodes[0].getwalletinfo()
         kp_size_before = [wi['keypoolsize_hd_internal'], wi['keypoolsize']]
         # the next one should fail
-        try:
-            addr = nodes[0].getnewaddress()
-            raise AssertionError('Keypool should be exhausted after six addresses')
-        except JSONRPCException as e:
-            assert e.error['code']==-12
+        assert_raises_rpc_error(-12, None, nodes[0].getnewaddress)
         # check that keypool sizes did not change
         wi = nodes[0].getwalletinfo()
         kp_size_after = [wi['keypoolsize_hd_internal'], wi['keypoolsize']]
@@ -154,13 +123,8 @@ class KeyPoolTest(BitcoinTestFramework):
         with WalletUnlock(nodes[0], 'test'):
             nodes[0].keypoolrefill(100)
             wi = nodes[0].getwalletinfo()
-            if self.options.descriptors:
-                # dash has only 1 type of output addresses
-                assert_equal(wi['keypoolsize_hd_internal'], 100)
-                assert_equal(wi['keypoolsize'], 100)
-            else:
-                assert_equal(wi['keypoolsize_hd_internal'], 100)
-                assert_equal(wi['keypoolsize'], 100)
+            assert_equal(wi['keypoolsize_hd_internal'], 100)
+            assert_equal(wi['keypoolsize'], 100)
 
             if not self.options.descriptors:
                 # Check that newkeypool entirely flushes the keypool
@@ -183,7 +147,6 @@ class KeyPoolTest(BitcoinTestFramework):
         # refer to initial wallet as w1
         w1 = nodes[0].get_wallet_rpc(self.default_wallet_name)
 
-        # import private key and fund it
         address = addr.pop()
         desc = w1.getaddressinfo(address)['desc']
         if self.options.descriptors:
@@ -197,8 +160,6 @@ class KeyPoolTest(BitcoinTestFramework):
         self.generate(nodes[0], 1)
         destination = addr.pop()
 
-        # Using a fee rate (10 sat / byte) well above the minimum relay rate
-        # creating a 5,000 sat transaction with change should not be possible
         assert_raises_rpc_error(-4, "Transaction needs a change address, but we can't generate it.", w2.walletcreatefundedpsbt, inputs=[], outputs=[{addr.pop(): 0.00005000}], subtractFeeFromOutputs=[0], feeRate=0.000010)
 
         # creating a 10,000 sat transaction without change, with a manual input, should still be possible

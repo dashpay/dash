@@ -52,9 +52,8 @@ class WalletMnemonicbitsTest(BitcoinTestFramework):
                 assert desc['mnemonic'] == mnemonic_pre
                 assert_equal(desc['active'], ("coinjoin" not in desc or not desc['coinjoin']))
 
-            # there should 3 descriptors in total
-            # One of them is inactive imported private key for coinbase. It has no mnemonic
-            # Two other should be active and have mnemonic
+            # Three descriptors share the mnemonic, including the inactive CoinJoin descriptor.
+            # The inactive imported coinbase key has no mnemonic.
             assert_equal(mnemonic_count, 3)
             assert_equal(cb_count, 1)
             assert_equal(len(descriptors), 4)

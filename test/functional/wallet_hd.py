@@ -56,12 +56,10 @@ class WalletHDTest(BitcoinTestFramework):
 
         # This should be enough to keep the master key and the non-HD key
         self.nodes[1].backupwallet(self.nodes[1].datadir_path / "hd.bak")
-        #self.nodes[1].dumpwallet(self.nodes[1].datadir_path / "hd.dump")
 
         # Derive some HD addresses and remember the last
         # Also send funds to each add
         self.generate(self.nodes[0], COINBASE_MATURITY + 1)
-        hd_add = None
         NUM_HD_ADDS = 10
         for i in range(1, NUM_HD_ADDS + 1):
             hd_add = self.nodes[1].getnewaddress()
@@ -97,7 +95,6 @@ class WalletHDTest(BitcoinTestFramework):
         self.start_node(1)
 
         # Assert that derivation is deterministic
-        hd_add_2 = None
         for i in range(1, NUM_HD_ADDS + 1):
             hd_add_2 = self.nodes[1].getnewaddress()
             hd_info_2 = self.nodes[1].getaddressinfo(hd_add_2)
