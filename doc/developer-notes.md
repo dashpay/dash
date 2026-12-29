@@ -1314,8 +1314,8 @@ Current subtrees include:
 
 - src/blst
   - Upstream at https://github.com/dashpay/blst (branch `dash-subtree`) ; a fork of https://github.com/supranational/blst
-    maintained by Dash Core contributors. The BLS12-381 backend of src/bls. The fork branch drops the language
-    bindings and unused assembly, and lets the C implementation (`-DENABLE_BLST_ASM=OFF`, as in the MSan build) build on
+    maintained by Dash Core contributors. The backend of src/bls for BLS12-381 and for BLS24-509, which the fork adds.
+    The fork branch drops the language bindings and unused assembly, and lets the C implementation (`-DENABLE_BLST_ASM=OFF`, as in the MSan build) build on
     64-bit targets; `src/blst/README.md` describes how to update it.
 
 - src/bls24
