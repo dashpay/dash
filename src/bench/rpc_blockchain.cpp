@@ -27,8 +27,6 @@ struct TestBlockAndIndex {
     TestBlockAndIndex()
     {
         DataStream stream{benchmark::data::block813851};
-        std::byte a{0};
-        stream.write({&a, 1}); // Prevent compaction
 
         stream >> TX_NO_WITNESS(block);
 

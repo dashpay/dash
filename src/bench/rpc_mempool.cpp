@@ -7,17 +7,12 @@
 #include <kernel/mempool_entry.h>
 #include <rpc/mempool.h>
 #include <test/util/setup_common.h>
+#include <test/util/txmempool.h>
 #include <txmempool.h>
 #include <util/chaintype.h>
 
 #include <univalue.h>
 
-
-static void AddTx(const CTransactionRef& tx, const CAmount& fee, CTxMemPool& pool) EXCLUSIVE_LOCKS_REQUIRED(cs_main, pool.cs)
-{
-    LockPoints lp;
-    pool.addUnchecked(CTxMemPoolEntry(tx, fee, /*time=*/0, /*entry_height=*/1, /*entry_sequence=*/0, /*spends_coinbase=*/false, /*sigops_count=*/1, lp));
-}
 
 static void RpcMempool(benchmark::Bench& bench)
 {
@@ -33,7 +28,7 @@ static void RpcMempool(benchmark::Bench& bench)
         tx.vout[0].scriptPubKey = CScript() << OP_1 << OP_EQUAL;
         tx.vout[0].nValue = i;
         const CTransactionRef tx_r{MakeTransactionRef(tx)};
-        AddTx(tx_r, /*fee=*/i, pool);
+        pool.addUnchecked(TestMemPoolEntryHelper{}.Fee(i).FromTx(tx_r));
     }
 
     bench.minEpochIterations(40).run([&] {

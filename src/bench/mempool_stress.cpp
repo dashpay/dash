@@ -13,17 +13,6 @@
 
 #include <vector>
 
-static void AddTx(const CTransactionRef& tx, CTxMemPool& pool) EXCLUSIVE_LOCKS_REQUIRED(cs_main, pool.cs)
-{
-    int64_t nTime = 0;
-    unsigned int nHeight = 1;
-    uint64_t sequence = 0;
-    bool spendsCoinbase = false;
-    unsigned int sigOpCost = 4;
-    LockPoints lp;
-    pool.addUnchecked(CTxMemPoolEntry(tx, 1000, nTime, nHeight, sequence, spendsCoinbase, sigOpCost, lp));
-}
-
 struct Available {
     CTransactionRef ref;
     size_t vin_left{0};
@@ -94,7 +83,8 @@ static void ComplexMemPool(benchmark::Bench& bench)
     LOCK2(cs_main, pool.cs);
     bench.run([&]() NO_THREAD_SAFETY_ANALYSIS {
         for (auto& tx : ordered_coins) {
-            AddTx(tx, pool);
+            pool.addUnchecked(CTxMemPoolEntry(tx, /*fee=*/1000, /*time=*/0, /*entry_height=*/1, /*entry_sequence=*/0,
+                                             /*spends_coinbase=*/false, /*sigops_count=*/4, LockPoints{}));
         }
         pool.TrimToSize(pool.DynamicMemoryUsage() * 3 / 4);
         pool.TrimToSize(GetVirtualTransactionSize(*ordered_coins.front()));

@@ -123,10 +123,9 @@ void BlockFilterIndexLookupOne(benchmark::Bench& bench)
     });
 }
 
-void BlockFilterIndexLookupRange100(benchmark::Bench& bench)
+static void BlockFilterIndexLookupRange(benchmark::Bench& bench, int count)
 {
     BlockFilterIndexBenchSetup setup;
-    constexpr int count{100};
 
     bench.batch(count).unit("filter").run([&] {
         auto filters{LookupFilterRange(setup, count)};
@@ -134,15 +133,9 @@ void BlockFilterIndexLookupRange100(benchmark::Bench& bench)
     });
 }
 
-void BlockFilterIndexLookupRange1000(benchmark::Bench& bench)
-{
-    BlockFilterIndexBenchSetup setup;
+void BlockFilterIndexLookupRange100(benchmark::Bench& bench) { BlockFilterIndexLookupRange(bench, 100); }
 
-    bench.batch(NUM_FILTERS).unit("filter").run([&] {
-        auto filters{LookupFilterRange(setup, NUM_FILTERS)};
-        ankerl::nanobench::doNotOptimizeAway(filters);
-    });
-}
+void BlockFilterIndexLookupRange1000(benchmark::Bench& bench) { BlockFilterIndexLookupRange(bench, NUM_FILTERS); }
 
 void BlockFilterIndexLookupRange1000Bytes(benchmark::Bench& bench)
 {

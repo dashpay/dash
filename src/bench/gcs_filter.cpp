@@ -47,7 +47,7 @@ static void GCSFilterConstruct(benchmark::Bench& bench)
     });
 }
 
-static void GCSFilterDecode(benchmark::Bench& bench)
+static void RunGCSFilterDecode(benchmark::Bench& bench, bool skip_decode_check)
 {
     auto elements = GenerateGCSTestElements();
 
@@ -55,20 +55,18 @@ static void GCSFilterDecode(benchmark::Bench& bench)
     auto encoded = filter.GetEncoded();
 
     bench.run([&] {
-        GCSFilter filter({0, 0, BASIC_FILTER_P, BASIC_FILTER_M}, encoded, /*skip_decode_check=*/false);
+        GCSFilter filter({0, 0, BASIC_FILTER_P, BASIC_FILTER_M}, encoded, skip_decode_check);
     });
+}
+
+static void GCSFilterDecode(benchmark::Bench& bench)
+{
+    RunGCSFilterDecode(bench, /*skip_decode_check=*/false);
 }
 
 static void GCSFilterDecodeSkipCheck(benchmark::Bench& bench)
 {
-    auto elements = GenerateGCSTestElements();
-
-    GCSFilter filter({0, 0, BASIC_FILTER_P, BASIC_FILTER_M}, elements);
-    auto encoded = filter.GetEncoded();
-
-    bench.run([&] {
-        GCSFilter filter({0, 0, BASIC_FILTER_P, BASIC_FILTER_M}, encoded, /*skip_decode_check=*/true);
-    });
+    RunGCSFilterDecode(bench, /*skip_decode_check=*/true);
 }
 
 static void GCSFilterMatch(benchmark::Bench& bench)

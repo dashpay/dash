@@ -11,18 +11,13 @@
 #include <script/script.h>
 #include <sync.h>
 #include <test/util/setup_common.h>
+#include <test/util/txmempool.h>
 #include <txmempool.h>
 #include <util/check.h>
 
 #include <memory>
 #include <vector>
 
-
-static void AddTx(const CTransactionRef& tx, const CAmount& fee, CTxMemPool& pool) EXCLUSIVE_LOCKS_REQUIRED(cs_main, pool.cs)
-{
-    LockPoints lp;
-    pool.addUnchecked(CTxMemPoolEntry(tx, fee, /*time=*/0, /*entry_height=*/1, /*entry_sequence=*/0, /*spends_coinbase=*/false, /*sigops_count=*/1, lp));
-}
 
 namespace {
 class BenchCBHAST : public CBlockHeaderAndShortTxIDs
@@ -32,12 +27,9 @@ private:
     {
         CBlock block;
         block.nVersion = 5;
-        block.hashPrevBlock.SetNull();
-        block.hashMerkleRoot.SetNull();
         block.nTime = 1231006505;
         block.nBits = 0x1d00ffff;
         block.nNonce = 2083236893;
-        block.fChecked = false;
         CMutableTransaction tx;
         tx.vin.resize(1);
         tx.vout.resize(1);
@@ -88,7 +80,7 @@ static void BlockEncodingBench(benchmark::Bench& bench, size_t n_pool, size_t n_
     std::shuffle(refs.begin(), refs.end(), rng);
 
     for (size_t i = 0; i < n_pool; ++i) {
-        AddTx(refs[i], /*fee=*/refs[i]->vout[0].nValue, pool);
+        pool.addUnchecked(TestMemPoolEntryHelper{}.Fee(refs[i]->vout[0].nValue).FromTx(refs[i]));
     }
     for (size_t i = n_pool; i < n_pool + n_extra; ++i) {
         extratxn.emplace_back(refs[i]->GetWitnessHash(), refs[i]);
