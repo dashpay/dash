@@ -11,19 +11,23 @@
 #include <string>
 #include <vector>
 
-// Benchmark for the OLD approach: iterative aggregation
-// This mimics the code before commit d87ea73533e6477441ad995347ea5b4fddf64f9b
-static void BLS_PubKeyAggregate_Iterative(size_t count, benchmark::Bench& bench)
+static std::vector<CBLSPublicKey> GeneratePublicKeys(size_t count)
 {
-    // Generate test public keys
     std::vector<CBLSPublicKey> pubKeys;
     pubKeys.reserve(count);
-
     for (size_t i = 0; i < count; i++) {
         CBLSSecretKey secKey;
         secKey.MakeNewKey();
         pubKeys.push_back(secKey.GetPublicKey());
     }
+    return pubKeys;
+}
+
+// Benchmark for the OLD approach: iterative aggregation
+// This mimics the code before commit d87ea73533e6477441ad995347ea5b4fddf64f9b
+static void BLS_PubKeyAggregate_Iterative(size_t count, benchmark::Bench& bench)
+{
+    auto pubKeys{GeneratePublicKeys(count)};
 
     // Benchmark: OLD approach - iterative aggregation
     bench.minEpochIterations(100).run([&] {
@@ -46,15 +50,7 @@ static void BLS_PubKeyAggregate_Iterative(size_t count, benchmark::Bench& bench)
 // This mimics the code after commit d87ea73533e6477441ad995347ea5b4fddf64f9b
 static void BLS_PubKeyAggregate_Batch(size_t count, benchmark::Bench& bench)
 {
-    // Generate test public keys
-    std::vector<CBLSPublicKey> pubKeys;
-    pubKeys.reserve(count);
-
-    for (size_t i = 0; i < count; i++) {
-        CBLSSecretKey secKey;
-        secKey.MakeNewKey();
-        pubKeys.push_back(secKey.GetPublicKey());
-    }
+    auto pubKeys{GeneratePublicKeys(count)};
 
     // Benchmark: NEW approach - batch aggregation
     bench.minEpochIterations(100).run([&] {

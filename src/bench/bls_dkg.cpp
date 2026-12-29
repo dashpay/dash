@@ -266,14 +266,12 @@ static void BLSDKG_InitDKG(benchmark::Bench& bench, uint32_t epoch_iters, int qu
     static void BLSDKG_BuildQuorumVerificationVectors_##name##_##quorumSize(benchmark::Bench& bench) \
     {                                                                                                \
         if (!bench.output()) {                                                                       \
-            std::unique_ptr<DKG> ptr = std::make_unique<DKG>(2);                                     \
-            ptr->Bench_BuildQuorumVerificationVectors(bench, 1);                                     \
-            ptr.reset();                                                                             \
+            DKG dkg{2};                                                                              \
+            dkg.Bench_BuildQuorumVerificationVectors(bench, 1);                                      \
             return;                                                                                  \
         }                                                                                            \
-        std::unique_ptr<DKG> ptr = std::make_unique<DKG>(quorumSize);                                \
-        ptr->Bench_BuildQuorumVerificationVectors(bench, epoch_iters);                               \
-        ptr.reset();                                                                                 \
+        DKG dkg{quorumSize};                                                                         \
+        dkg.Bench_BuildQuorumVerificationVectors(bench, epoch_iters);                                \
     }                                                                                                \
     BENCHMARK(BLSDKG_BuildQuorumVerificationVectors_##name##_##quorumSize, benchmark::PriorityLevel::HIGH)
 
@@ -281,14 +279,12 @@ static void BLSDKG_InitDKG(benchmark::Bench& bench, uint32_t epoch_iters, int qu
     static void BLSDKG_VerifyContributionShares_##name##_##quorumSize(benchmark::Bench& bench)  \
     {                                                                                           \
         if (!bench.output()) {                                                                  \
-            std::unique_ptr<DKG> ptr = std::make_unique<DKG>(2);                                \
-            ptr->Bench_VerifyContributionShares(bench, invalidCount, aggregated, 1);            \
-            ptr.reset();                                                                        \
+            DKG dkg{2};                                                                         \
+            dkg.Bench_VerifyContributionShares(bench, invalidCount, aggregated, 1);             \
             return;                                                                             \
         }                                                                                       \
-        std::unique_ptr<DKG> ptr = std::make_unique<DKG>(quorumSize);                           \
-        ptr->Bench_VerifyContributionShares(bench, invalidCount, aggregated, epoch_iters);      \
-        ptr.reset();                                                                            \
+        DKG dkg{quorumSize};                                                                    \
+        dkg.Bench_VerifyContributionShares(bench, invalidCount, aggregated, epoch_iters);       \
     }                                                                                           \
     BENCHMARK(BLSDKG_VerifyContributionShares_##name##_##quorumSize, benchmark::PriorityLevel::HIGH)
 

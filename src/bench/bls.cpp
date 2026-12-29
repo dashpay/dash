@@ -65,7 +65,6 @@ static void BLS_PubKeyAggregate_Normal(benchmark::Bench& bench)
     CBLSPublicKey pubKey1 = secKey1.GetPublicKey();
     CBLSPublicKey pubKey2 = secKey2.GetPublicKey();
 
-    // Benchmark.
     bench.minEpochIterations(bench.output() ? 100 : 1).run([&] {
         pubKey1.AggregateInsecure(pubKey2);
     });
@@ -77,7 +76,6 @@ static void BLS_SecKeyAggregate_Normal(benchmark::Bench& bench)
     secKey1.MakeNewKey();
     secKey2.MakeNewKey();
 
-    // Benchmark.
     bench.run([&] {
         secKey1.AggregateInsecure(secKey2);
     });
@@ -92,7 +90,6 @@ static void BLS_SignatureAggregate_Normal(benchmark::Bench& bench)
     CBLSSignature sig1 = secKey1.Sign(hash);
     CBLSSignature sig2 = secKey2.Sign(hash);
 
-    // Benchmark.
     bench.run([&] {
         sig1.AggregateInsecure(sig2);
     });
@@ -104,7 +101,6 @@ static void BLS_Sign_Normal(benchmark::Bench& bench)
     secKey.MakeNewKey();
     CBLSSignature sig;
 
-    // Benchmark.
     bench.minEpochIterations(100).run([&] {
         uint256 hash = GetRandHash();
         sig = secKey.Sign(hash);
@@ -120,7 +116,6 @@ static void BLS_Verify_Normal(benchmark::Bench& bench)
     std::vector<bool> invalid;
     BuildTestVectors(1000, 10, pubKeys, secKeys, sigs, msgHashes, invalid);
 
-    // Benchmark.
     size_t i = 0;
     bench.minEpochIterations(20).run([&] {
         bool valid = sigs[i].VerifyInsecure(pubKeys[i], msgHashes[i]);
@@ -145,7 +140,6 @@ static void BLS_Verify_LargeBlock(size_t txCount, benchmark::Bench& bench, uint3
     std::vector<bool> invalid;
     BuildTestVectors(bench.output() ? txCount : 1, 0, pubKeys, secKeys, sigs, msgHashes, invalid);
 
-    // Benchmark.
     bench.minEpochIterations(bench.output() ? epoch_iters : 1).run([&] {
         for (size_t i = 0; i < pubKeys.size(); i++) {
             bool ok = sigs[i].VerifyInsecure(pubKeys[i], msgHashes[i]);
@@ -173,7 +167,6 @@ static void BLS_Verify_LargeBlockSelfAggregated(size_t txCount, benchmark::Bench
     std::vector<bool> invalid;
     BuildTestVectors(bench.output() ? txCount : 1, 0, pubKeys, secKeys, sigs, msgHashes, invalid);
 
-    // Benchmark.
     bench.minEpochIterations(bench.output() ? epoch_iters : 1).run([&] {
         CBLSSignature aggSig = CBLSSignature::AggregateInsecure(sigs);
         bool ok = aggSig.VerifyInsecureAggregated(pubKeys, msgHashes);
@@ -202,7 +195,6 @@ static void BLS_Verify_LargeAggregatedBlock(size_t txCount, benchmark::Bench& be
 
     CBLSSignature aggSig = CBLSSignature::AggregateInsecure(sigs);
 
-    // Benchmark.
     bench.minEpochIterations(bench.output() ? epoch_iters : 1).run([&] {
         bool ok = aggSig.VerifyInsecureAggregated(pubKeys, msgHashes);
         assert(ok);
@@ -234,13 +226,9 @@ static void BLS_Verify_LargeAggregatedBlock1000PreVerified(benchmark::Bench& ben
 
     while (prevalidated.size() < 900) {
         size_t idx = GetRand<size_t>(pubKeys.size());
-        if (prevalidated.count(idx)) {
-            continue;
-        }
         prevalidated.emplace(idx);
     }
 
-    // Benchmark.
     bench.minEpochIterations(bench.output() ? 10 : 1).run([&] {
         std::vector<CBLSPublicKey> nonvalidatedPubKeys;
         std::vector<uint256> nonvalidatedHashes;
@@ -274,7 +262,6 @@ static void BLS_Verify_Batched(benchmark::Bench& bench)
     std::vector<bool> invalid;
     BuildTestVectors(bench.output() ? 1000 : 1, bench.output() ? 10 : 1, pubKeys, secKeys, sigs, msgHashes, invalid);
 
-    // Benchmark.
     size_t i = 0;
     size_t j = 0;
     size_t batchSize = 16;
@@ -340,7 +327,6 @@ static void BLS_Verify_BatchedParallel(benchmark::Bench& bench)
     CBLSWorker blsWorker;
     blsWorker.Start(llmq::DEFAULT_WORKER_COUNT);
 
-    // Benchmark.
     size_t i = 0;
     bench.minEpochIterations(bench.output() ? 1000 : 1).run([&] {
         if (futures.size() < 100) {
@@ -417,6 +403,19 @@ static void BLS_SignatureAggregate_1000(benchmark::Bench& bench)
     bench.run([&] { ankerl::nanobench::doNotOptimizeAway(CBLSSignature::AggregateInsecure(sigs)); });
 }
 
+static void VerifyBatch(const std::vector<CBLSPublicKey>& pubKeys, const std::vector<CBLSSignature>& sigs,
+                        const std::vector<uint256>& msgHashes, benchmark::Bench& bench)
+{
+    bench.run([&] {
+        CBLSBatchVerifier<int, size_t> verifier{/*_secureVerification=*/false, /*_perMessageFallback=*/true};
+        for (size_t i = 0; i < sigs.size(); i++) {
+            verifier.PushMessage(/*sourceId=*/i % 8, /*msgId=*/i, msgHashes[i], sigs[i], pubKeys[i]);
+        }
+        verifier.Verify();
+        assert(verifier.badSources.empty());
+    });
+}
+
 //! A batch of signatures as CSigSharesManager verifies them: the shares of many members for a few messages
 static void BLS_BatchVerifier_100(benchmark::Bench& bench)
 {
@@ -432,14 +431,7 @@ static void BLS_BatchVerifier_100(benchmark::Bench& bench)
         sigs.push_back(sk.Sign(msgHashes.back()));
     }
 
-    bench.run([&] {
-        CBLSBatchVerifier<int, size_t> verifier{/*_secureVerification=*/false, /*_perMessageFallback=*/true};
-        for (size_t i = 0; i < sigs.size(); i++) {
-            verifier.PushMessage(/*sourceId=*/i % 8, /*msgId=*/i, msgHashes[i], sigs[i], pubKeys[i]);
-        }
-        verifier.Verify();
-        assert(verifier.badSources.empty());
-    });
+    VerifyBatch(pubKeys, sigs, msgHashes, bench);
 }
 
 //! A batch of signatures as InstantSend verifies them: many messages signed by a few quorums
@@ -458,14 +450,7 @@ static void BLS_BatchVerifier_SamePubKey_64(benchmark::Bench& bench)
         sigs.push_back(quorumKeys[q].Sign(msgHashes.back()));
     }
 
-    bench.run([&] {
-        CBLSBatchVerifier<int, size_t> verifier{/*_secureVerification=*/false, /*_perMessageFallback=*/true};
-        for (size_t i = 0; i < sigs.size(); i++) {
-            verifier.PushMessage(/*sourceId=*/i % 8, /*msgId=*/i, msgHashes[i], sigs[i], pubKeys[i]);
-        }
-        verifier.Verify();
-        assert(verifier.badSources.empty());
-    });
+    VerifyBatch(pubKeys, sigs, msgHashes, bench);
 }
 
 //! A batch of signatures as the DKG verifies the messages of a phase: one message of each of many members

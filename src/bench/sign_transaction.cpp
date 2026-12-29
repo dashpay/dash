@@ -49,7 +49,6 @@ static void SignTransactionSingleInput(benchmark::Bench& bench, InputType input_
     CMutableTransaction unsigned_tx;
     unsigned_tx.vin.emplace_back(prevout);
 
-    // Benchmark.
     int iter = 0;
     bench.minEpochIterations(100).run([&] {
         CMutableTransaction tx{unsigned_tx};

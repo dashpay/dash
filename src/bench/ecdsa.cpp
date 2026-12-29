@@ -19,7 +19,6 @@ static void ECDSASign(benchmark::Bench& bench)
         hashes.emplace_back(::SerializeHash((int)i));
     }
 
-    // Benchmark.
     size_t i = 0;
     bench.run([&] {
         std::vector<unsigned char> sig;
@@ -28,52 +27,40 @@ static void ECDSASign(benchmark::Bench& bench)
     });
 }
 
-static void ECDSAVerify(benchmark::Bench& bench)
-{
-    ECC_Context ecc_context{};
-
+struct ECDSAVerifyFixture {
+    ECC_Context ecc_context;
     std::vector<CPubKey> keys;
     std::vector<uint256> hashes;
     std::vector<std::vector<unsigned char>> sigs;
-    for (size_t i = 0; i < 100; i++) {
-        CKey k;
-        k.MakeNewKey(false);
-        keys.emplace_back(k.GetPubKey());
-        hashes.emplace_back(::SerializeHash((int)i));
-        std::vector<unsigned char> sig;
-        k.Sign(hashes[i], sig);
-        sigs.emplace_back(sig);
-    }
 
-    // Benchmark.
+    explicit ECDSAVerifyFixture(size_t count)
+    {
+        for (size_t i = 0; i < count; ++i) {
+            CKey key;
+            key.MakeNewKey(false);
+            keys.emplace_back(key.GetPubKey());
+            hashes.emplace_back(::SerializeHash(static_cast<int>(i)));
+            key.Sign(hashes.back(), sigs.emplace_back());
+        }
+    }
+};
+
+static void ECDSAVerify(benchmark::Bench& bench)
+{
+    const ECDSAVerifyFixture data{100};
     size_t i = 0;
     bench.run([&] {
-        keys[i].Verify(hashes[i], sigs[i]);
-        i = (i + 1) % keys.size();
+        data.keys[i].Verify(data.hashes[i], data.sigs[i]);
+        i = (i + 1) % data.keys.size();
     });
 }
 
 static void ECDSAVerify_LargeBlock(benchmark::Bench& bench)
 {
-    ECC_Context ecc_context{};
-
-    std::vector<CPubKey> keys;
-    std::vector<uint256> hashes;
-    std::vector<std::vector<unsigned char>> sigs;
-    for (size_t i = 0; i < 1000; i++) {
-        CKey k;
-        k.MakeNewKey(false);
-        keys.emplace_back(k.GetPubKey());
-        hashes.emplace_back(::SerializeHash((int)i));
-        std::vector<unsigned char> sig;
-        k.Sign(hashes[i], sig);
-        sigs.emplace_back(sig);
-    }
-
-    // Benchmark.
+    const ECDSAVerifyFixture data{1000};
     bench.run([&] {
-        for (size_t i = 0; i < keys.size(); i++) {
-            keys[i].Verify(hashes[i], sigs[i]);
+        for (size_t i = 0; i < data.keys.size(); ++i) {
+            data.keys[i].Verify(data.hashes[i], data.sigs[i]);
         }
     });
 }
