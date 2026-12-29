@@ -45,7 +45,6 @@ class KeypoolRestoreTest(BitcoinTestFramework):
         self.connect_nodes(0, 3)
 
         for i, output_type in enumerate(["legacy"]):
-
             self.log.info("Generate keys for wallet with address type: {}".format(output_type))
             idx = i+1
             for _ in range(90):

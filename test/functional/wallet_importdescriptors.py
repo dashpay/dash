@@ -318,7 +318,7 @@ class ImportDescriptorsTest(BitcoinTestFramework):
 
             assert_equal(w1.getwalletinfo()['keypoolsize'], 4) # After retrieving a key, we don't refill the keypool again, so it's one less for each address type
         w1.keypoolrefill()
-        assert_equal(w1.getwalletinfo()['keypoolsize'], 5 )
+        assert_equal(w1.getwalletinfo()['keypoolsize'], 5)
 
         self.log.info("Check we can change next_index")
         # go back and forth with next_index

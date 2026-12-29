@@ -71,12 +71,7 @@ struct DBVal {
     uint256 header;
     FlatFilePos pos;
 
-    SERIALIZE_METHODS(DBVal, obj)
-    {
-        READWRITE(obj.hash);
-        READWRITE(obj.header);
-        READWRITE(obj.pos);
-    }
+    SERIALIZE_METHODS(DBVal, obj) { READWRITE(obj.hash, obj.header, obj.pos); }
 };
 
 struct DBHeightKey {

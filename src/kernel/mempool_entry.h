@@ -11,8 +11,8 @@
 #include <policy/policy.h>
 #include <policy/settings.h>
 #include <primitives/transaction.h>
-#include <util/epochguard.h>
 #include <util/check.h>
+#include <util/epochguard.h>
 #include <util/overflow.h>
 
 #include <chrono>
@@ -135,6 +135,7 @@ public:
     CTxMemPoolEntry& operator=(CTxMemPoolEntry&&) = delete;
 
     static constexpr ExplicitCopyTag ExplicitCopy{};
+
     const CTransaction& GetTx() const { return *this->tx; }
     CTransactionRef GetSharedTx() const { return this->tx; }
     void ReplaceAssetUnlockTx(CTransactionRef new_tx)

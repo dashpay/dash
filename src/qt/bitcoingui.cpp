@@ -1237,7 +1237,7 @@ void BitcoinGUI::createTrayIcon()
 
 void BitcoinGUI::createIconMenu(QMenu *pmenu)
 {
-    // Configuration of the tray icon (or dock icon) icon menu
+    // Configuration of the tray icon (or dock icon) menu
     QAction* show_hide_action{nullptr};
 #ifndef Q_OS_MACOS
     // Note: On macOS, the Dock icon is used to provide the tray's functionality.

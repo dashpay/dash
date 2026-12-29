@@ -526,7 +526,7 @@ public:
      */
     explicit CSubNet(const CNetAddr& addr);
 
-    bool Match(const CNetAddr &addr) const;
+    bool Match(const CNetAddr& addr) const;
 
     std::string ToString() const;
     bool IsValid() const;
@@ -548,7 +548,7 @@ public:
     CService(const struct in_addr& ipv4Addr, uint16_t port);
     explicit CService(const struct sockaddr_in& addr);
     uint16_t GetPort() const;
-    bool GetSockAddr(struct sockaddr* paddr, socklen_t *addrlen) const;
+    bool GetSockAddr(struct sockaddr* paddr, socklen_t* addrlen) const;
     bool SetSockAddr(const struct sockaddr* paddr);
     /**
      * Get the address family

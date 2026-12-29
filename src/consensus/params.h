@@ -25,8 +25,8 @@ namespace Consensus {
 enum BuriedDeployment : int16_t {
     // buried deployments get negative values to avoid overlap with DeploymentPos
     DEPLOYMENT_HEIGHTINCB = std::numeric_limits<int16_t>::min(),
-    DEPLOYMENT_DERSIG,
     DEPLOYMENT_CLTV,
+    DEPLOYMENT_DERSIG,
     DEPLOYMENT_BIP147,
     DEPLOYMENT_CSV,
     DEPLOYMENT_DIP0001,
@@ -251,10 +251,10 @@ struct Params {
         switch (dep) {
         case DEPLOYMENT_HEIGHTINCB:
             return BIP34Height;
-        case DEPLOYMENT_DERSIG:
-            return BIP66Height;
         case DEPLOYMENT_CLTV:
             return BIP65Height;
+        case DEPLOYMENT_DERSIG:
+            return BIP66Height;
         case DEPLOYMENT_BIP147:
             return BIP147Height;
         case DEPLOYMENT_CSV:

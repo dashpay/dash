@@ -4,11 +4,11 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
-#include <common/args.h>
 #include <node/miner.h>
 
 #include <chain.h>
 #include <chainparams.h>
+#include <common/args.h>
 #include <consensus/amount.h>
 #include <consensus/consensus.h>
 #include <consensus/merkle.h>
@@ -87,7 +87,7 @@ BlockAssembler::BlockAssembler(Chainstate& chainstate, const NodeContext& node, 
 void ApplyArgsManOptions(const ArgsManager& args, BlockAssembler::Options& options)
 {
     // Block resource limits
-    options.nBlockMaxSize  = args.GetIntArg("-blockmaxsize", options.nBlockMaxSize);
+    options.nBlockMaxSize = args.GetIntArg("-blockmaxsize", options.nBlockMaxSize);
     options.block_max_size_set = options.block_max_size_set || args.IsArgSet("-blockmaxsize");
     if (const auto blockmintxfee{args.GetArg("-blockmintxfee")}) {
         if (const auto parsed{ParseMoney(*blockmintxfee)}) options.blockMinFeeRate = CFeeRate{*parsed};
@@ -172,7 +172,6 @@ static bool CalcCbTxBestChainlock(const chainlock::Chainlocks& chainlocks, const
         return true;
     }
 }
-
 
 void BlockAssembler::FillBlockPayments(CMutableTransaction& txNew, const CBlockIndex* pindexPrev, const CAmount blockSubsidy, const CAmount feeReward)
 {

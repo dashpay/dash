@@ -8,13 +8,13 @@
 
 #include <chainparams.h>
 #include <kernel/chainparams.h>
-#include <serialize.h>
 #include <kernel/cs_main.h>
-#include <util/fs.h>
+#include <serialize.h>
 #include <sync.h>
 #include <uint256.h>
 #include <util/chaintype.h>
 #include <util/check.h>
+#include <util/fs.h>
 
 #include <cstdint>
 #include <optional>
@@ -130,7 +130,6 @@ constexpr std::string_view SNAPSHOT_INVALID_SUFFIX = "_INVALID";
 //! Suffix appended to the background chainstate dir while a fully validated
 //! snapshot chainstate is moved into its place.
 constexpr std::string_view SNAPSHOT_TODELETE_SUFFIX = "_todelete";
-
 
 //! Return a path to the snapshot-based chainstate dir, if one exists.
 std::optional<fs::path> FindSnapshotChainstateDir(const fs::path& data_dir);

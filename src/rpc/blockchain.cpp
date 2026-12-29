@@ -14,9 +14,9 @@
 #include <coins.h>
 #include <common/args.h>
 #include <consensus/amount.h>
-#include <core_io.h>
 #include <consensus/params.h>
 #include <consensus/validation.h>
+#include <core_io.h>
 #include <deploymentinfo.h>
 #include <deploymentstatus.h>
 #include <index/blockfilterindex.h>
@@ -26,13 +26,13 @@
 #include <index/txindex.h>
 #include <kernel/coinstats.h>
 #include <logging/timer.h>
-#include <node/blockstorage.h>
+#include <merkleblock.h>
 #include <net.h>
 #include <net_processing.h>
+#include <node/blockstorage.h>
 #include <node/context.h>
 #include <node/transaction.h>
 #include <node/utxo_snapshot.h>
-#include <merkleblock.h>
 #include <primitives/transaction.h>
 #include <rpc/server.h>
 #include <rpc/server_util.h>
@@ -1047,8 +1047,7 @@ static RPCHelpMan getblock()
 
     const CBlock block{GetBlockChecked(chainman.m_blockman, *pblockindex)};
 
-    if (verbosity <= 0)
-    {
+    if (verbosity <= 0) {
         DataStream ssBlock;
         ssBlock << TX_NO_WITNESS(block);
         std::string strHex = HexStr(ssBlock);
@@ -1918,17 +1917,16 @@ static RPCHelpMan getchaintips()
     setTips.insert(active_chain.Tip());
 
     int nCountMax{request.params[0].isNull() ? INT_MAX : request.params[0].getInt<int>()};
-    const int nBranchMin{request.params[1].isNull() ? -1: request.params[1].getInt<int>()};
+    const int nBranchMin{request.params[1].isNull() ? -1 : request.params[1].getInt<int>()};
 
     /* Construct the output array.  */
     UniValue res(UniValue::VARR);
-    for (const CBlockIndex* block : setTips)
-    {
+    for (const CBlockIndex* block : setTips) {
         const CBlockIndex* pindexFork = active_chain.FindFork(block);
         const int branchLen = block->nHeight - pindexFork->nHeight;
-        if(branchLen < nBranchMin) continue;
+        if (branchLen < nBranchMin) continue;
 
-        if(nCountMax-- < 1) break;
+        if (nCountMax-- < 1) break;
 
         UniValue obj(UniValue::VOBJ);
         obj.pushKV("height", block->nHeight);
@@ -2296,7 +2294,7 @@ static RPCHelpMan getblockstats()
                 {RPCResult::Type::NUM, "total_size", /*optional=*/true, "Total size of all non-coinbase transactions"},
                 {RPCResult::Type::NUM, "totalfee", /*optional=*/true, "The fee total"},
                 {RPCResult::Type::NUM, "txs", /*optional=*/true, "The number of transactions (including coinbase)"},
-                {RPCResult::Type::NUM, "utxo_increase", /*optional=*/true, "The increase/decrease in the number of unspent outputs  (not discounting op_return and similar)"},
+                {RPCResult::Type::NUM, "utxo_increase", /*optional=*/true, "The increase/decrease in the number of unspent outputs (not discounting op_return and similar)"},
                 {RPCResult::Type::NUM, "utxo_size_inc", /*optional=*/true, "The increase/decrease in size for the utxo index (not discounting op_return and similar)"},
                 {RPCResult::Type::NUM, "utxo_increase_actual", /*optional=*/true, "The increase/decrease in the number of unspent outputs, not counting unspendables"},
                 {RPCResult::Type::NUM, "utxo_size_inc_actual", /*optional=*/true, "The increase/decrease in size for the utxo index, not counting unspendables"},
@@ -2368,7 +2366,7 @@ static RPCHelpMan getblockstats()
                 size_t out_size = GetSerializeSize(out) + PER_UTXO_OVERHEAD;
                 utxo_size_inc += out_size;
 
-                // The Genesis block coinbase don't change the UTXO
+                // The Genesis block coinbase doesn't change the UTXO
                 // set counts, so they have to be excluded from the statistics
                 if (pindex.nHeight == 0) continue;
                 // Skip unspendable outputs since they are not included in the UTXO set
@@ -3110,12 +3108,12 @@ static RPCHelpMan getblockfilter()
                         {RPCResult::Type::STR_HEX, "header", "the hex-encoded filter header"},
                     }},
                 RPCExamples{
-                    HelpExampleCli("getblockfilter", "\"00000000c937983704a73af28acdec37b049d214adbda81d7e2a3dd146f6ed09\" \"basic\"")+
+                    HelpExampleCli("getblockfilter", "\"00000000c937983704a73af28acdec37b049d214adbda81d7e2a3dd146f6ed09\" \"basic\"") +
                     HelpExampleRpc("getblockfilter", "\"00000000c937983704a73af28acdec37b049d214adbda81d7e2a3dd146f6ed09\", \"basic\"")
                 },
         [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue
 {
-    uint256 block_hash(ParseHashV(request.params[0], "blockhash"));
+    uint256 block_hash = ParseHashV(request.params[0], "blockhash");
     std::string filtertype_name = BlockFilterTypeName(BlockFilterType::BASIC_FILTER);
     if (!request.params[1].isNull()) {
         filtertype_name = request.params[1].get_str();
@@ -3558,7 +3556,7 @@ return RPCHelpMan{
 
         data.pushKV("blocks",                (int)chain.Height());
         data.pushKV("bestblockhash",         tip->GetBlockHash().GetHex());
-        data.pushKV("difficulty",            GetDifficulty(*tip));
+        data.pushKV("difficulty", GetDifficulty(*tip));
         data.pushKV("verificationprogress",  GuessVerificationProgress(Params().TxData(), tip));
         data.pushKV("coins_db_cache_bytes",  cs.m_coinsdb_cache_size_bytes);
         data.pushKV("coins_tip_cache_bytes", cs.m_coinstip_cache_size_bytes);

@@ -70,9 +70,9 @@
 #include <QUrlQuery>
 #include <QVBoxLayout>
 
+#include <algorithm>
 #include <chrono>
 #include <exception>
-#include <algorithm>
 #include <fstream>
 #include <string>
 #include <vector>

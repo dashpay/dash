@@ -15,7 +15,6 @@
 
 #include <boost/test/unit_test.hpp>
 
-using node::NodeContext;
 
 namespace wallet {
 BOOST_FIXTURE_TEST_SUITE(ismine_tests, BasicTestingSetup)
@@ -50,8 +49,7 @@ BOOST_AUTO_TEST_CASE(ismine_standard)
 
     CKey uncompressedKey = GenerateRandomKey(/*compressed=*/false);
     CPubKey uncompressedPubkey = uncompressedKey.GetPubKey();
-    NodeContext node;
-    auto& chain = m_node.chain;
+    std::unique_ptr<interfaces::Chain>& chain = m_node.chain;
 
     CScript scriptPubKey;
     isminetype result;

@@ -977,7 +977,6 @@ bool EvalScript(std::vector<std::vector<unsigned char> >& stack, const CScript& 
                 }
                 break;
 
-
                 //
                 // Numeric
                 //
@@ -1375,7 +1374,6 @@ bool EvalScript(std::vector<std::vector<unsigned char> >& stack, const CScript& 
                 }
                 break;
 
-
                 //
                 // Conversion operations
                 //
@@ -1670,6 +1668,10 @@ template void PrecomputedTransactionData::Init(const CMutableTransaction& txTo, 
 template PrecomputedTransactionData::PrecomputedTransactionData(const CTransaction& txTo);
 template PrecomputedTransactionData::PrecomputedTransactionData(const CMutableTransaction& txTo);
 
+const HashWriter HASHER_TAPSIGHASH{TaggedHash("TapSighash")};
+const HashWriter HASHER_TAPLEAF{TaggedHash("TapLeaf")};
+const HashWriter HASHER_TAPBRANCH{TaggedHash("TapBranch")};
+
 static bool HandleMissingData(MissingDataBehavior mdb)
 {
     switch (mdb) {
@@ -1681,10 +1683,6 @@ static bool HandleMissingData(MissingDataBehavior mdb)
     }
     assert(!"Unknown MissingDataBehavior value");
 }
-
-const HashWriter HASHER_TAPSIGHASH{TaggedHash("TapSighash")};
-const HashWriter HASHER_TAPLEAF{TaggedHash("TapLeaf")};
-const HashWriter HASHER_TAPBRANCH{TaggedHash("TapBranch")};
 
 template<typename T>
 bool SignatureHashLeaf(uint256& hash_out, const ScriptExecutionData& execdata, const T& tx_to, uint32_t in_pos, uint8_t hash_type, LeafKeyVersion key_version, const PrecomputedTransactionData& cache, MissingDataBehavior mdb)

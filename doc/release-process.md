@@ -126,7 +126,7 @@ gh attestation verify noncodesigned.SHA256SUMS --repo dashpay/dash \
 
 ```sh
 pushd guix.sigs
-git add "${VERSION}/${SIGNER}/noncodesigned.SHA256SUMS{,.asc}"
+git add "${VERSION}/${SIGNER}"/noncodesigned.SHA256SUMS{,.asc}
 git commit -a
 popd
 ```

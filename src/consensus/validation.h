@@ -6,12 +6,11 @@
 #ifndef BITCOIN_CONSENSUS_VALIDATION_H
 #define BITCOIN_CONSENSUS_VALIDATION_H
 
-#include <consensus/consensus.h>
-#include <primitives/block.h>
-#include <primitives/transaction.h>
-#include <serialize.h>
-
 #include <string>
+#include <consensus/consensus.h>
+#include <primitives/transaction.h>
+#include <primitives/block.h>
+#include <serialize.h>
 
 /** A "reason" why a transaction was invalid, suitable for determining whether the
   * provider of the transaction should be banned/ignored/disconnected/etc.

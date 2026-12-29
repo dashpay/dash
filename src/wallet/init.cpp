@@ -202,7 +202,6 @@ void WalletInit::Construct(NodeContext& node) const
     node.chain_clients.emplace_back(std::move(wallet_loader));
 }
 
-
 void WalletInit::AutoLockMasternodeCollaterals(interfaces::WalletLoader& wallet_loader) const
 {
     // we can't do this before DIP3 is fully initialized

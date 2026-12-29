@@ -684,7 +684,7 @@ struct error
 class Buffer
 {
 public:
-  Buffer() {}
+  Buffer() = default;
   explicit Buffer(size_t cap) { buf.resize(cap); }
   void add_cap(size_t cap) { buf.resize(cap); }
 
@@ -950,7 +950,7 @@ private:
  * API's provided by the class:
  * 1. Popen({"cmd"}, output{..}, error{..}, ....)
  *    Command provided as a sequence.
- * 2. Popen("cmd arg1"m output{..}, error{..}, ....)
+ * 2. Popen("cmd arg1", output{..}, error{..}, ....)
  *    Command provided in a single string.
  * 3. wait()             - Wait for the child to exit.
  * 4. retcode()          - The return code of the exited child.
@@ -1207,7 +1207,6 @@ inline void Popen::kill(int sig_num)
   ::kill(child_pid_, sig_num);
 #endif
 }
-
 
 inline void Popen::execute_process() noexcept(false)
 {

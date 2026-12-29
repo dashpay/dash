@@ -33,6 +33,7 @@ class Dbc;
 #define BDB_DB_FILE_ID_LEN 20 /* Unique file ID length. */
 
 namespace wallet {
+
 struct WalletDatabaseFileId {
     uint8_t value[BDB_DB_FILE_ID_LEN];
     bool operator==(const WalletDatabaseFileId& rhs) const;

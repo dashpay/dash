@@ -696,7 +696,6 @@ static RPCHelpMan getaddressbalance()
         nHeight = node.address_index->GetSummary().best_block_height;
     }
 
-
     CAmount balance = 0;
     CAmount balance_spendable = 0;
     CAmount balance_immature = 0;
@@ -1250,7 +1249,7 @@ static RPCHelpMan getindexinfo()
     };
 }
 
-void RegisterNodeRPCCommands(CRPCTable &t)
+void RegisterNodeRPCCommands(CRPCTable& t)
 {
 static const CRPCCommand commands[] =
 { //  category              actor (function)

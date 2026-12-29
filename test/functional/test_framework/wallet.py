@@ -54,7 +54,7 @@ class MiniWalletMode(Enum):
 
     For most purposes, the default mode ADDRESS_OP_TRUE should be sufficient;
     it simply uses a fixed P2SH address whose coins are spent with a
-    witness stack of OP_TRUE, i.e. following an anyone-can-spend policy.
+    scriptSig pushing an OP_TRUE redeem script, i.e. following an anyone-can-spend policy.
     However, if the transactions need to be modified by the user (e.g. prepending
     scriptSig for testing opcodes that are activated by a soft-fork), or the txs
     should contain an actual signature, the raw modes RAW_OP_TRUE and RAW_P2PK
@@ -63,7 +63,7 @@ class MiniWalletMode(Enum):
                     |      output       |           |  tx is   | can modify |  needs
          mode       |    description    |  address  | standard | scriptSig  | signing
     ----------------+-------------------+-----------+----------+------------+----------
-    ADDRESS_OP_TRUE | anyone-can-spend  |  bech32   |   yes    |    no      |   no
+    ADDRESS_OP_TRUE | anyone-can-spend  |   P2SH    |   yes    |    no      |   no
     RAW_OP_TRUE     | anyone-can-spend  |  - (raw)  |   no     |    yes     |   no
     RAW_P2PK        | pay-to-public-key |  - (raw)  |   no     |    yes     |   yes
     """

@@ -21,23 +21,23 @@ namespace {
 static RPCHelpMan getzmqnotifications()
 {
     return RPCHelpMan{"getzmqnotifications",
-        "\nReturns information about the active ZeroMQ notifications.\n",
-        {},
-        RPCResult{
-            RPCResult::Type::ARR, "", "",
-            {
-                {RPCResult::Type::OBJ, "", "",
-                {
-                    {RPCResult::Type::STR, "type", "Type of notification"},
-                    {RPCResult::Type::STR, "address", "Address of the publisher"},
-                    {RPCResult::Type::NUM, "hwm", "Outbound message high water mark"},
-                }},
-            }
-        },
-        RPCExamples{
-            HelpExampleCli("getzmqnotifications", "")
-    + HelpExampleRpc("getzmqnotifications", "")
-        },
+                "\nReturns information about the active ZeroMQ notifications.\n",
+                {},
+                RPCResult{
+                    RPCResult::Type::ARR, "", "",
+                    {
+                        {RPCResult::Type::OBJ, "", "",
+                        {
+                            {RPCResult::Type::STR, "type", "Type of notification"},
+                            {RPCResult::Type::STR, "address", "Address of the publisher"},
+                            {RPCResult::Type::NUM, "hwm", "Outbound message high water mark"},
+                        }},
+                    }
+                },
+                RPCExamples{
+                    HelpExampleCli("getzmqnotifications", "")
+            + HelpExampleRpc("getzmqnotifications", "")
+                },
         [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue
 {
     UniValue result(UniValue::VARR);

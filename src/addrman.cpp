@@ -402,6 +402,8 @@ void AddrManImpl::Unserialize(Stream& s_)
 
 AddrInfo* AddrManImpl::Find(const CService& addr, int* pnId)
 {
+    AssertLockHeld(cs);
+
     const auto it = mapAddr.find(addr);
     if (it == mapAddr.end())
         return nullptr;

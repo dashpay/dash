@@ -137,7 +137,6 @@ bool EncryptAES256(const SecureString& sKey, const SecureString& sPlaintext, con
     return true;
 }
 
-
 bool DecryptSecret(const CKeyingMaterial& vMasterKey, const std::vector<unsigned char>& vchCiphertext, const uint256& nIV, CKeyingMaterial& vchPlaintext)
 {
     CCrypter cKeyCrypter;
@@ -169,7 +168,6 @@ bool DecryptAES256(const SecureString& sKey, const std::string& sCiphertext, con
     sPlaintext.resize(nLen);
     return true;
 }
-
 
 bool DecryptKey(const CKeyingMaterial& vMasterKey, const std::vector<unsigned char>& vchCryptedSecret, const CPubKey& vchPubKey, CKey& key)
 {

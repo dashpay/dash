@@ -161,7 +161,6 @@ bool BlockTreeDB::LoadBlockIndexGuts(const Consensus::Params& consensusParams, s
     return true;
 }
 
-
 /**
  * Template helper to migrate a single index type from the old block index database
  * to a new async index database.

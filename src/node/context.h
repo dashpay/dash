@@ -58,7 +58,7 @@ class Init;
 class WalletLoader;
 namespace CoinJoin {
 class Loader;
-} // namspace CoinJoin
+} // namespace CoinJoin
 } // namespace interfaces
 namespace kernel {
 struct Context;

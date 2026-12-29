@@ -4,6 +4,7 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 #include <util/threadinterrupt.h>
+
 #include <sync.h>
 
 CThreadInterrupt::CThreadInterrupt() : flag(false) {}

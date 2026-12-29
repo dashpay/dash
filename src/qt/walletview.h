@@ -6,7 +6,6 @@
 #define BITCOIN_QT_WALLETVIEW_H
 
 #include <consensus/amount.h>
-
 #include <qt/bitcoinunits.h>
 #include <qt/masternodelist.h>
 #include <qt/proposallist.h>
@@ -111,7 +110,7 @@ public Q_SLOTS:
     /** Show wallet mnemonic/recovery phrase */
     void showMnemonic();
     /** Ask for passphrase to unlock wallet temporarily */
-    void unlockWallet(bool fAnonymizeOnly=false);
+    void unlockWallet(bool fForMixingOnly=false);
     /** Lock wallet */
     void lockWallet();
 

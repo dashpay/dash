@@ -18,14 +18,14 @@ bool CCoinControl::HasSelected() const
     return !m_selected_inputs.empty();
 }
 
-bool CCoinControl::IsSelected(const COutPoint& output) const
+bool CCoinControl::IsSelected(const COutPoint& outpoint) const
 {
-    return m_selected_inputs.count(output) > 0;
+    return m_selected_inputs.count(outpoint) > 0;
 }
 
-bool CCoinControl::IsExternalSelected(const COutPoint& output) const
+bool CCoinControl::IsExternalSelected(const COutPoint& outpoint) const
 {
-    return m_external_txouts.count(output) > 0;
+    return m_external_txouts.count(outpoint) > 0;
 }
 
 std::optional<CTxOut> CCoinControl::GetExternalOutput(const COutPoint& outpoint) const
@@ -38,9 +38,9 @@ std::optional<CTxOut> CCoinControl::GetExternalOutput(const COutPoint& outpoint)
     return std::make_optional(ext_it->second);
 }
 
-void CCoinControl::Select(const COutPoint& output)
+void CCoinControl::Select(const COutPoint& outpoint)
 {
-    m_selected_inputs.insert(output);
+    m_selected_inputs.insert(outpoint);
 }
 
 void CCoinControl::SelectExternal(const COutPoint& outpoint, const CTxOut& txout)
@@ -49,9 +49,9 @@ void CCoinControl::SelectExternal(const COutPoint& outpoint, const CTxOut& txout
     m_external_txouts.emplace(outpoint, txout);
 }
 
-void CCoinControl::UnSelect(const COutPoint& output)
+void CCoinControl::UnSelect(const COutPoint& outpoint)
 {
-    m_selected_inputs.erase(output);
+    m_selected_inputs.erase(outpoint);
 }
 
 void CCoinControl::UnSelectAll()

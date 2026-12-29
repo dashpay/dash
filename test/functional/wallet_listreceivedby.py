@@ -59,7 +59,7 @@ class ReceivedByTest(BitcoinTestFramework):
         # Empty Tx
         empty_addr = self.nodes[1].getnewaddress()
         assert_array_result(self.nodes[1].listreceivedbyaddress(0, False, True),
-                           {"address": empty_addr},
+                            {"address": empty_addr},
                             {"address": empty_addr, "label": "", "amount": 0, "confirmations": 0, "txids": []})
 
         # No returned addy should be a change addr

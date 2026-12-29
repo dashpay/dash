@@ -60,7 +60,6 @@ extern const std::string UNIX_EPOCH_TIME;
 extern const std::string EXAMPLE_ADDRESS[2];
 
 class FillableSigningProvider;
-class FillableSigningProvider;
 class CScript;
 struct Sections;
 
@@ -135,6 +134,9 @@ unsigned int ParseConfirmTarget(const UniValue& value, unsigned int max_target);
 //! Parse a JSON range specified as int64, or [int64, int64]
 std::pair<int64_t, int64_t> ParseDescriptorRange(const UniValue& value);
 
+/** Evaluate a descriptor given as a string, or as a {"desc":...,"range":...} object, with default range of 1000. */
+std::vector<CScript> EvalDescriptorStringOrObject(const UniValue& scanobject, FlatSigningProvider& provider, const bool expand_priv = false);
+
 /**
  * Serializing JSON objects depends on the outer type. Only arrays and
  * dictionaries can be nested in json. The top-level outer type is "NONE".
@@ -144,8 +146,6 @@ enum class OuterType {
     OBJ,
     NONE, // Only set on first recursion
 };
-/** Evaluate a descriptor given as a string, or as a {"desc":...,"range":...} object, with default range of 1000. */
-std::vector<CScript> EvalDescriptorStringOrObject(const UniValue& scanobject, FlatSigningProvider& provider, const bool expand_priv = false);
 
 struct RPCArgOptions {
     bool skip_type_check{false};
@@ -348,7 +348,7 @@ struct RPCResult {
         std::string description,
         std::vector<RPCResult> inner = {},
         bool skip_type_check = false)
-        : RPCResult{type, m_key_name, false, description, inner, skip_type_check} {}
+        : RPCResult{type, std::move(m_key_name), /*optional=*/false, std::move(description), std::move(inner), skip_type_check} {}
 
     /** Append the sections of the result. */
     void ToSections(Sections& sections, OuterType outer_type = OuterType::NONE, const int current_indent = 0) const;
@@ -458,9 +458,9 @@ public:
      * The Type passed to this helper must match the corresponding RPCArg::Type.
      *
      * @return For integral and floating-point types, a std::optional<Type> is returned.
-    *          For other types, a Type* pointer to the argument is returned. If the
-    *          argument is not provided, std::nullopt or a null pointer is returned.
-    *
+     *          For other types, a Type* pointer to the argument is returned. If the
+     *          argument is not provided, std::nullopt or a null pointer is returned.
+     *
      * @see Arg for handling arguments that are required or have a default value.
      */
     template <typename R>

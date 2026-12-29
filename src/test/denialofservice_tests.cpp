@@ -24,7 +24,6 @@
 
 #include <boost/test/unit_test.hpp>
 
-
 static CService ip(uint32_t i)
 {
     struct in_addr s;

@@ -584,6 +584,7 @@ def set_node_times(nodes, t):
         node.mocktime = t
         node.setmocktime(t)
 
+
 def check_node_connections(*, node, num_in, num_out):
     info = node.getnetworkinfo()
     assert_equal(info["connections_in"], num_in)

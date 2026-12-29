@@ -99,7 +99,7 @@ private:
 
 public:
     /**
-     * @param[in] _parent    CDBWrapper that this batch is to be submitted to
+     * @param[in] _parent   CDBWrapper that this batch is to be submitted to
      */
     explicit CDBBatch(const CDBWrapper& _parent);
     ~CDBBatch();

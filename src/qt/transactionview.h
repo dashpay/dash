@@ -76,7 +76,7 @@ private:
     QDateTimeEdit *dateFrom;
     QDateTimeEdit *dateTo;
     QAction *abandonAction{nullptr};
-    QAction *resendAction;
+    QAction *resendAction{nullptr};
     QAction *copyAddressAction{nullptr};
     QAction *copyLabelAction{nullptr};
     QAction *unlockDustAction{nullptr};

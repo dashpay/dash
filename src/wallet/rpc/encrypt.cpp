@@ -18,7 +18,7 @@ RPCHelpMan walletpassphrase()
                 {
                     {"passphrase", RPCArg::Type::STR, RPCArg::Optional::NO, "The wallet passphrase"},
                     {"timeout", RPCArg::Type::NUM, RPCArg::Optional::NO, "The time to keep the decryption key in seconds; capped at 100000000 (~3 years)."},
-                    {"mixingonly", RPCArg::Type::BOOL, RPCArg::Default{false}, "If is true sending functions are disabled."},
+                    {"mixingonly", RPCArg::Type::BOOL, RPCArg::Default{false}, "If true, sending functions are disabled."},
                 },
                 RPCResult{RPCResult::Type::NONE, "", ""},
                 RPCExamples{

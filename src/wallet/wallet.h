@@ -155,7 +155,7 @@ static const CAmount DEFAULT_DISCARD_FEE = 10000;
 //! -mintxfee default
 static const CAmount DEFAULT_TRANSACTION_MINFEE = 1000;
 //! -consolidatefeerate default
-static const CAmount DEFAULT_CONSOLIDATE_FEERATE{1000}; // 10 sat/vbyte
+static const CAmount DEFAULT_CONSOLIDATE_FEERATE{1000}; // 1 duff/byte
 /**
  * maximum fee increase allowed to do partial spend avoidance, even for nodes with this feature disabled by default
  *
@@ -180,11 +180,11 @@ static constexpr CAmount DEFAULT_DUST_PROTECTION_THRESHOLD{0};
 //! -dustprotectionthreshold maximum (matches GUI spinbox cap)
 static constexpr CAmount MAX_DUST_PROTECTION_THRESHOLD{1000000};
 //! -maxtxfee default
-static const CAmount DEFAULT_TRANSACTION_MAXFEE = COIN / 10;
+constexpr CAmount DEFAULT_TRANSACTION_MAXFEE{COIN / 10};
 //! Discourage users to set fees higher than this amount (in satoshis) per kB
-static const CAmount HIGH_TX_FEE_PER_KB = COIN / 100;
+constexpr CAmount HIGH_TX_FEE_PER_KB{COIN / 100};
 //! -maxtxfee will warn if called with a higher fee than this amount (in satoshis)
-static const CAmount HIGH_MAX_TX_FEE = 100 * HIGH_TX_FEE_PER_KB;
+constexpr CAmount HIGH_MAX_TX_FEE{100 * HIGH_TX_FEE_PER_KB};
 //! Pre-calculated constants for input size estimation in *virtual size*
 static constexpr size_t DUMMY_NESTED_P2PKH_INPUT_SIZE = 113;
 //! if set, all keys will be derived by using BIP39/BIP44
@@ -192,7 +192,6 @@ static const bool DEFAULT_USE_HD_WALLET = true;
 
 class CCoinControl;
 
-/** (client) version numbers for particular wallet features */
 struct CompactTallyItem
 {
     CTxDestination txdest;
@@ -896,7 +895,7 @@ public:
     };
     ScanResult ScanForWalletTransactions(const uint256& start_block, int start_height, std::optional<int> max_height, const WalletRescanReserver& reserver, bool fUpdate, const bool save_progress);
     void transactionRemovedFromMempool(const CTransactionRef& tx, MemPoolRemovalReason reason) override;
-    /** Set the next time this wallet should resend transactions to 1-3hours from now, ~2 hours on average. */
+    /** Set the next time this wallet should resend transactions to 1-3 hours from now, ~2 hours on average. */
     void SetNextResend() { m_next_resend = GetDefaultNextResend(); }
     /** Return true if all conditions for periodically resending transactions are met. */
     bool ShouldResend() const;

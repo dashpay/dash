@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Copyright (c) 2018-2020 The Bitcoin Core developers
+# Copyright (c) 2018-2021 The Bitcoin Core developers
 # Distributed under the MIT software license, see the accompanying
 # file COPYING or http://www.opensource.org/licenses/mit-license.php.
 """Useful util functions for testing the wallet"""
@@ -125,7 +125,7 @@ def calculate_input_weight(scriptsig_hex):
 class TestFrameworkWalletUtil(unittest.TestCase):
     def test_calculate_input_weight(self):
         SKELETON_BYTES = 32 + 4 + 4  # prevout-txid, prevout-index, sequence
-        SMALL_LEN_BYTES = 1  # bytes needed for encoding scriptSig lenghts < 253
+        SMALL_LEN_BYTES = 1  # bytes needed for encoding scriptSig lengths < 253
         LARGE_LEN_BYTES = 3  # bytes needed for encoding scriptSig lengths >= 253
 
         # empty scriptSig

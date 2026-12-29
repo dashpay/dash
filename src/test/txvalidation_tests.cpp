@@ -26,7 +26,6 @@ struct TestChain100DIP3Setup : public TestChain100Setup {
         : TestChain100Setup{ChainType::REGTEST, {"-dip3params=101:500"}} {}
 };
 
-
 BOOST_AUTO_TEST_SUITE(txvalidation_tests)
 
 /**

@@ -8,6 +8,7 @@
 #include <walletinitinterface.h>
 
 class ArgsManager;
+
 namespace interfaces {
 class Chain;
 class Handler;

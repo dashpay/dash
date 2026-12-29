@@ -377,14 +377,14 @@ bool CoinStatsIndex::CustomInit(const std::optional<interfaces::BlockKey>& block
         DBVal entry;
         if (!LookUpOne(*m_db, *block, entry)) {
             LogError("%s: Cannot read current %s state; index may be corrupted\n",
-                            __func__, GetName());
+                         __func__, GetName());
             return false;
         }
         uint256 out;
         m_muhash.Finalize(out);
         if (entry.muhash != out) {
             LogError("%s: Cannot read current %s state; index may be corrupted\n",
-                        __func__, GetName());
+                         __func__, GetName());
             return false;
         }
         m_transaction_output_count = entry.transaction_output_count;

@@ -471,7 +471,7 @@ void TransactionView::resendTx()
     QString hashQStr = selection.at(0).data(TransactionTableModel::TxHashRole).toString();
     hash.SetHexDeprecated(hashQStr.toStdString());
 
-    // Abandon the wallet transaction over the walletModel
+    // Resend the wallet transaction over the walletModel
     model->wallet().resendTransaction(hash);
 }
 

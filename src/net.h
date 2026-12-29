@@ -295,8 +295,8 @@ class CNetMessage
 public:
     DataStream m_recv;                   //!< received message data
     std::chrono::microseconds m_time{0}; //!< time of message receipt
-    uint32_t m_message_size{0};     //!< size of the payload
-    uint32_t m_raw_message_size{0}; //!< used wire size of the message (including header/checksum)
+    uint32_t m_message_size{0};          //!< size of the payload
+    uint32_t m_raw_message_size{0};      //!< used wire size of the message (including header/checksum)
     std::string m_type;
 
     explicit CNetMessage(DataStream&& recv_in) : m_recv(std::move(recv_in)) {}
@@ -316,7 +316,7 @@ public:
 /** The Transport converts one connection's sent messages to wire bytes, and received bytes back. */
 class Transport {
 public:
-    virtual ~Transport() {}
+    virtual ~Transport() = default;
 
     struct Info
     {
@@ -1023,11 +1023,11 @@ public:
 
     CNode(NodeId id,
           std::shared_ptr<Sock> sock,
-          const CAddress &addrIn,
+          const CAddress& addrIn,
           uint64_t nKeyedNetGroupIn,
           uint64_t nLocalHostNonceIn,
-          const CAddress &addrBindIn,
-          const std::string &addrNameIn,
+          const CAddress& addrBindIn,
+          const std::string& addrNameIn,
           ConnectionType conn_type_in,
           bool inbound_onion,
           CNodeOptions&& node_opts = {});
@@ -1882,7 +1882,6 @@ private:
     std::map<std::pair<Consensus::LLMQType, uint256>, Uint256HashSet> masternodeQuorumNodes GUARDED_BY(cs_vPendingMasternodes);
     std::map<std::pair<Consensus::LLMQType, uint256>, Uint256HashSet> masternodeQuorumRelayMembers GUARDED_BY(cs_vPendingMasternodes);
     Uint256HashSet masternodePendingProbes GUARDED_BY(cs_vPendingMasternodes);
-
 
     /**
      * Cache responses to addr requests to minimize privacy leak.

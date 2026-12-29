@@ -2,11 +2,12 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+#include <psbt.h>
+
 #include <coins.h>
 #include <consensus/tx_verify.h>
 #include <policy/policy.h>
 #include <policy/settings.h>
-#include <psbt.h>
 #include <script/signingprovider.h>
 #include <tinyformat.h>
 #include <util/check.h>

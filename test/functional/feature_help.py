@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Copyright (c) 2018-2020 The Bitcoin Core developers
+# Copyright (c) 2018-2021 The Bitcoin Core developers
 # Distributed under the MIT software license, see the accompanying
 # file COPYING or http://www.opensource.org/licenses/mit-license.php.
 """Verify that starting dashd with -h works as expected."""
@@ -68,7 +68,7 @@ class HelpTest(BitcoinTestFramework):
         assert not missing_datadir.exists()
 
         # Test that arguments not in the help results in an error
-        self.log.info("Start dashdd with -fakearg to make sure it does not start")
+        self.log.info("Start dashd with -fakearg to make sure it does not start")
         self.nodes[0].start(extra_args=['-fakearg'])
         # Node should exit immediately and output an error to stderr
         _, output = self.get_node_output(ret_code_expected=1)

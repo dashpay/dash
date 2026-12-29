@@ -120,21 +120,15 @@ for ((n=1;n<=3;n++)); do ./build/src/dash-cli -testnet loadwallet "participant_$
 
 ### 1.4 Fund the wallet
 
-The wallet can receive testnet coins by generating a new address and passing it as parameters to `getcoins.py` script.
-
-This script will print a captcha in dot-matrix to the terminal, using unicode Braille characters. After solving the captcha, the coins will be sent directly to the address or wallet (according to the parameters).
-
-The url used by the script can also be accessed directly. At time of writing, the url is [`https://testnetfaucet.com`](https://testnetfaucet.com).
+The wallet can receive testnet coins by generating a new address and entering it into a Dash testnet faucet.
 
 Coins received by the wallet must have at least 1 confirmation before they can be spent. It is necessary to wait for a new block to be mined before continuing.
 
 ```bash
 receiving_address=$(./build/src/dash-cli -testnet -rpcwallet="multisig_wallet_01" getnewaddress)
-
-./contrib/testnet/getcoins.py -c ./build/src/dash-cli -a $receiving_address
 ```
 
-To copy the receiving address onto the clipboard, use the following command. This can be useful when getting coins via the testnet faucet mentioned above.
+To copy the receiving address onto the clipboard, use the following command. This can be useful when getting coins via a testnet faucet.
 
 ```bash
 echo -n "$receiving_address" | xclip -sel clip

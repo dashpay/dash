@@ -152,7 +152,7 @@ static void UpdateWalletSetting(interfaces::Chain& chain,
                                 std::optional<bool> load_on_startup,
                                 std::vector<bilingual_str>& warnings)
 {
-    if (load_on_startup == std::nullopt) return;
+    if (!load_on_startup) return;
     if (load_on_startup.value() && !AddWalletSetting(chain, wallet_name)) {
         warnings.emplace_back(Untranslated("Wallet load on startup setting could not be updated, so wallet may not be loaded next node startup."));
     } else if (!load_on_startup.value() && !RemoveWalletSetting(chain, wallet_name)) {
@@ -956,7 +956,6 @@ bool CWallet::EncryptWallet(const SecureString& strWalletPassphrase)
                 assert(false);
             }
         }
-
 
         // Encryption was introduced in version 0.4.0
         SetMinVersion(FEATURE_WALLETCRYPT, encrypted_batch);
@@ -2686,15 +2685,15 @@ util::Result<void> CWallet::CommitTransaction(CTransactionRef tx, mapValue_t map
     }
 
     // Notify that old coins are spent
-    std::set<uint256> updated_hahes;
-    for (const CTxIn& txin : tx->vin){
+    std::set<uint256> updated_hashes;
+    for (const CTxIn& txin : tx->vin) {
         // notify only once
-        if(updated_hahes.find(txin.prevout.hash) != updated_hahes.end()) continue;
+        if(updated_hashes.find(txin.prevout.hash) != updated_hashes.end()) continue;
 
         CWalletTx &coin = mapWallet.at(txin.prevout.hash);
         coin.MarkDirty();
         NotifyTransactionChanged(txin.prevout.hash, CT_UPDATED);
-        updated_hahes.insert(txin.prevout.hash);
+        updated_hashes.insert(txin.prevout.hash);
     }
 
     if (!fBroadcastTransactions) {
@@ -3554,8 +3553,7 @@ std::shared_ptr<CWallet> CWallet::Create(WalletContext& context, const std::stri
     }
     bool rescan_required = false;
     DBErrors nLoadWalletRet = walletInstance->LoadWallet();
-    if (nLoadWalletRet != DBErrors::LOAD_OK)
-    {
+    if (nLoadWalletRet != DBErrors::LOAD_OK) {
         if (nLoadWalletRet == DBErrors::CORRUPT) {
             error = strprintf(_("Error loading %s: Wallet corrupted"), walletFile);
             return nullptr;
@@ -3737,7 +3735,7 @@ std::shared_ptr<CWallet> CWallet::Create(WalletContext& context, const std::stri
             return nullptr;
         } else if (min_tx_fee.value() > HIGH_TX_FEE_PER_KB) {
             warnings.push_back(AmountHighWarn("-mintxfee") + Untranslated(" ") +
-                              _("This is the minimum transaction fee you pay on every transaction."));
+                               _("This is the minimum transaction fee you pay on every transaction."));
         }
 
         walletInstance->m_min_fee = CFeeRate{min_tx_fee.value()};
@@ -3766,7 +3764,7 @@ std::shared_ptr<CWallet> CWallet::Create(WalletContext& context, const std::stri
             return nullptr;
         } else if (fallback_fee.value() > HIGH_TX_FEE_PER_KB) {
             warnings.push_back(AmountHighWarn("-fallbackfee") + Untranslated(" ") +
-                              _("This is the transaction fee you may pay when fee estimates are not available."));
+                               _("This is the transaction fee you may pay when fee estimates are not available."));
         }
         walletInstance->m_fallback_fee = CFeeRate{fallback_fee.value()};
     }
@@ -3780,7 +3778,7 @@ std::shared_ptr<CWallet> CWallet::Create(WalletContext& context, const std::stri
             return nullptr;
         } else if (discard_fee.value() > HIGH_TX_FEE_PER_KB) {
             warnings.push_back(AmountHighWarn("-discardfee") + Untranslated(" ") +
-                              _("This is the transaction fee you may discard if change is smaller than dust at this level"));
+                               _("This is the transaction fee you may discard if change is smaller than dust at this level"));
         }
         walletInstance->m_discard_rate = CFeeRate{discard_fee.value()};
     }
@@ -3792,7 +3790,7 @@ std::shared_ptr<CWallet> CWallet::Create(WalletContext& context, const std::stri
             return nullptr;
         } else if (pay_tx_fee.value() > HIGH_TX_FEE_PER_KB) {
             warnings.push_back(AmountHighWarn("-paytxfee") + Untranslated(" ") +
-                              _("This is the transaction fee you will pay if you send a transaction."));
+                               _("This is the transaction fee you will pay if you send a transaction."));
         }
         walletInstance->m_pay_tx_fee = CFeeRate{pay_tx_fee.value(), 1000};
         if (chain && walletInstance->m_pay_tx_fee < chain->relayMinFee()) {
@@ -3828,9 +3826,10 @@ std::shared_ptr<CWallet> CWallet::Create(WalletContext& context, const std::stri
         }
     }
 
-    if (chain && chain->relayMinFee().GetFeePerK() > HIGH_TX_FEE_PER_KB)
+    if (chain && chain->relayMinFee().GetFeePerK() > HIGH_TX_FEE_PER_KB) {
         warnings.push_back(AmountHighWarn("-minrelaytxfee") + Untranslated(" ") +
-                    _("The wallet will avoid paying less than the minimum relay fee."));
+                           _("The wallet will avoid paying less than the minimum relay fee."));
+    }
 
     walletInstance->m_confirm_target = args.GetIntArg("-txconfirmtarget", DEFAULT_TX_CONFIRM_TARGET);
     walletInstance->m_spend_zero_conf_change = args.GetBoolArg("-spendzeroconfchange", DEFAULT_SPEND_ZEROCONF_CHANGE);
@@ -3907,7 +3906,7 @@ bool CWallet::AttachChain(const std::shared_ptr<CWallet>& walletInstance, interf
     // Because of the wallet lock being held, block connection notifications are going to
     // be pending on the validation-side until lock release. Blocks that are connected while the
     // rescan is ongoing will not be processed in the rescan but with the block connected notifications,
-    // so the wallet will only be completeley synced after the notifications delivery.
+    // so the wallet will only be completely synced after the notifications delivery.
     walletInstance->m_chain_notifications_handler = walletInstance->chain().handleNotifications(walletInstance);
 
     // If rescan_required = true, rescan_height remains equal to 0
@@ -5894,7 +5893,6 @@ util::Result<MigrationResult> MigrateLegacyToDescriptor(const std::string& walle
             wallet_empty_dirs_to_remove.insert(fs::PathFromString(wallet.GetDatabase().Filename()).parent_path());
         }
     };
-
 
     if (success) {
         // Migration successful, unload all wallets locally, then reload them.

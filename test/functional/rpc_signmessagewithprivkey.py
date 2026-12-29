@@ -21,8 +21,8 @@ class SignMessagesWithPrivTest(BitcoinTestFramework):
 
     def addresses_from_privkey(self, priv_key):
         '''Return addresses for a given WIF private key in legacy (P2PKH),
-           and script-to-hash (P2SH) forman.'''
-        descriptors = f'pkh({priv_key})' , f'sh(pkh({priv_key}))'
+           and P2SH-P2PKH formats.'''
+        descriptors = f'pkh({priv_key})', f'sh(pkh({priv_key}))'
         return [self.nodes[0].deriveaddresses(descsum_create(desc))[0] for desc in descriptors]
 
     def run_test(self):

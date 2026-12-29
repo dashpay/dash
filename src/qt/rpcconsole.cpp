@@ -44,9 +44,9 @@
 #include <QAbstractButton>
 #include <QAbstractItemModel>
 #include <QButtonGroup>
+#include <QDateTime>
 #include <QDir>
 #include <QFont>
-#include <QDateTime>
 #include <QKeyEvent>
 #include <QKeySequence>
 #include <QLatin1String>

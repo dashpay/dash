@@ -40,7 +40,6 @@ int TrafficGraphWidget::getGraphRangeMins() const
     return nMins;
 }
 
-
 void TrafficGraphWidget::paintPath(QPainterPath &path, const TrafficGraphData::SampleQueue &queue, SampleChooser chooser)
 {
     int sampleCount = queue.size();

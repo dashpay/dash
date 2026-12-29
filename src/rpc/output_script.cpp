@@ -158,7 +158,7 @@ static RPCHelpMan getdescriptorinfo()
     return RPCHelpMan{"getdescriptorinfo",
         {"\nAnalyses a descriptor.\n"},
         {
-            {"descriptor", RPCArg::Type::STR, RPCArg::Optional::NO, "The descriptor"},
+            {"descriptor", RPCArg::Type::STR, RPCArg::Optional::NO, "The descriptor."},
         },
         RPCResult{
             RPCResult::Type::OBJ, "", "",
@@ -171,7 +171,7 @@ static RPCHelpMan getdescriptorinfo()
             }
         },
         RPCExamples{
-            "\nAnalyse a descriptor\n" +
+            "Analyse a descriptor\n" +
             HelpExampleCli("getdescriptorinfo", "\"" + EXAMPLE_DESCRIPTOR + "\"") +
             HelpExampleRpc("getdescriptorinfo", "\"" + EXAMPLE_DESCRIPTOR + "\"")
 
@@ -210,7 +210,7 @@ static RPCHelpMan deriveaddresses()
          "or more path elements separated by \"/\", where \"h\" represents a hardened child key.\n"
          "For more information on output descriptors, see the documentation in the doc/descriptors.md file.\n"},
         {
-            {"descriptor", RPCArg::Type::STR, RPCArg::Optional::NO, "The descriptor"},
+            {"descriptor", RPCArg::Type::STR, RPCArg::Optional::NO, "The descriptor."},
             {"range", RPCArg::Type::RANGE, RPCArg::Optional::OMITTED, "If a ranged descriptor is used, this specifies the end or the range (in [begin,end] notation) to derive."},
         },
         RPCResult{
@@ -259,7 +259,7 @@ static RPCHelpMan deriveaddresses()
                     throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Cannot derive script without private keys");
                 }
 
-                for (const CScript &script : scripts) {
+                for (const CScript& script : scripts) {
                     CTxDestination dest;
                     if (!ExtractDestination(script, dest)) {
                         // ExtractDestination no longer returns true for P2PK since it doesn't have a corresponding address

@@ -24,8 +24,8 @@
 #include <util/check.h>
 #include <util/exception.h>
 #include <util/signalinterrupt.h>
-#include <util/syserror.h>
 #include <util/strencodings.h>
+#include <util/syserror.h>
 #include <util/threadnames.h>
 #include <util/tokenpipe.h>
 #include <util/translation.h>
