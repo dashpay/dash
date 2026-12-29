@@ -628,16 +628,9 @@ BOOST_AUTO_TEST_CASE(blockmanager_flush_block_file)
     // They are 80 bytes header + 1 byte 0x00 for vtx length
     constexpr int TEST_BLOCK_SIZE{81};
 
-    // Blockstore is empty
     BOOST_CHECK_EQUAL(blockman.CalculateCurrentUsage(), 0);
-
-    // Write the first block to a new location.
     FlatFilePos pos1{blockman.SaveBlockToDisk(block1, /*nHeight=*/1)};
-
-    // Write second block
     FlatFilePos pos2{blockman.SaveBlockToDisk(block2, /*nHeight=*/2)};
-
-    // Two blocks in the file
     BOOST_CHECK_EQUAL(blockman.CalculateCurrentUsage(), (TEST_BLOCK_SIZE + STORAGE_HEADER_BYTES) * 2);
 
     // First two blocks are written as expected
@@ -662,9 +655,7 @@ BOOST_AUTO_TEST_CASE(blockmanager_flush_block_file)
     CBlockFileInfo* block_data = blockman.GetBlockFileInfo(0);
     BOOST_CHECK_EQUAL(block_data->nBlocks, 2);
     blockman.UpdateBlockInfo(block3, /*nHeight=*/3, /*pos=*/pos2);
-    // Metadata is updated...
     BOOST_CHECK_EQUAL(block_data->nBlocks, 3);
-    // ...but there are still only two blocks in the file
     BOOST_CHECK_EQUAL(blockman.CalculateCurrentUsage(), (TEST_BLOCK_SIZE + STORAGE_HEADER_BYTES) * 2);
 
     // Block 2 was not overwritten:
@@ -680,17 +671,6 @@ BOOST_FIXTURE_TEST_CASE(blockmanager_block_data_availability, TestChain100Setup)
     auto& blockman = chainman->m_blockman;
     const CBlockIndex& tip = *chainman->ActiveTip();
 
-    // Function to prune all blocks from 'last_pruned_block' down to the genesis block
-    const auto& func_prune_blocks = [&](CBlockIndex* last_pruned_block)
-    {
-        LOCK(::cs_main);
-        CBlockIndex* it = last_pruned_block;
-        while (it != nullptr && it->nStatus & BLOCK_HAVE_DATA) {
-            it->nStatus &= ~BLOCK_HAVE_DATA;
-            it = it->pprev;
-        }
-    };
-
     // 1) Return genesis block when all blocks are available
     BOOST_CHECK_EQUAL(blockman.GetFirstBlock(tip, BLOCK_HAVE_DATA), chainman->ActiveChain()[0]);
     BOOST_CHECK(blockman.CheckBlockDataAvailability(tip, *chainman->ActiveChain()[0]));
@@ -703,7 +683,9 @@ BOOST_FIXTURE_TEST_CASE(blockmanager_block_data_availability, TestChain100Setup)
     int height_to_prune = tip.nHeight / 2;
     CBlockIndex* first_available_block = chainman->ActiveChain()[height_to_prune + 1];
     CBlockIndex* last_pruned_block = first_available_block->pprev;
-    func_prune_blocks(last_pruned_block);
+    for (CBlockIndex* it{last_pruned_block}; it && (it->nStatus & BLOCK_HAVE_DATA); it = it->pprev) {
+        it->nStatus &= ~BLOCK_HAVE_DATA;
+    }
 
     // 3) The last block not pruned is in-between upper-block and the genesis block
     BOOST_CHECK_EQUAL(blockman.GetFirstBlock(tip, BLOCK_HAVE_DATA), first_available_block);

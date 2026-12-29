@@ -41,36 +41,29 @@ BOOST_FIXTURE_TEST_CASE(txindex_initial_sync, TestChain100Setup)
         BOOST_CHECK(!txindex.FindTx(txn->GetHash(), block_hash, tx_disk));
     }
 
+    const auto check_tx = [&](const Txid& txid) {
+        if (!txindex.FindTx(txid, block_hash, tx_disk) || !tx_disk) {
+            BOOST_ERROR("FindTx failed for " << txid.ToString());
+            return;
+        }
+        BOOST_CHECK_EQUAL(tx_disk->GetHash(), txid);
+    };
+
     // Check that txindex has all txs that were in the chain before it started.
     for (const auto& txn : m_coinbase_txns) {
-        if (!txindex.FindTx(txn->GetHash(), block_hash, tx_disk)) {
-            BOOST_ERROR("FindTx failed");
-        } else if (tx_disk->GetHash() != txn->GetHash()) {
-            BOOST_ERROR("Read incorrect tx");
-        }
+        check_tx(txn->GetHash());
     }
 
     // Check that new transactions in new blocks make it into the index.
+    const CScript coinbase_script_pub_key = GetScriptForDestination(PKHash(coinbaseKey.GetPubKey()));
     for (int i = 0; i < 10; i++) {
-        CScript coinbase_script_pub_key = GetScriptForDestination(PKHash(coinbaseKey.GetPubKey()));
-        std::vector<CMutableTransaction> no_txns;
-        const CBlock& block = CreateAndProcessBlock(no_txns, coinbase_script_pub_key);
-        const CTransaction& txn = *block.vtx[0];
-
+        const CBlock& block = CreateAndProcessBlock({}, coinbase_script_pub_key);
         BOOST_CHECK(txindex.BlockUntilSyncedToCurrentChain());
-        if (!txindex.FindTx(txn.GetHash(), block_hash, tx_disk)) {
-            BOOST_ERROR("FindTx failed");
-        } else if (tx_disk->GetHash() != txn.GetHash()) {
-            BOOST_ERROR("Read incorrect tx");
-        }
+        check_tx(block.vtx[0]->GetHash());
     }
 
-    // It is not safe to stop and destroy the index until it finishes handling
-    // the last BlockConnected notification. The BlockUntilSyncedToCurrentChain()
-    // call above is sufficient to ensure this, but the
-    // SyncWithValidationInterfaceQueue() call below is also needed to ensure
-    // TSAN always sees the test thread waiting for the notification thread, and
-    // avoid potential false positive reports.
+    // The last BlockConnected notification must finish before the index is destroyed.
+    // Drain the queue explicitly so TSAN sees the wait for the notification thread.
     m_node.validation_signals->SyncWithValidationInterfaceQueue();
 
     // shutdown sequence (c.f. Shutdown() in init.cpp)

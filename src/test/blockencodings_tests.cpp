@@ -328,7 +328,6 @@ BOOST_AUTO_TEST_CASE(ReceiveWithExtraTransactions) {
     for (const auto &block_tx : block.vtx) {
         BOOST_CHECK_NE(block_tx->GetHash(), non_block_tx->GetHash());
     }
-    // Ensure block.vtx[1] is not in pool
     BOOST_CHECK_EQUAL(pool.get(block.vtx[1]->GetHash()), nullptr);
 
     {
@@ -357,11 +356,7 @@ BOOST_AUTO_TEST_CASE(ReceiveWithExtraTransactions) {
 BOOST_AUTO_TEST_CASE(TransactionsRequestSerializationTest) {
     BlockTransactionsRequest req1;
     req1.blockhash = InsecureRand256();
-    req1.indexes.resize(4);
-    req1.indexes[0] = 0;
-    req1.indexes[1] = 1;
-    req1.indexes[2] = 3;
-    req1.indexes[3] = 4;
+    req1.indexes = {0, 1, 3, 4};
 
     DataStream stream{};
     stream << req1;
@@ -370,19 +365,14 @@ BOOST_AUTO_TEST_CASE(TransactionsRequestSerializationTest) {
     stream >> req2;
 
     BOOST_CHECK_EQUAL(req1.blockhash.ToString(), req2.blockhash.ToString());
-    BOOST_CHECK_EQUAL(req1.indexes.size(), req2.indexes.size());
-    BOOST_CHECK_EQUAL(req1.indexes[0], req2.indexes[0]);
-    BOOST_CHECK_EQUAL(req1.indexes[1], req2.indexes[1]);
-    BOOST_CHECK_EQUAL(req1.indexes[2], req2.indexes[2]);
-    BOOST_CHECK_EQUAL(req1.indexes[3], req2.indexes[3]);
+    BOOST_CHECK_EQUAL_COLLECTIONS(req1.indexes.begin(), req1.indexes.end(), req2.indexes.begin(), req2.indexes.end());
 }
 
 BOOST_AUTO_TEST_CASE(TransactionsRequestDeserializationMaxTest) {
     // Check that the highest legal index is decoded correctly
     BlockTransactionsRequest req0;
     req0.blockhash = InsecureRand256();
-    req0.indexes.resize(1);
-    req0.indexes[0] = 0xffff;
+    req0.indexes = {0xffff};
     DataStream stream{};
     stream << req0;
 
@@ -399,10 +389,7 @@ BOOST_AUTO_TEST_CASE(TransactionsRequestDeserializationOverflowTest) {
     // due to the overflow, so here we'll serialize from raw deltas.
     BlockTransactionsRequest req0;
     req0.blockhash = InsecureRand256();
-    req0.indexes.resize(3);
-    req0.indexes[0] = 0x7000;
-    req0.indexes[1] = 0x10000 - 0x7000 - 2;
-    req0.indexes[2] = 0;
+    req0.indexes = {0x7000, 0x10000 - 0x7000 - 2, 0};
     DataStream stream{};
     stream << req0.blockhash;
     WriteCompactSize(stream, req0.indexes.size());
@@ -411,15 +398,9 @@ BOOST_AUTO_TEST_CASE(TransactionsRequestDeserializationOverflowTest) {
     WriteCompactSize(stream, req0.indexes[2]);
 
     BlockTransactionsRequest req1;
-    try {
-        stream >> req1;
-        // before patch: deserialize above succeeds and this check fails, demonstrating the overflow
-        BOOST_CHECK(req1.indexes[1] < req1.indexes[2]);
-        // this shouldn't be reachable before or after patch
-        BOOST_CHECK(0);
-    } catch(std::ios_base::failure &) {
-        // deserialize should fail
-        BOOST_CHECK(true); // Needed to suppress "Test case [...] did not check any assertions"
+    BOOST_TEST_CONTEXT("The index after 0xffff would wrap to zero")
+    {
+        BOOST_CHECK_THROW(stream >> req1, std::ios_base::failure);
     }
 }
 

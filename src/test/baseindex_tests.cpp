@@ -94,6 +94,17 @@ protected:
     bool WritesEagerly() const override { return true; }
 };
 
+void SyncAndFlushErasingIndex(node::NodeContext& node)
+{
+    ErasingIndex index{interfaces::MakeChain(node)};
+    BOOST_REQUIRE(index.Init());
+    BOOST_REQUIRE(index.StartBackgroundSync());
+    IndexWaitSynced(index, *Assert(node.shutdown));
+    node.chainman->ActiveChainstate().ForceFlushStateToDisk();
+    node.validation_signals->SyncWithValidationInterfaceQueue();
+    index.Stop();
+}
+
 const CBlockIndex* AtHeight(ChainstateManager& chainman, int height)
 {
     return WITH_LOCK(::cs_main, return chainman.ActiveChain()[height]);
@@ -225,15 +236,7 @@ BOOST_FIXTURE_TEST_CASE(late_genesis_notification_keeps_index, TestChain100Setup
 BOOST_FIXTURE_TEST_CASE(restart_after_rewind_reindexes_erased_blocks, TestChain100Setup)
 {
     ChainstateManager& chainman{*Assert(m_node.chainman)};
-    {
-        ErasingIndex index{interfaces::MakeChain(m_node)};
-        BOOST_REQUIRE(index.Init());
-        BOOST_REQUIRE(index.StartBackgroundSync());
-        IndexWaitSynced(index, *Assert(m_node.shutdown));
-        chainman.ActiveChainstate().ForceFlushStateToDisk();
-        m_node.validation_signals->SyncWithValidationInterfaceQueue();
-        index.Stop();
-    }
+    SyncAndFlushErasingIndex(m_node);
     // The rewind target (97) is now above the last flush (95), so Commit() cannot persist it
     LowerLastFlushedBlock(chainman, 95);
     const CBlockIndex* tip{AtHeight(chainman, 100)};
@@ -265,15 +268,7 @@ BOOST_FIXTURE_TEST_CASE(restart_after_rewind_reindexes_erased_blocks, TestChain1
 BOOST_FIXTURE_TEST_CASE(interrupted_rewind_keeps_locator_below_erased_entries, TestChain100Setup)
 {
     ChainstateManager& chainman{*Assert(m_node.chainman)};
-    {
-        ErasingIndex index{interfaces::MakeChain(m_node)};
-        BOOST_REQUIRE(index.Init());
-        BOOST_REQUIRE(index.StartBackgroundSync());
-        IndexWaitSynced(index, *Assert(m_node.shutdown));
-        chainman.ActiveChainstate().ForceFlushStateToDisk();
-        m_node.validation_signals->SyncWithValidationInterfaceQueue();
-        index.Stop();
-    }
+    SyncAndFlushErasingIndex(m_node);
     const CBlockIndex* tip{AtHeight(chainman, 100)};
 
     {

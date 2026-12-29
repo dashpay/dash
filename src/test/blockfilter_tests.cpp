@@ -217,13 +217,10 @@ BOOST_AUTO_TEST_CASE(blockfilter_special_transactions_test)
     proRegPayload.keyIDOwner = CKeyID(uint160(ParseHex("1111111111111111111111111111111111111111")));
     proRegPayload.keyIDVoting = CKeyID(uint160(ParseHex("2222222222222222222222222222222222222222")));
 
-    // Generate a valid BLS key
     CBLSSecretKey blsKey;
     blsKey.MakeNewKey();
     proRegPayload.pubKeyOperator.Set(blsKey.GetPublicKey());
-    proRegPayload.inputsHash = uint256();  // Empty inputs hash
 
-    // Create payout script
     CScript payoutScript = CScript() << OP_DUP << OP_HASH160 << ToByteVector(ParseHex("3333333333333333333333333333333333333333")) << OP_EQUALVERIFY << OP_CHECKSIG;
     proRegPayload.scriptPayout = payoutScript;
 
@@ -240,7 +237,6 @@ BOOST_AUTO_TEST_CASE(blockfilter_special_transactions_test)
     proUpServPayload.netInfo = NetInfoInterface::MakeNetInfo(1);
     CScript operatorPayoutScript = CScript() << OP_DUP << OP_HASH160 << ToByteVector(ParseHex("5555555555555555555555555555555555555555")) << OP_EQUALVERIFY << OP_CHECKSIG;
     proUpServPayload.scriptOperatorPayout = operatorPayoutScript;
-    proUpServPayload.inputsHash = uint256();
 
     SetTxPayload(proupservtx, proUpServPayload);
 
@@ -257,7 +253,6 @@ BOOST_AUTO_TEST_CASE(blockfilter_special_transactions_test)
     proUpRegPayload.keyIDVoting = CKeyID(uint160(ParseHex("6666666666666666666666666666666666666666")));
     CScript newPayoutScript = CScript() << OP_DUP << OP_HASH160 << ToByteVector(ParseHex("7777777777777777777777777777777777777777")) << OP_EQUALVERIFY << OP_CHECKSIG;
     proUpRegPayload.scriptPayout = newPayoutScript;
-    proUpRegPayload.inputsHash = uint256();
 
     SetTxPayload(proupregtx, proUpRegPayload);
 
@@ -270,7 +265,6 @@ BOOST_AUTO_TEST_CASE(blockfilter_special_transactions_test)
     proUpRevPayload.nVersion = 1;
     proUpRevPayload.proTxHash = uint256S("cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc");
     proUpRevPayload.nReason = 1;
-    proUpRevPayload.inputsHash = uint256();
 
     SetTxPayload(prouprevtx, proUpRevPayload);
 
@@ -279,15 +273,9 @@ BOOST_AUTO_TEST_CASE(blockfilter_special_transactions_test)
     assetlockTx.nVersion = 3;
     assetlockTx.nType = TRANSACTION_ASSET_LOCK;
 
-    CAssetLockPayload assetLockPayload;
     CScript creditScript = CScript() << OP_DUP << OP_HASH160 << ToByteVector(ParseHex("4444444444444444444444444444444444444444")) << OP_EQUALVERIFY << OP_CHECKSIG;
-    CTxOut creditOut(1000, creditScript);
-    std::vector<CTxOut> creditOutputs = {creditOut};
-    assetLockPayload = CAssetLockPayload(creditOutputs);
+    SetTxPayload(assetlockTx, CAssetLockPayload({CTxOut{1000, creditScript}}));
 
-    SetTxPayload(assetlockTx, assetLockPayload);
-
-    // Create block with all special transactions
     CBlock block;
     block.vtx.push_back(MakeTransactionRef(protx));
     block.vtx.push_back(MakeTransactionRef(proupservtx));
@@ -295,51 +283,31 @@ BOOST_AUTO_TEST_CASE(blockfilter_special_transactions_test)
     block.vtx.push_back(MakeTransactionRef(prouprevtx));
     block.vtx.push_back(MakeTransactionRef(assetlockTx));
 
-    // Create minimal block undo
     CBlockUndo block_undo;
-    for (size_t i = 0; i < block.vtx.size(); i++) {
-        block_undo.vtxundo.emplace_back();
-    }
+    block_undo.vtxundo.resize(block.vtx.size());
 
-    // Create block filter
     BlockFilter block_filter(BlockFilterType::BASIC_FILTER, block, block_undo);
     const GCSFilter& filter = block_filter.GetFilter();
 
     // Test ProRegTx fields
-    // collateralOutpoint
     DataStream outpointStream{};
     outpointStream << proRegPayload.collateralOutpoint;
     auto outpointSpan = MakeUCharSpan(outpointStream);
     BOOST_CHECK(filter.Match(GCSFilter::Element(outpointSpan.begin(), outpointSpan.end())));
-
-    // keyIDOwner
     BOOST_CHECK(filter.Match(GCSFilter::Element(proRegPayload.keyIDOwner.begin(), proRegPayload.keyIDOwner.end())));
-
-    // keyIDVoting
     BOOST_CHECK(filter.Match(GCSFilter::Element(proRegPayload.keyIDVoting.begin(), proRegPayload.keyIDVoting.end())));
-
-    // scriptPayout
     BOOST_CHECK(filter.Match(GCSFilter::Element(payoutScript.begin(), payoutScript.end())));
 
     // Test ProUpServTx fields
-    // proTxHash
     BOOST_CHECK(filter.Match(GCSFilter::Element(proUpServPayload.proTxHash.begin(), proUpServPayload.proTxHash.end())));
-
-    // scriptOperatorPayout
     BOOST_CHECK(filter.Match(GCSFilter::Element(operatorPayoutScript.begin(), operatorPayoutScript.end())));
 
     // Test ProUpRegTx fields
-    // proTxHash
     BOOST_CHECK(filter.Match(GCSFilter::Element(proUpRegPayload.proTxHash.begin(), proUpRegPayload.proTxHash.end())));
-
-    // keyIDVoting
     BOOST_CHECK(filter.Match(GCSFilter::Element(proUpRegPayload.keyIDVoting.begin(), proUpRegPayload.keyIDVoting.end())));
-
-    // scriptPayout
     BOOST_CHECK(filter.Match(GCSFilter::Element(newPayoutScript.begin(), newPayoutScript.end())));
 
     // Test ProUpRevTx fields
-    // proTxHash
     BOOST_CHECK(filter.Match(GCSFilter::Element(proUpRevPayload.proTxHash.begin(), proUpRevPayload.proTxHash.end())));
 
     // Test AssetLock creditOutputs script
@@ -352,8 +320,6 @@ BOOST_AUTO_TEST_CASE(blockfilter_special_transactions_test)
 
 BOOST_AUTO_TEST_CASE(blockfilter_special_transactions_edge_cases)
 {
-    // Test edge cases for special transaction filtering
-
     // Test 1: Empty scripts should be handled gracefully
     CMutableTransaction protx_empty;
     protx_empty.nVersion = 3;
@@ -371,7 +337,6 @@ BOOST_AUTO_TEST_CASE(blockfilter_special_transactions_edge_cases)
     CBLSSecretKey blsKey;
     blsKey.MakeNewKey();
     proRegPayload_empty.pubKeyOperator.Set(blsKey.GetPublicKey());
-    proRegPayload_empty.inputsHash = uint256();
 
     // Empty payout script
     proRegPayload_empty.scriptPayout = CScript();
@@ -383,16 +348,9 @@ BOOST_AUTO_TEST_CASE(blockfilter_special_transactions_edge_cases)
     assetlock_opreturn.nVersion = 3;
     assetlock_opreturn.nType = TRANSACTION_ASSET_LOCK;
 
-    CAssetLockPayload assetLockPayload_opreturn;
     CScript opReturnScript = CScript() << OP_RETURN << ToByteVector(ParseHex("deadbeef"));
     CScript normalScript = CScript() << OP_DUP << OP_HASH160 << ToByteVector(ParseHex("8888888888888888888888888888888888888888")) << OP_EQUALVERIFY << OP_CHECKSIG;
-
-    CTxOut opReturnOut(0, opReturnScript);
-    CTxOut normalOut(1000, normalScript);
-    std::vector<CTxOut> mixedOutputs = {opReturnOut, normalOut};
-    assetLockPayload_opreturn = CAssetLockPayload(mixedOutputs);
-
-    SetTxPayload(assetlock_opreturn, assetLockPayload_opreturn);
+    SetTxPayload(assetlock_opreturn, CAssetLockPayload({CTxOut{0, opReturnScript}, CTxOut{1000, normalScript}}));
 
     // Test 3: ProUpServTx with empty operator payout script
     CMutableTransaction proupserv_empty;
@@ -404,21 +362,16 @@ BOOST_AUTO_TEST_CASE(blockfilter_special_transactions_edge_cases)
     proUpServPayload_empty.proTxHash = uint256S("dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd");
     proUpServPayload_empty.netInfo = NetInfoInterface::MakeNetInfo(1);
     proUpServPayload_empty.scriptOperatorPayout = CScript();  // Empty script
-    proUpServPayload_empty.inputsHash = uint256();
 
     SetTxPayload(proupserv_empty, proUpServPayload_empty);
 
-    // Create block with edge case transactions
     CBlock block;
     block.vtx.push_back(MakeTransactionRef(protx_empty));
     block.vtx.push_back(MakeTransactionRef(assetlock_opreturn));
     block.vtx.push_back(MakeTransactionRef(proupserv_empty));
 
-    // Create minimal block undo
     CBlockUndo block_undo;
-    for (size_t i = 0; i < block.vtx.size(); i++) {
-        block_undo.vtxundo.emplace_back();
-    }
+    block_undo.vtxundo.resize(block.vtx.size());
 
     // Create block filter - should not crash with edge cases
     BlockFilter block_filter(BlockFilterType::BASIC_FILTER, block, block_undo);
