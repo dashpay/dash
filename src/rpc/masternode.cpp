@@ -194,7 +194,6 @@ static RPCHelpMan masternode_outputs()
         [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue
 {
     const std::shared_ptr<const CWallet> wallet = GetWalletForJSONRPCRequest(request);
-    if (!wallet) return UniValue::VNULL;
 
     // Find possible candidates
     CCoinControl coin_control(CoinType::ONLY_MASTERNODE_COLLATERAL);

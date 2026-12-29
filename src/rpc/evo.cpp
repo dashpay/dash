@@ -929,7 +929,6 @@ static UniValue protx_register_common_wrapper(const JSONRPCRequest& request,
 {
     NodeContext& node{EnsureAnyNodeContext(request.context)};
     std::shared_ptr<CWallet> const pwallet{GetWalletForJSONRPCRequest(request)};
-    if (!pwallet) return UniValue::VNULL;
     EnsureWalletIsUnlocked(*pwallet);
 
     interfaces::ProviderRegistrationRequest typed_request;
@@ -1025,7 +1024,6 @@ static RPCHelpMan protx_register_submit()
         [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue {
             NodeContext& node{EnsureAnyNodeContext(request.context)};
             const std::shared_ptr<CWallet> wallet{GetWalletForJSONRPCRequest(request)};
-            if (!wallet) return UniValue::VNULL;
             EnsureWalletIsUnlocked(*wallet);
 
             CMutableTransaction tx;
@@ -1114,7 +1112,6 @@ static UniValue protx_update_service_common_wrapper(const JSONRPCRequest& reques
 {
     NodeContext& node{EnsureAnyNodeContext(request.context)};
     std::shared_ptr<CWallet> const wallet{GetWalletForJSONRPCRequest(request)};
-    if (!wallet) return UniValue::VNULL;
     EnsureWalletIsUnlocked(*wallet);
 
     interfaces::ProviderUpdateServiceRequest typed_request;
@@ -1188,7 +1185,6 @@ static RPCHelpMan protx_update_registrar_wrapper(const bool specific_legacy_bls_
 
             NodeContext& node{EnsureAnyNodeContext(request.context)};
             std::shared_ptr<CWallet> const wallet{GetWalletForJSONRPCRequest(request)};
-            if (!wallet) return UniValue::VNULL;
             EnsureWalletIsUnlocked(*wallet);
 
             interfaces::ProviderUpdateRegistrarRequest typed_request;
@@ -1258,7 +1254,6 @@ static RPCHelpMan protx_revoke()
         [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue {
             NodeContext& node{EnsureAnyNodeContext(request.context)};
             std::shared_ptr<CWallet> const pwallet{GetWalletForJSONRPCRequest(request)};
-            if (!pwallet) return UniValue::VNULL;
             EnsureWalletIsUnlocked(*pwallet);
 
             interfaces::ProviderRevokeRequest typed_request;
@@ -1319,7 +1314,6 @@ static RPCHelpMan protx_shared_sign()
     NodeContext& node = EnsureAnyNodeContext(request.context);
 
     std::shared_ptr<CWallet> const pwallet = GetWalletForJSONRPCRequest(request);
-    if (!pwallet) return UniValue::VNULL;
     EnsureWalletIsUnlocked(*pwallet);
 
     CMutableTransaction tx;
@@ -1406,7 +1400,6 @@ static RPCHelpMan protx_shared_dissolve()
     NodeContext& node = EnsureAnyNodeContext(request.context);
 
     std::shared_ptr<CWallet> const pwallet = GetWalletForJSONRPCRequest(request);
-    if (!pwallet) return UniValue::VNULL;
     EnsureWalletIsUnlocked(*pwallet);
 
     interfaces::SharedDissolveRequest typed_request;
@@ -1450,7 +1443,6 @@ static RPCHelpMan protx_shared_update_share()
     NodeContext& node = EnsureAnyNodeContext(request.context);
 
     std::shared_ptr<CWallet> const pwallet = GetWalletForJSONRPCRequest(request);
-    if (!pwallet) return UniValue::VNULL;
     EnsureWalletIsUnlocked(*pwallet);
 
     interfaces::SharedUpdateShareRequest typed_request;
@@ -1497,7 +1489,6 @@ static RPCHelpMan protx_shared_update_registrar_prepare()
     NodeContext& node = EnsureAnyNodeContext(request.context);
 
     std::shared_ptr<CWallet> const pwallet = GetWalletForJSONRPCRequest(request);
-    if (!pwallet) return UniValue::VNULL;
     EnsureWalletIsUnlocked(*pwallet);
 
     interfaces::SharedRegistrarUpdatePrepareRequest typed_request;
@@ -1576,7 +1567,6 @@ static RPCHelpMan protx_shared_combine()
     std::unique_ptr<interfaces::Wallet> wallet_interface;
     if (tx.nType == TRANSACTION_PROVIDER_UPDATE_SHARED_REGISTRAR) {
         std::shared_ptr<CWallet> const pwallet = GetWalletForJSONRPCRequest(request);
-        if (!pwallet) return UniValue::VNULL;
         EnsureWalletIsUnlocked(*pwallet);
         wallet_interface = MakeWalletInterface(node, pwallet);
     }
@@ -2620,7 +2610,6 @@ static RPCHelpMan getnewoperatorkey()
         RPCExamples{HelpExampleCli("getnewoperatorkey", "") + HelpExampleRpc("getnewoperatorkey", "")},
         [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue {
             std::shared_ptr<CWallet> const wallet{GetWalletForJSONRPCRequest(request)};
-            if (!wallet) return UniValue::VNULL;
             // Make sure the results are valid at least up to the most recent block
             // the user could have gotten from another RPC command prior to now
             wallet->BlockUntilSyncedToCurrentChain();
@@ -2673,7 +2662,6 @@ static RPCHelpMan getoperatorkey()
         RPCExamples{HelpExampleCli("getoperatorkey", "0") + HelpExampleRpc("getoperatorkey", "0")},
         [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue {
             std::shared_ptr<CWallet> const wallet{GetWalletForJSONRPCRequest(request)};
-            if (!wallet) return UniValue::VNULL;
             EnsureWalletIsUnlocked(*wallet);
 
             const int64_t requested{request.params[0].getInt<int64_t>()};
