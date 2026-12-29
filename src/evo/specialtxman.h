@@ -208,9 +208,8 @@ private:
                        const CCoinsViewCache& view, bool debugLogs, CDeterministicMNList& newList,
                        BlockValidationState& state) const;
     bool FinishListForBlock(const CBlock& block, gsl::not_null<const CBlockIndex*> pindexPrev,
-                            const CDeterministicMNList& prevList, const CDeterministicMNCPtr& payee, bool debugLogs,
-                            CDeterministicMNList newList, BlockValidationState& state,
-                            CDeterministicMNList& mnListRet) const;
+                            const CDeterministicMNCPtr& payee, bool debugLogs, CDeterministicMNList newList,
+                            BlockValidationState& state, CDeterministicMNList& mnListRet) const;
 
     bool CheckSpecialTxInner(const CChain* chain, const CTransaction& tx, const CBlockIndex* pindexPrev,
                              SpecialTxRules rules, const CCoinsViewCache& view, const std::optional<CRangesSet>& indexes,
@@ -243,7 +242,6 @@ public:
 
 private:
     const CSpecialTxProcessor* m_processor;
-    CDeterministicMNList m_prev_list;
     gsl::not_null<const CBlockIndex*> m_pindex_prev;
     bool m_is_v24_active;
     const CCoinsViewCache* m_view;
