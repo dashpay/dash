@@ -40,6 +40,7 @@
 #include <primitives/block.h>
 #include <primitives/transaction.h>
 #include <protocol.h>
+#include <random.h>
 #include <script/interpreter.h>
 #include <script/script.h>
 #include <script/sign.h>
@@ -1871,6 +1872,95 @@ BOOST_FIXTURE_TEST_CASE(a_transaction_with_a_witness_between_peers, WitnessBlock
     BOOST_REQUIRE(m_node.mempool->exists(tx->GetHash()));
     Invalidate(Tip()->GetAncestor(ACTIVATION_HEIGHT - 1));
     BOOST_CHECK(!m_node.mempool->exists(tx->GetHash()));
+
+    for (const auto& node : nodes) peerman.FinalizeNode(*node);
+}
+
+//! A block of a compact block whose witnesses the node has all in its mempool is connected at once: nobody is asked,
+//! and a peer that was asked first, with a false short id, and does not answer holds nothing back. Where the mempool
+//! has a transaction with another witness than the block, the wtxids tell, and that one entry is asked for.
+BOOST_FIXTURE_TEST_CASE(witnesses_from_the_mempool, PqOutputsSetup)
+{
+    MineTo(ACTIVATION_HEIGHT - 1);
+    std::pair<COutPoint, CAmount> coin{m_coins[0]};
+    const CMutableTransaction paid{Pay(coin, std::vector<std::pair<CAmount, CScript>>(3, {COIN, m_output}))};
+    BOOST_REQUIRE(Process(CreateBlock({paid}, m_script, Chainman().ActiveChainstate())));
+    // to a tip whose next block has no quorum commitment, which the mempool would not have
+    while (CreateBlock({}, m_script, Chainman().ActiveChainstate()).vtx.size() > 1) {
+        BOOST_REQUIRE(Process(CreateBlock({}, m_script, Chainman().ActiveChainstate())));
+    }
+    const auto to_mempool{[&](const CMutableTransaction& tx) {
+        LOCK2(::cs_main, m_node.mempool->cs);
+        m_node.mempool->addUnchecked(TestMemPoolEntryHelper{}.Fee(10'000).Time(Now<NodeSeconds>()).FromTx(MakeTransactionRef(tx)));
+    }};
+
+    LOCK(NetEventsInterface::g_msgproc_mutex);
+    auto& connman{static_cast<ConnmanTestMsg&>(*m_node.connman)};
+    PeerManager& peerman{*m_node.peerman};
+    std::vector<std::unique_ptr<CNode>> nodes;
+    //! The payload of each message sent to the peer since the last call, by type
+    const auto sent{[&](CNode& node) {
+        std::map<std::string, std::vector<unsigned char>> messages;
+        {
+            LOCK(node.cs_vSend);
+            for (const auto& message : node.vSendMsg) messages.emplace(message.m_type, message.data);
+        }
+        connman.FlushSendBuffer(node);
+        return messages;
+    }};
+    for (NodeId id{0}; id < 2; ++id) {
+        nodes.push_back(std::make_unique<CNode>(id, /*sock=*/nullptr, CAddress{CService{}, NODE_NETWORK}, /*nKeyedNetGroupIn=*/0,
+                                                /*nLocalHostNonceIn=*/0, CAddress{}, /*addrNameIn=*/"", ConnectionType::INBOUND, /*inbound_onion=*/false));
+        connman.Handshake(*nodes.back(), /*successfully_connected=*/true, NODE_NETWORK, NODE_NETWORK, PROTOCOL_VERSION, /*relay_txs=*/true);
+        peerman.SendMessages(nodes.back().get());
+        sent(*nodes.back());
+    }
+    CNode &silent{*nodes[0]}, &honest{*nodes[1]};
+    const auto receive{[&](CNode& node, const std::string& type, const auto&... payload) EXCLUSIVE_LOCKS_REQUIRED(NetEventsInterface::g_msgproc_mutex) {
+        DataStream stream{};
+        (stream << ... << payload);
+        std::atomic<bool> interrupt{false};
+        node.fPauseSend = false;
+        peerman.ProcessMessage(node, type, stream, GetTime<std::chrono::microseconds>(), interrupt);
+    }};
+    const auto compact{[](const CBlock& block) { return CBlockHeaderAndShortTxIDs{block, GetRand<uint64_t>()}; }};
+
+    const CMutableTransaction spend{Spend(paid, {0}, {Leaf::MLDSA})};
+    to_mempool(spend);
+    const CBlock block{CreateBlock({spend}, m_script, Chainman().ActiveChainstate())};
+    CBlock false_ids{block};
+    false_ids.vtx.back() = MakeTransactionRef(Unsigned(paid, {2}).first);
+    receive(silent, NetMsgType::CMPCTBLOCK, compact(false_ids));
+    BOOST_CHECK(sent(silent).contains(NetMsgType::GETWITNESSES));
+    receive(honest, NetMsgType::CMPCTBLOCK, compact(block));
+    BOOST_CHECK(Tip()->GetBlockHash() == block.GetHash());
+    BOOST_CHECK(Status(block) & BLOCK_HAVE_WITNESSES);
+    BOOST_CHECK(!sent(honest).contains(NetMsgType::GETWTXIDS));
+
+    const CMutableTransaction other_copy{Spend(paid, {1}, {Leaf::ECDSA})};
+    const CMutableTransaction mined{Spend(paid, {1}, {Leaf::MLDSA})};
+    BOOST_REQUIRE(other_copy.GetHash() == mined.GetHash());
+    to_mempool(other_copy);
+    const CBlock other{CreateBlock({mined}, m_script, Chainman().ActiveChainstate())};
+    // only a peer known to have the block is asked
+    receive(honest, NetMsgType::HEADERS, TX_NO_WITNESS(std::vector<CBlock>{other.GetBlockHeader()}));
+    receive(honest, NetMsgType::BLOCK, TX_NO_WITNESS(other));
+    BOOST_CHECK(Tip()->GetBlockHash() == block.GetHash());
+    peerman.SendMessages(&honest);
+    // nothing seems to be missing, so only the wtxids are asked for
+    auto messages{sent(honest)};
+    BOOST_CHECK(messages.contains(NetMsgType::GETWTXIDS) && !messages.contains(NetMsgType::GETWITNESSES));
+    const uint32_t index{static_cast<uint32_t>(other.vtx.size() - 1)};
+    const BlockTxIndexes last{other.GetHash(), {index}};
+    receive(honest, NetMsgType::WTXIDS, last, other.vtx.back()->GetWitnessHash().ToUint256());
+    peerman.SendMessages(&honest);
+    messages = sent(honest);
+    BOOST_REQUIRE(messages.contains(NetMsgType::GETWITNESSES));
+    BlockTxIndexes asked;
+    SpanReader{messages[NetMsgType::GETWITNESSES]} >> asked;
+    BOOST_CHECK(asked.block_hash == other.GetHash() && asked.indexes == last.indexes);
+    receive(honest, NetMsgType::WITNESSES, last, SetOf(other).back());
+    BOOST_CHECK(Tip()->GetBlockHash() == other.GetHash());
 
     for (const auto& node : nodes) peerman.FinalizeNode(*node);
 }

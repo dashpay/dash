@@ -1251,6 +1251,9 @@ private:
     /** Ask a peer that has no request open for what it is the best peer for now */
     void AskWitnesses(CNode& node, Peer& peer, std::chrono::microseconds now) EXCLUSIVE_LOCKS_REQUIRED(!m_object_request_mutex, g_msgproc_mutex);
     void SendWitnessRequest(CNode& node, Peer& peer, Peer::WitnessRequest request) EXCLUSIVE_LOCKS_REQUIRED(g_msgproc_mutex);
+    /** With the transactions `indexes` of a compact block, ask `node` for their witnesses */
+    void AskWitnessesOfCompactBlock(CNode& node, Peer& peer, const CBlockIndex& block, const PartiallyDownloadedBlock& partial, const std::vector<uint16_t>& indexes)
+        EXCLUSIVE_LOCKS_REQUIRED(!m_object_request_mutex, cs_main, g_msgproc_mutex);
     /** Hand the witnesses of a block that a chainstate waits for to validation, if this node has them all, or so many
      *  that they prove the block larger than its limit */
     void HandWitnesses(const uint256& hash) LOCKS_EXCLUDED(::cs_main) EXCLUSIVE_LOCKS_REQUIRED(g_msgproc_mutex);
@@ -4227,6 +4230,22 @@ void PeerManagerImpl::AskWitnesses(CNode& node, Peer& peer, std::chrono::microse
     for (const CInv& inv : left) m_witness_requests.ReceivedResponse(node.GetId(), inv);
 }
 
+void PeerManagerImpl::AskWitnessesOfCompactBlock(CNode& node, Peer& peer, const CBlockIndex& block, const PartiallyDownloadedBlock& partial, const std::vector<uint16_t>& indexes)
+{
+    // Whether the block has witnesses is what its coinbase here says, which nothing has checked yet: no more than
+    // this request follows from it. The answers are read once the block is stored, which the parent must be connected for
+    const auto cbtx{partial.IsTxAvailable(0) ? DecodeCbTxPayload(*partial.TxAvailable(0)) : std::nullopt};
+    if (peer.m_witness_request || node.GetCommonVersion() < WITNESS_VERSION || !cbtx || !cbtx->HasMerkleRootWitnesses() || !m_chainman.ActiveChain().Contains(block.pprev)) return;
+    const auto now{GetTime<std::chrono::microseconds>()};
+    const CInv inv{MSG_BLOCK, block.GetBlockHash()};
+    {
+        LOCK(m_object_request_mutex);
+        m_witness_requests.ReceivedInv(node.GetId(), inv, /*preferred=*/true, now);
+        m_witness_requests.RequestedTx(node.GetId(), inv, now + WITNESSES_REQUEST_INTERVAL);
+    }
+    SendWitnessRequest(node, peer, {inv.hash, now, /*wtxids=*/true, {indexes.begin(), indexes.begin() + std::min(indexes.size(), MAX_GETWITNESSES_INDEXES)}});
+}
+
 void PeerManagerImpl::HandWitnesses(const uint256& hash)
 {
     const WitnessDownload* download;
@@ -5771,6 +5790,7 @@ void PeerManagerImpl::ProcessMessage(CNode& pfrom, const std::string& msg_type, 
                     // as long as it's first...
                     req.blockhash = pindex->GetBlockHash();
                     MakeAndPushMessage(pfrom, NetMsgType::GETBLOCKTXN, req);
+                    AskWitnessesOfCompactBlock(pfrom, *peer, *pindex, partialBlock, req.indexes);
                 } else if (pfrom.m_bip152_highbandwidth_to &&
                     (!pfrom.IsInboundConn() ||
                     IsBlockRequestedFromOutbound(blockhash) ||
@@ -5781,6 +5801,7 @@ void PeerManagerImpl::ProcessMessage(CNode& pfrom, const std::string& msg_type, 
                     // - it's not the final parallel download slot (which we may reserve for first outbound)
                     req.blockhash = pindex->GetBlockHash();
                     MakeAndPushMessage(pfrom, NetMsgType::GETBLOCKTXN, req);
+                    AskWitnessesOfCompactBlock(pfrom, *peer, *pindex, partialBlock, req.indexes);
                 } else {
                     // Give up for this peer and wait for other peer(s)
                     RemoveBlockRequest(pindex->GetBlockHash(), pfrom.GetId());
