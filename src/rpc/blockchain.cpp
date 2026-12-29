@@ -309,6 +309,13 @@ void RPCNotifyBlockChange(const CBlockIndex* pindex)
     cond_blockchange.notify_all();
 }
 
+static const RPCResult WAIT_FOR_BLOCK_RESULT{
+    RPCResult::Type::OBJ, "", "",
+    {
+        {RPCResult::Type::STR_HEX, "hash", "The blockhash"},
+        {RPCResult::Type::NUM, "height", "Block height"},
+    }};
+
 static RPCHelpMan waitfornewblock()
 {
     return RPCHelpMan{"waitfornewblock",
@@ -317,12 +324,7 @@ static RPCHelpMan waitfornewblock()
                 {
                     {"timeout", RPCArg::Type::NUM, RPCArg::Default{0}, "Time in milliseconds to wait for a response. 0 indicates no timeout."},
                 },
-                RPCResult{
-                    RPCResult::Type::OBJ, "", "",
-                    {
-                        {RPCResult::Type::STR_HEX, "hash", "The blockhash"},
-                        {RPCResult::Type::NUM, "height", "Block height"},
-                    }},
+                WAIT_FOR_BLOCK_RESULT,
                 RPCExamples{
                     HelpExampleCli("waitfornewblock", "1000")
             + HelpExampleRpc("waitfornewblock", "1000")
@@ -360,12 +362,7 @@ static RPCHelpMan waitforblock()
                     {"blockhash", RPCArg::Type::STR_HEX, RPCArg::Optional::NO, "Block hash to wait for."},
                     {"timeout", RPCArg::Type::NUM, RPCArg::Default{0}, "Time in milliseconds to wait for a response. 0 indicates no timeout."},
                 },
-                RPCResult{
-                    RPCResult::Type::OBJ, "", "",
-                    {
-                        {RPCResult::Type::STR_HEX, "hash", "The blockhash"},
-                        {RPCResult::Type::NUM, "height", "Block height"},
-                    }},
+                WAIT_FOR_BLOCK_RESULT,
                 RPCExamples{
                     HelpExampleCli("waitforblock", "\"0000000000079f8ef3d2c688c244eb7a4570b24c9ed7b4a8c619eb02596f8862\" 1000")
             + HelpExampleRpc("waitforblock", "\"0000000000079f8ef3d2c688c244eb7a4570b24c9ed7b4a8c619eb02596f8862\", 1000")
@@ -407,12 +404,7 @@ static RPCHelpMan waitforblockheight()
                     {"height", RPCArg::Type::NUM, RPCArg::Optional::NO, "Block height to wait for."},
                     {"timeout", RPCArg::Type::NUM, RPCArg::Default{0}, "Time in milliseconds to wait for a response. 0 indicates no timeout."},
                 },
-                RPCResult{
-                    RPCResult::Type::OBJ, "", "",
-                    {
-                        {RPCResult::Type::STR_HEX, "hash", "The blockhash"},
-                        {RPCResult::Type::NUM, "height", "Block height"},
-                    }},
+                WAIT_FOR_BLOCK_RESULT,
                 RPCExamples{
                     HelpExampleCli("waitforblockheight", "100 1000")
             + HelpExampleRpc("waitforblockheight", "100, 1000")
@@ -910,7 +902,6 @@ static RPCHelpMan getmerkleblocks()
 
         CMerkleBlock merkleblock(block, filter);
         if (merkleblock.vMatchedTxn.empty()) {
-            // ignore blocks that do not match the filter
             continue;
         }
 
@@ -1919,7 +1910,6 @@ static RPCHelpMan getchaintips()
     int nCountMax{request.params[0].isNull() ? INT_MAX : request.params[0].getInt<int>()};
     const int nBranchMin{request.params[1].isNull() ? -1 : request.params[1].getInt<int>()};
 
-    /* Construct the output array.  */
     UniValue res(UniValue::VARR);
     for (const CBlockIndex* block : setTips) {
         const CBlockIndex* pindexFork = active_chain.FindFork(block);
@@ -1956,7 +1946,6 @@ static RPCHelpMan getchaintips()
             // The headers for this block are valid, but it has not been validated. It was probably never part of the most-work chain.
             status = "valid-headers";
         } else {
-            // No clue.
             status = "unknown";
         }
         obj.pushKV("status", status);
@@ -2608,12 +2597,10 @@ bool FindScriptPubKey(std::atomic<int>& scan_progress, const std::atomic<bool>& 
         if (++count % 8192 == 0) {
             interruption_point();
             if (should_abort) {
-                // allow to abort the scan via the abort reference
                 return false;
             }
         }
         if (count % 256 == 0) {
-            // update progress reference every 256 item
             uint32_t high = 0x100 * *UCharCast(key.hash.begin()) + *(UCharCast(key.hash.begin()) + 1);
             scan_progress = (int)(high * 100.0 / 65536.0 + 0.5);
         }
@@ -2765,7 +2752,6 @@ static RPCHelpMan scantxoutset()
             // reserve was possible which means no scan was running
             return false;
         }
-        // set the abort flag
         g_should_abort_scan = true;
         return true;
     } else if (action == "start") {
@@ -2782,7 +2768,6 @@ static RPCHelpMan scantxoutset()
         std::map<CScript, std::string> descriptors;
         CAmount total_in = 0;
 
-        // loop through the scan objects
         for (const UniValue& scanobject : request.params[1].get_array().getValues()) {
             FlatSigningProvider provider;
             auto scripts = EvalDescriptorStringOrObject(scanobject, provider);
@@ -2795,7 +2780,6 @@ static RPCHelpMan scantxoutset()
 
         // Scan the unspent transaction output set for inputs
         UniValue unspents(UniValue::VARR);
-        std::vector<CTxOut> input_txos;
         std::map<COutPoint, Coin> coins;
         g_should_abort_scan = false;
         int64_t count = 0;
@@ -2821,7 +2805,6 @@ static RPCHelpMan scantxoutset()
             const Coin& coin = it.second;
             const CTxOut& txo = coin.out;
             const CBlockIndex& coinb_block{*CHECK_NONFATAL(tip->GetAncestor(coin.nHeight))};
-            input_txos.push_back(txo);
             total_in += txo.nValue;
 
             UniValue unspent(UniValue::VOBJ);
@@ -2965,7 +2948,6 @@ static RPCHelpMan scanblocks()
             // reserve was possible which means no scan was running
             return false;
         }
-        // set the abort flag
         g_scanfilter_should_abort_scan = true;
         return true;
     } else if (request.params[0].get_str() == "start") {
@@ -3051,7 +3033,6 @@ static RPCHelpMan scanblocks()
 
             if (index->LookupFilterRange(start_block, end_range, filters)) {
                 for (const BlockFilter& filter : filters) {
-                    // compare the elements-set with each filter
                     if (filter.GetFilter().MatchAny(needle_set)) {
                         if (filter_false_positives) {
                             // Double check the filter matches by scanning the block
@@ -3068,7 +3049,6 @@ static RPCHelpMan scanblocks()
             }
             start_index = end_range;
 
-            // update progress
             int blocks_processed = end_range->nHeight - start_block_height;
             if (total_blocks_to_process > 0) { // avoid division by zero
                 g_scanfilter_progress = (int)(100.0 / total_blocks_to_process * blocks_processed);
@@ -3076,8 +3056,6 @@ static RPCHelpMan scanblocks()
                 g_scanfilter_progress = 100;
             }
             g_scanfilter_progress_height = end_range->nHeight;
-
-        // Finish if we reached the stop block
         } while (start_index != stop_block);
 
         ret.pushKV("from_height", start_block_height);
@@ -3253,7 +3231,6 @@ static RPCHelpMan dumptxoutset()
         node, node.chainman->ActiveChainstate(), afile, path, temppath);
     fs::rename(temppath, path);
 
-    result.pushKV("path", path.utf8string());
     return result;
 },
     };

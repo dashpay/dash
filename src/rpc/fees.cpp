@@ -180,20 +180,18 @@ static RPCHelpMan estimaterawfee()
                 feeRate = fee_estimator.estimateRawFee(conf_target, threshold, horizon, &buckets);
                 UniValue horizon_result(UniValue::VOBJ);
                 UniValue errors(UniValue::VARR);
-                UniValue passbucket(UniValue::VOBJ);
-                passbucket.pushKV("startrange", round(buckets.pass.start));
-                passbucket.pushKV("endrange", round(buckets.pass.end));
-                passbucket.pushKV("withintarget", round(buckets.pass.withinTarget * 100.0) / 100.0);
-                passbucket.pushKV("totalconfirmed", round(buckets.pass.totalConfirmed * 100.0) / 100.0);
-                passbucket.pushKV("inmempool", round(buckets.pass.inMempool * 100.0) / 100.0);
-                passbucket.pushKV("leftmempool", round(buckets.pass.leftMempool * 100.0) / 100.0);
-                UniValue failbucket(UniValue::VOBJ);
-                failbucket.pushKV("startrange", round(buckets.fail.start));
-                failbucket.pushKV("endrange", round(buckets.fail.end));
-                failbucket.pushKV("withintarget", round(buckets.fail.withinTarget * 100.0) / 100.0);
-                failbucket.pushKV("totalconfirmed", round(buckets.fail.totalConfirmed * 100.0) / 100.0);
-                failbucket.pushKV("inmempool", round(buckets.fail.inMempool * 100.0) / 100.0);
-                failbucket.pushKV("leftmempool", round(buckets.fail.leftMempool * 100.0) / 100.0);
+                const auto format_bucket = [](const EstimatorBucket& bucket) {
+                    UniValue fields{UniValue::VOBJ};
+                    fields.pushKV("startrange", round(bucket.start));
+                    fields.pushKV("endrange", round(bucket.end));
+                    fields.pushKV("withintarget", round(bucket.withinTarget * 100.0) / 100.0);
+                    fields.pushKV("totalconfirmed", round(bucket.totalConfirmed * 100.0) / 100.0);
+                    fields.pushKV("inmempool", round(bucket.inMempool * 100.0) / 100.0);
+                    fields.pushKV("leftmempool", round(bucket.leftMempool * 100.0) / 100.0);
+                    return fields;
+                };
+                UniValue passbucket{format_bucket(buckets.pass)};
+                UniValue failbucket{format_bucket(buckets.fail)};
 
                 // CFeeRate(0) is used to indicate error as a return value from estimateRawFee
                 if (feeRate != CFeeRate(0)) {

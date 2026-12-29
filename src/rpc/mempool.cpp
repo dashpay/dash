@@ -36,6 +36,21 @@ using node::DEFAULT_MAX_RAW_TX_FEE_RATE;
 using node::MempoolPath;
 using node::NodeContext;
 
+static std::vector<CTransactionRef> DecodeRawTransactions(const UniValue& raw_transactions)
+{
+    std::vector<CTransactionRef> txns;
+    txns.reserve(raw_transactions.size());
+    for (const auto& rawtx : raw_transactions.getValues()) {
+        CMutableTransaction mtx;
+        if (!DecodeHexTx(mtx, rawtx.get_str())) {
+            throw JSONRPCError(RPC_DESERIALIZATION_ERROR,
+                               "TX decode failed: " + rawtx.get_str() + " Make sure the tx has at least one input.");
+        }
+        txns.emplace_back(MakeTransactionRef(std::move(mtx)));
+    }
+    return txns;
+}
+
 RPCHelpMan sendrawtransaction()
 {
     return RPCHelpMan{"sendrawtransaction",
@@ -95,8 +110,7 @@ RPCHelpMan sendrawtransaction()
             int64_t virtual_size = GetVirtualTransactionSize(*tx);
             CAmount max_raw_tx_fee = max_raw_tx_fee_rate.GetFee(virtual_size);
 
-            bool bypass_limits = false;
-            if (!request.params[3].isNull()) bypass_limits = request.params[3].get_bool();
+            const bool bypass_limits{self.Arg<bool>("bypasslimits")};
             bilingual_str err_string;
             AssertLockNotHeld(cs_main);
             NodeContext& node = EnsureAnyNodeContext(request.context);
@@ -173,16 +187,7 @@ static RPCHelpMan testmempoolaccept()
 
             const CFeeRate max_raw_tx_fee_rate{ParseFeeRate(self.Arg<UniValue>("maxfeerate"))};
 
-            std::vector<CTransactionRef> txns;
-            txns.reserve(raw_transactions.size());
-            for (const auto& rawtx : raw_transactions.getValues()) {
-                CMutableTransaction mtx;
-                if (!DecodeHexTx(mtx, rawtx.get_str())) {
-                    throw JSONRPCError(RPC_DESERIALIZATION_ERROR,
-                                       "TX decode failed: " + rawtx.get_str() + " Make sure the tx has at least one input.");
-                }
-                txns.emplace_back(MakeTransactionRef(std::move(mtx)));
-            }
+            const auto txns{DecodeRawTransactions(raw_transactions)};
 
             NodeContext& node = EnsureAnyNodeContext(request.context);
             CTxMemPool& mempool = EnsureMemPool(node);
@@ -402,14 +407,8 @@ static RPCHelpMan getrawmempool()
         },
         [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue
 {
-    bool fVerbose = false;
-    if (!request.params[0].isNull())
-        fVerbose = request.params[0].get_bool();
-
-    bool include_mempool_sequence = false;
-    if (!request.params[1].isNull()) {
-        include_mempool_sequence = request.params[1].get_bool();
-    }
+    const bool fVerbose{self.Arg<bool>("verbose")};
+    const bool include_mempool_sequence{self.Arg<bool>("mempool_sequence")};
 
     const NodeContext& node = EnsureAnyNodeContext(request.context);
     const CTxMemPool& mempool = EnsureMemPool(node);
@@ -444,9 +443,7 @@ static RPCHelpMan getmempoolancestors()
         },
         [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue
 {
-    bool fVerbose = false;
-    if (!request.params[1].isNull())
-        fVerbose = request.params[1].get_bool();
+    const bool fVerbose{self.Arg<bool>("verbose")};
 
     uint256 hash = ParseHashV(request.params[0], "parameter 1");
 
@@ -508,9 +505,7 @@ static RPCHelpMan getmempooldescendants()
         },
         [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue
 {
-    bool fVerbose = false;
-    if (!request.params[1].isNull())
-        fVerbose = request.params[1].get_bool();
+    const bool fVerbose{self.Arg<bool>("verbose")};
 
     uint256 hash = ParseHashV(request.params[0], "parameter 1");
 
@@ -784,8 +779,7 @@ static RPCHelpMan importmempool()
                 throw JSONRPCError(RPC_MISC_ERROR, "Unable to import mempool file, see debug.log for details.");
             }
 
-            UniValue ret{UniValue::VOBJ};
-            return ret;
+            return UniValue{UniValue::VOBJ};
         },
     };
 }
@@ -875,16 +869,7 @@ static RPCHelpMan submitpackage()
                                    "Array must contain between 2 and " + ToString(MAX_PACKAGE_COUNT) + " transactions.");
             }
 
-            std::vector<CTransactionRef> txns;
-            txns.reserve(raw_transactions.size());
-            for (const auto& rawtx : raw_transactions.getValues()) {
-                CMutableTransaction mtx;
-                if (!DecodeHexTx(mtx, rawtx.get_str())) {
-                    throw JSONRPCError(RPC_DESERIALIZATION_ERROR,
-                                       "TX decode failed: " + rawtx.get_str() + " Make sure the tx has at least one input.");
-                }
-                txns.emplace_back(MakeTransactionRef(std::move(mtx)));
-            }
+            const auto txns{DecodeRawTransactions(raw_transactions)};
             if (!IsChildWithParentsTree(txns)) {
                 throw JSONRPCTransactionError(TransactionError::INVALID_PACKAGE, "package topology disallowed. not child-with-parents or parents depend on each other.");
             }

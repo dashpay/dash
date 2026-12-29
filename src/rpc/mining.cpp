@@ -143,7 +143,6 @@ static RPCHelpMan getnetworkhashps()
 #ifdef ENABLE_MINER
 static bool GenerateBlock(ChainstateManager& chainman, Mining& miner, CBlock& block, uint64_t& max_tries, std::shared_ptr<const CBlock>& block_out, bool process_new_block)
 {
-    block_out.reset();
     block.hashMerkleRoot = BlockMerkleRoot(block);
 
     while (max_tries > 0 && block.nNonce < std::numeric_limits<uint32_t>::max() && !CheckProofOfWork(block.GetHash(), block.nBits, chainman.GetConsensus()) && !chainman.m_interrupt) {
@@ -372,7 +371,7 @@ static RPCHelpMan generateblock()
         }
     }
 
-    const bool process_new_block{request.params[2].isNull() ? true : request.params[2].get_bool()};
+    const bool process_new_block{self.Arg<bool>("submit")};
     CBlock block;
 
     ChainstateManager& chainman = EnsureChainman(node);
@@ -736,11 +735,7 @@ static RPCHelpMan getblocktemplate()
         const UniValue& modeval = oparam.find_value("mode");
         if (modeval.isStr())
             strMode = modeval.get_str();
-        else if (modeval.isNull())
-        {
-            /* Do nothing */
-        }
-        else
+        else if (!modeval.isNull())
             throw JSONRPCError(RPC_INVALID_PARAMETER, "Invalid mode");
         lpval = oparam.find_value("longpollid");
 
@@ -845,9 +840,7 @@ static RPCHelpMan getblocktemplate()
         }
         ENTER_CRITICAL_SECTION(cs_main);
 
-        std::optional<uint256> maybe_tip{miner.getTipHash()};
-        CHECK_NONFATAL(maybe_tip);
-        tip = maybe_tip.value();
+        tip = CHECK_NONFATAL(miner.getTipHash()).value();
 
         if (!IsRPCRunning())
             throw JSONRPCError(RPC_CLIENT_NOT_CONNECTED, "Shutting down");
@@ -1003,35 +996,24 @@ static RPCHelpMan getblocktemplate()
     result.pushKV("previousbits", strprintf("%08x", pblocktemplate->nPrevBits));
     result.pushKV("height", (int64_t)(pindexPrev->nHeight+1));
 
-    UniValue masternodeObj(UniValue::VARR);
-    for (const auto& txout : pblocktemplate->voutMasternodePayments) {
-        CTxDestination dest;
-        ExtractDestination(txout.scriptPubKey, dest);
-
-        UniValue obj(UniValue::VOBJ);
-        obj.pushKV("payee", EncodeDestination(dest).c_str());
-        obj.pushKV("script", HexStr(txout.scriptPubKey));
-        obj.pushKV("amount", txout.nValue);
-        masternodeObj.push_back(obj);
-    }
-
-    result.pushKV("masternode", masternodeObj);
-    result.pushKV("masternode_payments_started", pindexPrev->nHeight + 1 > consensusParams.nMasternodePaymentsStartBlock);
-    result.pushKV("masternode_payments_enforced", true);
-
-    UniValue superblockObjArray(UniValue::VARR);
-    if(pblocktemplate->voutSuperblockPayments.size()) {
-        for (const auto& txout : pblocktemplate->voutSuperblockPayments) {
-            UniValue entry(UniValue::VOBJ);
+    const auto payment_array = [](const std::vector<CTxOut>& payments) {
+        UniValue entries{UniValue::VARR};
+        for (const auto& txout : payments) {
             CTxDestination dest;
             ExtractDestination(txout.scriptPubKey, dest);
+            UniValue entry{UniValue::VOBJ};
             entry.pushKV("payee", EncodeDestination(dest).c_str());
             entry.pushKV("script", HexStr(txout.scriptPubKey));
             entry.pushKV("amount", txout.nValue);
-            superblockObjArray.push_back(entry);
+            entries.push_back(std::move(entry));
         }
-    }
-    result.pushKV("superblock", superblockObjArray);
+        return entries;
+    };
+    result.pushKV("masternode", payment_array(pblocktemplate->voutMasternodePayments));
+    result.pushKV("masternode_payments_started", pindexPrev->nHeight + 1 > consensusParams.nMasternodePaymentsStartBlock);
+    result.pushKV("masternode_payments_enforced", true);
+
+    result.pushKV("superblock", payment_array(pblocktemplate->voutSuperblockPayments));
     result.pushKV("superblocks_started", pindexPrev->nHeight + 1 > consensusParams.nSuperblockStartBlock);
     result.pushKV("superblocks_enabled", true);
 
