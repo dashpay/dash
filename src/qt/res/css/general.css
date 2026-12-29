@@ -147,35 +147,13 @@ QAbstractSpinBox::down-button {
     padding: 0px 1px 2px 5px;
 }
 
-QAbstractSpinBox::up-arrow {
-    width: 20px;
-    height: 20px;
-}
-QAbstractSpinBox::up-arrow:hover {
-    width: 20px;
-    height: 20px;
-}
-QAbstractSpinBox::up-arrow:pressed {
-    width: 20px;
-    height: 20px;
-}
-QAbstractSpinBox::up-arrow:disabled {
-    width: 20px;
-    height: 20px;
-}
-
-QAbstractSpinBox::down-arrow {
-    width: 20px;
-    height: 20px;
-}
-QAbstractSpinBox::down-arrow:hover {
-    width: 20px;
-    height: 20px;
-}
-QAbstractSpinBox::down-arrow:pressed {
-    width: 20px;
-    height: 20px;
-}
+QAbstractSpinBox::up-arrow,
+QAbstractSpinBox::up-arrow:hover,
+QAbstractSpinBox::up-arrow:pressed,
+QAbstractSpinBox::up-arrow:disabled,
+QAbstractSpinBox::down-arrow,
+QAbstractSpinBox::down-arrow:hover,
+QAbstractSpinBox::down-arrow:pressed,
 QAbstractSpinBox::down-arrow:disabled {
     width: 20px;
     height: 20px;
@@ -357,18 +335,9 @@ QComboBox::indicator {
     selection-color: #00000000;
 }
 
-QComboBox::down-arrow {
-    width: 20px;
-    height: 20px;
-}
-QComboBox::down-arrow:hover {
-    width: 20px;
-    height: 20px;
-}
-QComboBox::down-arrow:pressed {
-    width: 20px;
-    height: 20px;
-}
+QComboBox::down-arrow,
+QComboBox::down-arrow:hover,
+QComboBox::down-arrow:pressed,
 QComboBox::down-arrow:disabled {
     width: 20px;
     height: 20px;
@@ -2007,11 +1976,7 @@ TransactionView QLineEdit#addressWidget { /* Address Filter */
 }
 
 TransactionView QLineEdit#amountWidget { /* Amount Filter */
-    margin-bottom: 2px;
-    margin-right: 1px;
-    min-width: 101px;
     max-width: 101px;
-    text-align: center;
 }
 
 TransactionView QComboBox {
@@ -2028,28 +1993,11 @@ TransactionView QComboBox {
 
 
 /******************************************************
-*******************************************************
 STYLING OF OS SPECIFIC UI PARTS
 
-NOTE: GUIUtil::loadStyleSheet treats css code between <os="<os_list>"> and </os>
-different. It will only become added for operating systems provided in the list
-of the sections start tag.
-
-There may be multiple entries per section. Possible entries:
-
-- macosx
-- windows
-- other
-
-<os_list> must be a combination of the three options above separated by
-comma like in "windows,macosx".
-
-Its ok to have multiple <os="...">...</os> sections in a file with
-arbitrary OS combinations. They will all become added to the end of the
-file though. Means even putting an <os> section in the top of the file
-would become appended to the end of the file during loading which should
-be kept in mind when adding sections to avoid unexpected overwriting.
-*******************************************************
+GUIUtil::loadStyleSheet keeps matching OS sections in place and removes
+the others. Use a comma-separated list of macosx, windows and other.
+Put the opening and closing tags on their own lines.
 ******************************************************/
 
 <os="windows,other">

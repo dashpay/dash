@@ -14,8 +14,6 @@ class AppearanceWidget;
 }
 
 class QDataWidgetMapper;
-class QSlider;
-class QComboBox;
 
 class AppearanceWidget : public QWidget
 {

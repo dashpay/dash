@@ -42,10 +42,10 @@
 #include <assert.h>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <map>
 #include <memory>
 #include <optional>
-#include <stdlib.h>
 #include <utility>
 #include <vector>
 
@@ -84,13 +84,10 @@ struct FontInfo {
     QFont::Weight m_normal_default;
     std::vector<QFont::Weight> m_supported_weights;
 
-    FontInfo() = delete;
     explicit FontInfo(const QString& font_name);
-    ~FontInfo();
 
 private:
-    QFont::Weight GetBestMatch(const QString& font_name, QFont::Weight target);
-    void CalcDefaultWeights(const QString& font_name);
+    void CalcDefaultWeights();
     void CalcSupportedWeights(const QString& font_name);
 };
 
@@ -102,7 +99,12 @@ public:
 
     bool IsValidWeight(const QFont::Weight& weight) const;
 
-    [[nodiscard]] bool SetFont(const QString& font);
+    [[nodiscard]] bool SetFont(const QString& font)
+    {
+        if (!RegisterFont(font, /*selectable=*/true)) return false;
+        m_font = font;
+        return true;
+    }
     void SetFontScale(int font_scale) { m_font_scale = font_scale; }
     void SetWeightBold(const QFont::Weight& bold)
     {
@@ -222,7 +224,7 @@ const auto mapWeightArgs = []() {
 }();
 
 //! List of Qt classes to ignore when applying fonts
-constexpr std::array<std::string_view, 18> vecIgnoreClasses{
+constexpr std::array<std::string_view, 17> vecIgnoreClasses{
     "BitcoinGUI",
     "QComboBoxPrivateContainer",
     "QComboBoxPrivateScroller",
@@ -237,7 +239,6 @@ constexpr std::array<std::string_view, 18> vecIgnoreClasses{
     "QScrollBar",
     "QStackedWidget",
     "QTipLabel",
-    "QVBoxLayout",
     "QWidget",
     "WalletFrame",
     "WalletView",
@@ -454,12 +455,10 @@ QFont getFontWithWeight(const QString& font_name, QFont::Weight weight, double p
 FontInfo::FontInfo(const QString& font_name)
 {
     CalcSupportedWeights(font_name);
-    CalcDefaultWeights(font_name);
+    CalcDefaultWeights();
     m_bold = m_bold_default;
     m_normal = m_normal_default;
 }
-
-FontInfo::~FontInfo() = default;
 
 void FontInfo::CalcSupportedWeights(const QString& font_name)
 {
@@ -487,28 +486,16 @@ void FontInfo::CalcSupportedWeights(const QString& font_name)
     }
 }
 
-QFont::Weight FontInfo::GetBestMatch(const QString& font_name, QFont::Weight target)
+void FontInfo::CalcDefaultWeights()
 {
     assert(!m_supported_weights.empty());
 
-    QFont::Weight bestWeight = m_supported_weights.front();
-    int nBestDiff = abs(bestWeight - target);
-    for (const auto& weight : m_supported_weights) {
-        int nDiff = abs(weight - target);
-        if (nDiff < nBestDiff) {
-            bestWeight = weight;
-            nBestDiff = nDiff;
-        }
-    }
-    return bestWeight;
-}
-
-void FontInfo::CalcDefaultWeights(const QString& font_name)
-{
-    assert(!m_supported_weights.empty());
-
-    m_normal_default = GetBestMatch(font_name, TARGET_WEIGHT_NORMAL);
-    m_bold_default = GetBestMatch(font_name, TARGET_WEIGHT_BOLD);
+    const auto best_match = [this](QFont::Weight target) {
+        return std::ranges::min(m_supported_weights, {},
+                                [target](QFont::Weight weight) { return std::abs(weight - target); });
+    };
+    m_normal_default = best_match(TARGET_WEIGHT_NORMAL);
+    m_bold_default = best_match(TARGET_WEIGHT_BOLD);
     if (m_normal_default == m_bold_default) {
         // If the results are the same use the next possible weight for bold font
         auto it = std::find(m_supported_weights.begin(), m_supported_weights.end(), m_normal_default);
@@ -539,15 +526,6 @@ bool FontRegistry::RegisterFont(const QString& font, bool selectable, bool skip_
     if (font_it == g_fonts_known.end()) {
         g_fonts_known.emplace_back(font, selectable);
     }
-    return true;
-}
-
-bool FontRegistry::SetFont(const QString& font)
-{
-    if (!m_weights.count(font)) {
-        return false;
-    }
-    m_font = font;
     return true;
 }
 
@@ -587,7 +565,6 @@ bool setActiveFont(const QString& font_name)
 {
     if (!fontsLoaded()) return false;
     const QString name = font_name.isEmpty() ? defaultFontFamily() : font_name;
-    if (!g_font_registry.RegisterFont(name, /*selectable=*/true)) return false;
     if (!g_font_registry.SetFont(name)) return false;
     setApplicationFont();
     return true;
@@ -712,24 +689,18 @@ void setApplicationFont()
         return;
     }
 
-    std::unique_ptr<QFont> font;
-
-    auto family = g_font_registry.GetFont();
+    const QString family = g_font_registry.GetFont();
+    QFont font = family == OS_FONT_STR ? *g_default_font : QFont(family);
     if (family == MONTSERRAT_FONT_STR) {
 #ifdef Q_OS_MACOS
-        font = std::make_unique<QFont>(getFontNormal());
+        font = getFontNormal();
 #else
-        font = std::make_unique<QFont>(family);
-        font->setWeight(g_font_registry.GetWeightNormal());
+        font.setWeight(g_font_registry.GetWeightNormal());
 #endif
-    } else if (family == OS_FONT_STR) {
-        font = std::make_unique<QFont>(*g_default_font);
-    } else {
-        font = std::make_unique<QFont>(family);
     }
 
-    font->setPointSizeF(g_font_registry.GetFontSize());
-    qApp->setFont(*font);
+    font.setPointSizeF(g_font_registry.GetFontSize());
+    qApp->setFont(font);
 
     qDebug() << qstrprintf("%s: %s family: %s, style: %s match: %s", __func__, qApp->font().toString().toStdString(),
                            qApp->font().family().toStdString(), qApp->font().styleName().toStdString(),
