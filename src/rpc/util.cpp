@@ -33,7 +33,6 @@
 #include <algorithm>
 #include <iterator>
 #include <string_view>
-#include <tuple>
 
 const std::string UNIX_EPOCH_TIME = "UNIX epoch time";
 const std::string EXAMPLE_ADDRESS[2] = {"XunLY9Tf7Zsef8gMGL2fhWA9ZmMjt4KPw0", "XwQQkwA4FYkq2XERzMY2CiAZhJTEDAbtc0"};
@@ -68,8 +67,7 @@ void RPCTypeCheckObj(const UniValue& o,
         {
             if (typesExpected.count(k) == 0)
             {
-                std::string err = strprintf("Unexpected key %s", k);
-                throw JSONRPCError(RPC_TYPE_ERROR, err);
+                throw JSONRPCError(RPC_TYPE_ERROR, strprintf("Unexpected key %s", k));
             }
         }
     }
@@ -109,9 +107,7 @@ uint256 ParseHashO(const UniValue& o, std::string_view strKey)
 }
 std::vector<unsigned char> ParseHexV(const UniValue& v, std::string_view name)
 {
-    std::string strHex;
-    if (v.isStr())
-        strHex = v.get_str();
+    const std::string_view strHex = v.isStr() ? std::string_view{v.get_str()} : std::string_view{};
     if (!IsHex(strHex))
         throw JSONRPCError(RPC_INVALID_PARAMETER, strprintf("%s must be hexadecimal string (not '%s')", name, strHex));
     return ParseHex(strHex);
@@ -123,11 +119,13 @@ std::vector<unsigned char> ParseHexO(const UniValue& o, std::string_view strKey)
 
 bool ParseBoolV(const UniValue& v, const std::string &strName)
 {
+    if (v.isBool()) {
+        return v.get_bool();
+    }
+
     if (std23::ranges::contains(gArgs.GetArgs("-deprecatedrpc"), "permissive_bool")) {
         std::string strBool;
-        if (v.isBool())
-            return v.get_bool();
-        else if (v.isNum())
+        if (v.isNum())
             strBool = ToString(v.getInt<int>());
         else if (v.isStr())
             strBool = v.get_str();
@@ -142,11 +140,8 @@ bool ParseBoolV(const UniValue& v, const std::string &strName)
         throw JSONRPCError(RPC_INVALID_PARAMETER, strprintf("%s must be true, false, yes, no, 1 or 0 (not '%s')", strName, strBool));
     }
 
-    if (!v.isBool()) {
-        throw JSONRPCError(RPC_INVALID_PARAMETER, strprintf("%s must be a JSON boolean. "
-                           "Pass -deprecatedrpc=permissive_bool to allow legacy boolean parsing.", strName));
-    }
-    return v.get_bool();
+    throw JSONRPCError(RPC_INVALID_PARAMETER, strprintf("%s must be a JSON boolean. "
+                       "Pass -deprecatedrpc=permissive_bool to allow legacy boolean parsing.", strName));
 }
 
 namespace {
@@ -224,7 +219,6 @@ std::string HelpExampleRpcNamed(const std::string& methodname, const RPCArgList&
            "\"method\": \"" + methodname + "\", \"params\": " + params.write() + "}' -H 'content-type: application/json;' http://127.0.0.1:8332/\n";
 }
 
-// Converts a hex string to a public key if possible
 CPubKey HexToPubKey(const std::string& hex_in)
 {
     if (!IsHex(hex_in)) {
@@ -240,7 +234,6 @@ CPubKey HexToPubKey(const std::string& hex_in)
     return vchPubKey;
 }
 
-// Retrieves a public key for an address from the given FillableSigningProvider
 CPubKey AddrToPubKey(const FillableSigningProvider& keystore, const std::string& addr_in)
 {
     CTxDestination dest = DecodeDestination(addr_in);
@@ -261,10 +254,8 @@ CPubKey AddrToPubKey(const FillableSigningProvider& keystore, const std::string&
     return vchPubKey;
 }
 
-// Creates a multisig address from a given list of public keys, number of signatures required
 CTxDestination AddAndGetMultisigDestination(const int required, const std::vector<CPubKey>& pubkeys, FillableSigningProvider& keystore, CScript& script_out)
 {
-    // Gather public keys
     if (required < 1) {
         throw JSONRPCError(RPC_INVALID_PARAMETER, "a multisignature address must require at least one key to redeem");
     }
@@ -479,9 +470,6 @@ struct Sections {
     }
 };
 
-RPCHelpMan::RPCHelpMan(std::string name, std::string description, std::vector<RPCArg> args, RPCResults results, RPCExamples examples)
-    : RPCHelpMan{std::move(name), std::move(description), std::move(args), std::move(results), std::move(examples), nullptr} {}
-
 RPCHelpMan::RPCHelpMan(std::string name, std::string description, std::vector<RPCArg> args, RPCResults results, RPCExamples examples, RPCMethodImpl fun)
     : m_name{std::move(name)},
       m_fun{std::move(fun)},
@@ -630,16 +618,13 @@ static const UniValue* DetailMaybeArg(CheckFn* check, const std::vector<RPCArg>&
     if (check) check(param);
 
     if (!arg.isNull()) return &arg;
-    if (!std::holds_alternative<RPCArg::Default>(param.m_fallback)) return nullptr;
-    return &std::get<RPCArg::Default>(param.m_fallback);
+    return std::get_if<RPCArg::Default>(&param.m_fallback);
 }
 
 static void CheckRequiredOrDefault(const RPCArg& param)
 {
     // Must use `Arg<Type>(i)` to get the argument or its default value.
-    const bool required{
-        std::holds_alternative<RPCArg::Optional>(param.m_fallback) && RPCArg::Optional::NO == std::get<RPCArg::Optional>(param.m_fallback),
-    };
+    const bool required{!param.IsOptional()};
     CHECK_NONFATAL(required || std::holds_alternative<RPCArg::Default>(param.m_fallback));
 }
 
@@ -968,16 +953,13 @@ void RPCResult::ToSections(Sections& sections, const OuterType outer_type, const
         sections.PushSection({indent + maybe_key + "\"str\"" + maybe_separator, Description("string")});
         return;
     }
-    case Type::STR_AMOUNT: {
+    case Type::STR_AMOUNT:
+    case Type::NUM: {
         sections.PushSection({indent + maybe_key + "n" + maybe_separator, Description("numeric")});
         return;
     }
     case Type::STR_HEX: {
         sections.PushSection({indent + maybe_key + "\"hex\"" + maybe_separator, Description("string")});
-        return;
-    }
-    case Type::NUM: {
-        sections.PushSection({indent + maybe_key + "n" + maybe_separator, Description("numeric")});
         return;
     }
     case Type::NUM_TIME: {
@@ -1143,14 +1125,7 @@ void RPCResult::CheckInnerDoc() const
 
 std::string RPCArg::ToStringObj(const bool oneline) const
 {
-    std::string res;
-    res += "\"";
-    res += GetFirstName();
-    if (oneline) {
-        res += "\":";
-    } else {
-        res += "\": ";
-    }
+    std::string res{"\"" + GetFirstName() + (oneline ? "\":" : "\": ")};
     switch (m_type) {
     case Type::STR:
         return res + "\"str\"";
@@ -1239,8 +1214,7 @@ static std::pair<int64_t, int64_t> ParseRange(const UniValue& value)
 
 std::pair<int64_t, int64_t> ParseDescriptorRange(const UniValue& value)
 {
-    int64_t low, high;
-    std::tie(low, high) = ParseRange(value);
+    const auto [low, high] = ParseRange(value);
     if (low < 0) {
         throw JSONRPCError(RPC_INVALID_PARAMETER, "Range should be greater or equal than 0");
     }
@@ -1274,11 +1248,8 @@ RPCErrorCode RPCErrorFromTransactionError(TransactionError terr)
 
 UniValue JSONRPCTransactionError(TransactionError terr, const std::string& err_string)
 {
-    if (err_string.length() > 0) {
-        return JSONRPCError(RPCErrorFromTransactionError(terr), err_string);
-    } else {
-        return JSONRPCError(RPCErrorFromTransactionError(terr), TransactionErrorString(terr).original);
-    }
+    return JSONRPCError(RPCErrorFromTransactionError(terr),
+                        err_string.empty() ? TransactionErrorString(terr).original : err_string);
 }
 
 std::vector<CScript> EvalDescriptorStringOrObject(const UniValue& scanobject, FlatSigningProvider& provider, const bool expand_priv)
@@ -1304,10 +1275,7 @@ std::vector<CScript> EvalDescriptorStringOrObject(const UniValue& scanobject, Fl
     if (!desc) {
         throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, error);
     }
-    if (!desc->IsRange()) {
-        range.first = 0;
-        range.second = 0;
-    }
+    if (!desc->IsRange()) range = {0, 0};
     std::vector<CScript> ret;
     for (int i = range.first; i <= range.second; ++i) {
         std::vector<CScript> scripts;

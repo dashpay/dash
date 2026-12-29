@@ -32,11 +32,6 @@
 #include <variant>
 #include <vector>
 
-class JSONRPCRequest;
-enum ServiceFlags : uint64_t;
-enum class OutputType;
-enum class TransactionError;
-struct FlatSigningProvider;
 struct bilingual_str;
 
 static constexpr bool DEFAULT_RPC_DOC_CHECK{
@@ -59,8 +54,6 @@ extern const std::string UNIX_EPOCH_TIME;
  */
 extern const std::string EXAMPLE_ADDRESS[2];
 
-class FillableSigningProvider;
-class CScript;
 struct Sections;
 
 /**
@@ -352,10 +345,6 @@ struct RPCResult {
 
     /** Append the sections of the result. */
     void ToSections(Sections& sections, OuterType outer_type = OuterType::NONE, const int current_indent = 0) const;
-    /** Return the type string of the result when it is in an object (dict). */
-    std::string ToStringObj() const;
-    /** Return the description string, including the result type. */
-    std::string ToDescriptionString() const;
     /** Check whether the result JSON type matches.
      * Returns true if type matches, or object describing error(s) if not.
      */
@@ -397,9 +386,9 @@ struct RPCExamples {
 class RPCHelpMan
 {
 public:
-    RPCHelpMan(std::string name, std::string description, std::vector<RPCArg> args, RPCResults results, RPCExamples examples);
     using RPCMethodImpl = std::function<UniValue(const RPCHelpMan&, const JSONRPCRequest&)>;
-    RPCHelpMan(std::string name, std::string description, std::vector<RPCArg> args, RPCResults results, RPCExamples examples, RPCMethodImpl fun);
+    RPCHelpMan(std::string name, std::string description, std::vector<RPCArg> args,
+               RPCResults results, RPCExamples examples, RPCMethodImpl fun = nullptr);
 
     UniValue HandleRequest(const JSONRPCRequest& request) const;
     /**

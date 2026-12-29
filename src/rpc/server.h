@@ -16,8 +16,6 @@
 
 #include <univalue.h>
 
-class CRPCCommand;
-
 namespace RPCServer
 {
     void OnStarted(std::function<void ()> slot);

@@ -36,9 +36,7 @@ static GlobalMutex g_rpc_warmup_mutex;
 static std::atomic<bool> g_rpc_running{false};
 static bool fRPCInWarmup GUARDED_BY(g_rpc_warmup_mutex) = true;
 static std::string rpcWarmupStatus GUARDED_BY(g_rpc_warmup_mutex) = "RPC server started";
-/* Timer-creating functions */
 static RPCTimerInterface* timerInterface = nullptr;
-/* Map of name to timer. */
 static GlobalMutex g_deadline_timers_mutex;
 static std::map<std::string, std::unique_ptr<RPCTimerBase> > deadlineTimers GUARDED_BY(g_deadline_timers_mutex);
 static bool ExecuteCommand(const CRPCCommand& command, const JSONRPCRequest& request, UniValue& result, bool last_handler);
@@ -265,9 +263,7 @@ static RPCHelpMan getrpcinfo()
     UniValue result(UniValue::VOBJ);
     result.pushKV("active_commands", std::move(active_commands));
 
-    const std::string path = LogInstance().m_file_path.utf8string();
-    UniValue log_path(UniValue::VSTR, path);
-    result.pushKV("logpath", std::move(log_path));
+    result.pushKV("logpath", LogInstance().m_file_path.utf8string());
 
     return result;
 }
@@ -275,7 +271,6 @@ static RPCHelpMan getrpcinfo()
 }
 
 static const CRPCCommand vRPCCommands[]{
-    /* Overall control/query calls */
     {"control", &getrpcinfo},
     {"control", &help},
     {"control", &stop},
@@ -442,9 +437,6 @@ static inline JSONRPCRequest transformNamedArguments(const JSONRPCRequest& in, c
         // positional argument.
         if (named_only) {
             if (fr != argsIn.end()) {
-                if (options.exists(fr->first)) {
-                    throw JSONRPCError(RPC_INVALID_PARAMETER, "Parameter " + fr->first + " specified multiple times");
-                }
                 options.pushKVEnd(fr->first, *fr->second);
                 argsIn.erase(fr);
             }
@@ -496,11 +488,9 @@ static inline JSONRPCRequest transformNamedArguments(const JSONRPCRequest& in, c
             out.params.push_back(named_args[i]);
         }
     }
-    // If there are still arguments in the argsIn map, this is an error.
     if (!argsIn.empty()) {
         throw JSONRPCError(RPC_INVALID_PARAMETER, "Unknown named parameter " + argsIn.begin()->first);
     }
-    // Return request with named arguments transformed to positional arguments
     return out;
 }
 
@@ -516,7 +506,6 @@ static bool ExecuteCommands(const std::vector<const CRPCCommand*>& commands, con
 
 UniValue CRPCTable::execute(const JSONRPCRequest &request) const
 {
-    // Return immediately if in warmup
     {
         LOCK(g_rpc_warmup_mutex);
         if (fRPCInWarmup)
@@ -531,7 +520,6 @@ UniValue CRPCTable::execute(const JSONRPCRequest &request) const
         it = mapCommands.find(request.strMethod + " " + subcommand);
     }
 
-    // Find method
     if (it == mapCommands.end()) {
         it = mapCommands.find(request.strMethod);
         subcommand.clear();
@@ -550,7 +538,6 @@ static bool ExecuteCommand(const CRPCCommand& command, const JSONRPCRequest& req
 {
     try {
         RPCCommandExecution execution(request.strMethod);
-        // Execute, convert arguments to array if necessary
         if (request.params.isObject()) {
             return command.actor(transformNamedArguments(request, command.argNames), result, last_handler);
         } else {
@@ -584,9 +571,7 @@ UniValue CRPCTable::dumpArgMap(const JSONRPCRequest& args_request) const
         if (cmd.first.find(' ') != std::string::npos) continue;
         UniValue result;
         if (ExecuteCommands(cmd.second, request, result)) {
-            for (const auto& values : result.getValues()) {
-                ret.push_back(values);
-            }
+            ret.push_backV(result.getValues());
         }
     }
     return ret;

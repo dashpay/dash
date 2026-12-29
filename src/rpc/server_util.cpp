@@ -18,15 +18,12 @@
 #include <rpc/request.h>
 #include <tinyformat.h>
 #include <txmempool.h>
-#include <util/any.h>
 #include <util/check.h>
 #include <validation.h>
 
 #ifdef ENABLE_WALLET
 #include <wallet/context.h>
 #endif // ENABLE_WALLET
-
-#include <any>
 
 using node::NodeContext;
 #ifdef ENABLE_WALLET
@@ -40,10 +37,7 @@ NodeContext& EnsureAnyNodeContext(const CoreContext& context)
         return *node_context;
     }
 #ifdef ENABLE_WALLET
-    // We're now going to try our luck with WalletContext on the off chance
-    // we're being called by a wallet RPC that's trying to access NodeContext
     // See comment on WalletContext::node_context for more information.
-    // TODO: Find a solution that removes the need for this workaround
     auto* const wallet_context = GetContext<WalletContext>(context);
     if (wallet_context && wallet_context->node_context) {
         return *wallet_context->node_context;

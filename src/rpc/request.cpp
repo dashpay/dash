@@ -187,7 +187,6 @@ std::vector<UniValue> JSONRPCProcessBatchReply(const UniValue& in)
 
 void JSONRPCRequest::parse(const UniValue& valRequest)
 {
-    // Parse request
     if (!valRequest.isObject())
         throw JSONRPCError(RPC_INVALID_REQUEST, "Invalid Request object");
     const UniValue& request = valRequest.get_obj();
@@ -209,16 +208,13 @@ void JSONRPCRequest::parse(const UniValue& valRequest)
         // The "jsonrpc" key was added in the 2.0 spec, but some older documentation
         // incorrectly included {"jsonrpc":"1.0"} in a request object, so we
         // maintain that for backwards compatibility.
-        if (jsonrpc_version.get_str() == "1.0") {
-            m_json_version = JSONRPCVersion::V1_LEGACY;
-        } else if (jsonrpc_version.get_str() == "2.0") {
+        if (jsonrpc_version.get_str() == "2.0") {
             m_json_version = JSONRPCVersion::V2;
-        } else {
+        } else if (jsonrpc_version.get_str() != "1.0") {
             throw JSONRPCError(RPC_INVALID_REQUEST, "JSON-RPC version not supported");
         }
     }
 
-    // Parse method
     const UniValue& valMethod{request.find_value("method")};
     if (valMethod.isNull())
         throw JSONRPCError(RPC_INVALID_REQUEST, "Missing method");
@@ -233,7 +229,6 @@ void JSONRPCRequest::parse(const UniValue& valRequest)
             LogPrint(BCLog::RPC, "ThreadRPCServer method=%s user=%s\n", SanitizeString(strMethod), this->authUser);
     }
 
-    // Parse params
     const UniValue& valParams{request.find_value("params")};
     if (valParams.isArray() || valParams.isObject())
         params = valParams;
