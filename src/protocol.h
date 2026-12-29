@@ -462,6 +462,9 @@ enum ServiceFlags : uint64_t {
     NODE_NETWORK = (1 << 0),
     // NODE_BLOOM means the node is capable and willing to handle bloom-filtered connections.
     NODE_BLOOM = (1 << 2),
+    // NODE_WITNESS means the node gives the witnesses of at least the last 288 blocks of its chain
+    // (dashpay/dips#203).
+    NODE_WITNESS = (1 << 3),
     // NODE_COMPACT_FILTERS means the node will service basic block filter requests.
     // See BIP157 and BIP158 for details on how this is implemented.
     NODE_COMPACT_FILTERS = (1 << 6),
