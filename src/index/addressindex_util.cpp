@@ -10,19 +10,17 @@
 #include <span.h>
 #include <uint256.h>
 
-#include <vector>
-
 bool AddressBytesFromScript(const CScript& script, AddressType& address_type, uint160& address_bytes)
 {
     if (script.IsPayToScriptHash()) {
         address_type = AddressType::P2SH;
-        address_bytes = uint160(std::vector<uint8_t>(script.begin() + 2, script.begin() + 22));
+        address_bytes = uint160{Span{script}.subspan(2, uint160::size())};
     } else if (script.IsPayToPublicKeyHash()) {
         address_type = AddressType::P2PK_OR_P2PKH;
-        address_bytes = uint160(std::vector<uint8_t>(script.begin() + 3, script.begin() + 23));
+        address_bytes = uint160{Span{script}.subspan(3, uint160::size())};
     } else if (script.IsPayToPublicKey()) {
         address_type = AddressType::P2PK_OR_P2PKH;
-        address_bytes = Hash160(std::vector<uint8_t>(script.begin() + 1, script.end() - 1));
+        address_bytes = Hash160(Span{script}.subspan(1, script.size() - 2));
     } else {
         address_type = AddressType::UNKNOWN;
         address_bytes.SetNull();
