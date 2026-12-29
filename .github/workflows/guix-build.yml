@@ -147,13 +147,6 @@ jobs:
             "${IMAGE}" && \
           docker exec -e HOSTS="${BUILD_TARGET}" guix-daemon bash -c '/usr/local/bin/guix-start /src/dash'
 
-      - name: Ensure build passes
-        run: |
-          if [[ $? != 0 ]]; then
-            echo "Guix build failed!"
-            exit 1
-          fi
-
       - name: Save Guix and depends cache
         if: github.ref_type != 'tag' && github.event_name != 'pull_request_target'
         uses: actions/cache/save@v5
