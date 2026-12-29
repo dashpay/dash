@@ -107,15 +107,6 @@ struct KeyOriginInfo;
 using interfaces::FoundBlock;
 
 namespace wallet {
-static isminetype InputIsMine(const CWallet& wallet, const CTxIn& txin) EXCLUSIVE_LOCKS_REQUIRED(wallet.cs_wallet)
-{
-    AssertLockHeld(wallet.cs_wallet);
-    const CWalletTx* prev = wallet.GetWalletTx(txin.prevout.hash);
-    if (prev && txin.prevout.n < prev->tx->vout.size()) {
-        return wallet.IsMine(prev->tx->vout[txin.prevout.n]);
-    }
-    return ISMINE_NO;
-}
 
 int CWallet::nMaxWalletBackups = DEFAULT_MAX_WALLET_BACKUPS;
 
@@ -3268,7 +3259,7 @@ bool CWallet::IsDustProtectionTarget(const CWalletTx& wtx, unsigned int output_i
 
     // Skip self-sends: if any input is ours, this is not an external dust attack.
     for (const auto& txin : tx->vin) {
-        if (InputIsMine(*this, txin) != ISMINE_NO) return false;
+        if (IsMine(txin.prevout) != ISMINE_NO) return false;
     }
 
     return true;

@@ -12,12 +12,7 @@
 namespace wallet {
 isminetype InputIsMine(const CWallet& wallet, const CTxIn& txin)
 {
-    AssertLockHeld(wallet.cs_wallet);
-    const CWalletTx* prev = wallet.GetWalletTx(txin.prevout.hash);
-    if (prev && txin.prevout.n < prev->tx->vout.size()) {
-        return wallet.IsMine(prev->tx->vout[txin.prevout.n]);
-    }
-    return ISMINE_NO;
+    return wallet.IsMine(txin.prevout);
 }
 
 bool AllInputsMine(const CWallet& wallet, const CTransaction& tx, const isminefilter& filter)
