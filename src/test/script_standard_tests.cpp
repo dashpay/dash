@@ -262,7 +262,7 @@ BOOST_AUTO_TEST_CASE(script_standard_GetScriptFor_)
 
 BOOST_AUTO_TEST_CASE(script_standard_taproot_builder)
 {
-    BOOST_CHECK_EQUAL(TaprootBuilder::ValidDepths({}), true);
+    BOOST_CHECK_EQUAL(TaprootBuilder::ValidDepths({}), false);
     BOOST_CHECK_EQUAL(TaprootBuilder::ValidDepths({0}), true);
     BOOST_CHECK_EQUAL(TaprootBuilder::ValidDepths({1}), false);
     BOOST_CHECK_EQUAL(TaprootBuilder::ValidDepths({2}), false);
@@ -313,7 +313,7 @@ BOOST_AUTO_TEST_CASE(script_standard_taproot_builder)
     constexpr uint256 hash_3{"31fe7061656bea2a36aa60a2f7ef940578049273746935d296426dc0afd86b68"};
 
     TaprootBuilder builder;
-    BOOST_CHECK(builder.IsValid() && builder.IsComplete());
+    BOOST_CHECK(builder.IsValid() && !builder.IsComplete());
     builder.Add(2, script_2, 0xc0);
     BOOST_CHECK(builder.IsValid() && !builder.IsComplete());
     builder.AddOmitted(2, hash_3);

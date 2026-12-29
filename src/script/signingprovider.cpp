@@ -284,7 +284,7 @@ void TaprootBuilder::Insert(TaprootBuilder::NodeInfo&& node, int depth)
         branch[depth] = true;
     }
     // And this check corresponds to the IsComplete() check on m_branch.
-    return branch.size() == 0 || (branch.size() == 1 && branch[0]);
+    return branch.size() == 1 && branch[0];
 }
 
 TaprootBuilder& TaprootBuilder::Add(int depth, Span<const unsigned char> script, int leaf_version, bool track)
@@ -313,29 +313,26 @@ TaprootBuilder& TaprootBuilder::AddOmitted(int depth, const uint256& hash)
 PQMerkleRoot TaprootBuilder::GetOutput() const
 {
     assert(IsComplete());
-    return PQMerkleRoot{m_branch.size() == 0 ? uint256() : m_branch[0]->hash};
+    return PQMerkleRoot{m_branch[0]->hash};
 }
 
 TaprootSpendData TaprootBuilder::GetSpendData() const
 {
     assert(IsComplete());
     TaprootSpendData spd;
-    spd.merkle_root = m_branch.size() == 0 ? uint256() : m_branch[0]->hash;
-    if (m_branch.size()) {
-        // If any script paths exist, they have been combined into the root m_branch[0]
-        // by now. Compute the control block for each of its tracked leaves, and put them in
-        // spd.scripts.
-        for (const auto& leaf : m_branch[0]->leaves) {
-            std::vector<unsigned char> control_block;
-            control_block.resize(PQ_CONTROL_BASE_SIZE + PQ_CONTROL_NODE_SIZE * leaf.merkle_branch.size());
-            control_block[0] = leaf.leaf_version;
-            if (leaf.merkle_branch.size()) {
-                std::copy(leaf.merkle_branch[0].begin(),
-                          leaf.merkle_branch[0].begin() + PQ_CONTROL_NODE_SIZE * leaf.merkle_branch.size(),
-                          control_block.begin() + PQ_CONTROL_BASE_SIZE);
-            }
-            spd.scripts[{leaf.script, leaf.leaf_version}].insert(std::move(control_block));
+    spd.merkle_root = m_branch[0]->hash;
+    // All script paths have been combined into the root m_branch[0] by now. Compute the
+    // control block for each of its tracked leaves, and put them in spd.scripts.
+    for (const auto& leaf : m_branch[0]->leaves) {
+        std::vector<unsigned char> control_block;
+        control_block.resize(PQ_CONTROL_BASE_SIZE + PQ_CONTROL_NODE_SIZE * leaf.merkle_branch.size());
+        control_block[0] = leaf.leaf_version | 1;
+        if (leaf.merkle_branch.size()) {
+            std::copy(leaf.merkle_branch[0].begin(),
+                      leaf.merkle_branch[0].begin() + PQ_CONTROL_NODE_SIZE * leaf.merkle_branch.size(),
+                      control_block.begin() + PQ_CONTROL_BASE_SIZE);
         }
+        spd.scripts[{leaf.script, leaf.leaf_version}].insert(std::move(control_block));
     }
     return spd;
 }
@@ -344,9 +341,7 @@ std::optional<std::vector<std::tuple<int, std::vector<unsigned char>, int>>> Inf
 {
     // Verify that the output matches the assumed Merkle root.
     if (PQMerkleRoot{spenddata.merkle_root} != output) return std::nullopt;
-    // If the Merkle root is 0, the tree is empty, and we're done.
     std::vector<std::tuple<int, std::vector<unsigned char>, int>> ret;
-    if (spenddata.merkle_root.IsNull()) return ret;
 
     /** Data structure to represent the nodes of the tree we're going to build. */
     struct TreeNode {
