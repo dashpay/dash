@@ -68,8 +68,6 @@ void TestBIP324PacketVector(
 
     // Vector of encrypted empty messages, encrypted in order to seek to the right position.
     std::vector<std::vector<std::byte>> dummies(in_idx);
-
-    // Seek to the numbered packet.
     for (uint32_t i = 0; i < in_idx; ++i) {
         dummies[i].resize(cipher.EXPANSION);
         cipher.Encrypt({}, {}, true, dummies[i]);
@@ -124,7 +122,6 @@ void TestBIP324PacketVector(
         }
 
         // Construct copied (and possibly damaged) copy of ciphertext.
-        // Decrypt length
         auto to_decrypt = ciphertext;
         if (error >= 2 && error <= 9) {
             to_decrypt[InsecureRandRange(to_decrypt.size())] ^= std::byte(1U << (error - 2));
@@ -147,7 +144,6 @@ void TestBIP324PacketVector(
         bool dec_ignore{false};
         bool dec_ok = dec_cipher.Decrypt(Span{to_decrypt}.subspan(cipher.LENGTH_LEN), dec_aad, dec_ignore, decrypted);
 
-        // Verify result.
         BOOST_CHECK(dec_ok == !error);
         if (dec_ok) {
             BOOST_CHECK(decrypted == contents);

@@ -128,15 +128,9 @@ void RunTest(const TestVector& test)
     key.SetSeed(MakeByteSpan(seed));
     pubkey = key.Neuter();
     for (const TestDerivation &derive : test.vDerive) {
-        unsigned char data[74];
-        key.Encode(data);
-        pubkey.Encode(data);
-
-        // Test private key
         BOOST_CHECK(EncodeExtKey(key) == derive.prv);
         BOOST_CHECK(DecodeExtKey(derive.prv) == key); //ensure a base58 decoded key also matches
 
-        // Test public key
         BOOST_CHECK(EncodeExtPubKey(pubkey) == derive.pub);
         BOOST_CHECK(DecodeExtPubKey(derive.pub) == pubkey); //ensure a base58 decoded pubkey also matches
 

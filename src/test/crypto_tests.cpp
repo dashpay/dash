@@ -99,14 +99,12 @@ static void TestAES256CBC(const std::string &hexkey, const std::string &hexiv, b
     std::vector<unsigned char> correctout = ParseHex(hexout);
     std::vector<unsigned char> realout(in.size() + AES_BLOCKSIZE);
 
-    // Encrypt the plaintext and verify that it equals the cipher
     AES256CBCEncrypt enc(key.data(), iv.data(), pad);
     int size = enc.Encrypt(in.data(), in.size(), realout.data());
     realout.resize(size);
     BOOST_CHECK(realout.size() == correctout.size());
     BOOST_CHECK_MESSAGE(realout == correctout, HexStr(realout) + std::string(" != ") + hexout);
 
-    // Decrypt the cipher and verify that it equals the plaintext
     std::vector<unsigned char> decrypted(correctout.size());
     AES256CBCDecrypt dec(key.data(), iv.data(), pad);
     size = dec.Decrypt(correctout.data(), correctout.size(), decrypted.data());
@@ -258,7 +256,6 @@ static void TestChaCha20Poly1305(const std::string& plain_hex, const std::string
     for (int i = 0; i < 10; ++i) {
         // During i=0, use single-plain Encrypt/Decrypt; others use a split at prefix.
         size_t prefix = i ? InsecureRandRange(plain.size() + 1) : plain.size();
-        // Encrypt.
         std::vector<std::byte> cipher(plain.size() + AEADChaCha20Poly1305::EXPANSION);
         AEADChaCha20Poly1305 aead{key};
         if (i == 0) {
@@ -268,7 +265,6 @@ static void TestChaCha20Poly1305(const std::string& plain_hex, const std::string
         }
         BOOST_CHECK(cipher == expected_cipher);
 
-        // Decrypt.
         std::vector<std::byte> decipher(cipher.size() - AEADChaCha20Poly1305::EXPANSION);
         bool ret{false};
         if (i == 0) {
@@ -308,7 +304,6 @@ static void TestFSChaCha20Poly1305(const std::string& plain_hex, const std::stri
             enc_aead.Encrypt(Span{dummy_tag}.first(0), Span{dummy_tag}.first(0), dummy_tag);
         }
 
-        // Invoke single-plain or plain1/plain2 Encrypt.
         if (it == 0) {
             enc_aead.Encrypt(plain, aad, cipher);
         } else {
@@ -322,7 +317,6 @@ static void TestFSChaCha20Poly1305(const std::string& plain_hex, const std::stri
             dec_aead.Decrypt(dummy_tag, Span{dummy_tag}.first(0), Span{dummy_tag}.first(0));
         }
 
-        // Invoke single-plain or plain1/plain2 Decrypt.
         std::vector<std::byte> decipher(cipher.size() - AEADChaCha20Poly1305::EXPANSION);
         bool ret{false};
         if (it == 0) {
@@ -629,11 +623,9 @@ BOOST_AUTO_TEST_CASE(pbkdf2_hmac_sha512_test) {
     PKCS5_PBKDF2_HMAC_SHA512("password", 8, s, 4, 1, 64, k);
     BOOST_CHECK(HexStr(k) == "867f70cf1ade02cff3752599a3a53dc4af34c7a669815ae5d513554e1c8cf252c02d470a285a0501bad999bfe943c08f050235d7d68b1da55e63f73b60a57fce");
 
-    strcpy((char *)s, "salt");
     PKCS5_PBKDF2_HMAC_SHA512("password", 8, s, 4, 2, 64, k);
     BOOST_CHECK(HexStr(k) == "e1d9c16aa681708a45f5c7c4e215ceb66e011a2e9f0040713f18aefdb866d53cf76cab2868a39b9f7840edce4fef5a82be67335c77a6068e04112754f27ccf4e");
 
-    strcpy((char *)s, "salt");
     PKCS5_PBKDF2_HMAC_SHA512("password", 8, s, 4, 4096, 64, k);
     BOOST_CHECK(HexStr(k) == "d197b1b33db0143e018b12f3d1d1479e6cdebdcc97c5c0f87f6902e072f457b5143f30602641b3d55cd335988cb36b84376060ecd532e039b742a239434af2d5");
 
@@ -847,7 +839,6 @@ BOOST_AUTO_TEST_CASE(chacha20_midblock)
 {
     auto key = ParseHex<std::byte>("0000000000000000000000000000000000000000000000000000000000000000");
     ChaCha20 c20{key};
-    // get one block of keystream
     std::byte block[64];
     c20.Keystream(block);
     std::byte b1[5], b2[7], b3[52];
@@ -1105,7 +1096,6 @@ static void TestSHA3_256(const std::string& input, const std::string& output)
     const auto out_bytes = ParseHex(output);
 
     SHA3_256 sha;
-    // Hash the whole thing.
     unsigned char out[SHA3_256::OUTPUT_SIZE];
     sha.Write(in_bytes).Finalize(out);
     assert(out_bytes.size() == sizeof(out));
@@ -1123,7 +1113,6 @@ static void TestSHA3_256(const std::string& input, const std::string& output)
 
 BOOST_AUTO_TEST_CASE(keccak_tests)
 {
-    // Start with the zero state.
     uint64_t state[25] = {0};
     CSHA256 tester;
     for (int i = 0; i < 262144; ++i) {

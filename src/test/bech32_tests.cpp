@@ -52,6 +52,20 @@ BOOST_AUTO_TEST_CASE(bech32m_testvectors_valid)
     }
 }
 
+static void CheckInvalid(const auto& cases, const auto& errors)
+{
+    for (size_t i = 0; i < std::size(cases); ++i) {
+        BOOST_TEST_INFO_SCOPE("case " << i);
+        const auto& [expected_error, expected_locations] = errors[i];
+        const auto dec = bech32::Decode(cases[i]);
+        BOOST_CHECK(dec.encoding == bech32::Encoding::INVALID);
+        const auto [error, locations] = bech32::LocateErrors(cases[i]);
+        BOOST_CHECK_EQUAL(expected_error, error);
+        BOOST_CHECK_EQUAL_COLLECTIONS(expected_locations.begin(), expected_locations.end(), locations.begin(),
+                                      locations.end());
+    }
+}
+
 BOOST_AUTO_TEST_CASE(bech32_testvectors_invalid)
 {
     static const std::string CASES[] = {
@@ -92,16 +106,7 @@ BOOST_AUTO_TEST_CASE(bech32_testvectors_invalid)
     };
     static_assert(std::size(CASES) == std::size(ERRORS), "Bech32 CASES and ERRORS should have the same length");
 
-    int i = 0;
-    for (const std::string& str : CASES) {
-        const auto& err = ERRORS[i];
-        const auto dec = bech32::Decode(str);
-        BOOST_CHECK(dec.encoding == bech32::Encoding::INVALID);
-        auto [error, error_locations] = bech32::LocateErrors(str);
-        BOOST_CHECK_EQUAL(err.first, error);
-        BOOST_CHECK(err.second == error_locations);
-        i++;
-    }
+    CheckInvalid(CASES, ERRORS);
 }
 
 BOOST_AUTO_TEST_CASE(bech32m_testvectors_invalid)
@@ -144,16 +149,7 @@ BOOST_AUTO_TEST_CASE(bech32m_testvectors_invalid)
     };
     static_assert(std::size(CASES) == std::size(ERRORS), "Bech32m CASES and ERRORS should have the same length");
 
-    int i = 0;
-    for (const std::string& str : CASES) {
-        const auto& err = ERRORS[i];
-        const auto dec = bech32::Decode(str);
-        BOOST_CHECK(dec.encoding == bech32::Encoding::INVALID);
-        auto [error, error_locations] = bech32::LocateErrors(str);
-        BOOST_CHECK_EQUAL(err.first, error);
-        BOOST_CHECK(err.second == error_locations);
-        i++;
-    }
+    CheckInvalid(CASES, ERRORS);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

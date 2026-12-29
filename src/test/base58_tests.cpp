@@ -20,7 +20,6 @@ using namespace std::literals;
 
 BOOST_AUTO_TEST_SUITE(base58_tests)
 
-// Goal: test low-level base58 encoding functionality
 BOOST_AUTO_TEST_CASE(base58_EncodeBase58)
 {
     UniValue tests = read_json(json_tests::base58_encode_decode);
@@ -40,7 +39,6 @@ BOOST_AUTO_TEST_CASE(base58_EncodeBase58)
     }
 }
 
-// Goal: test low-level base58 decoding functionality
 BOOST_AUTO_TEST_CASE(base58_DecodeBase58)
 {
     UniValue tests = read_json(json_tests::base58_encode_decode);
