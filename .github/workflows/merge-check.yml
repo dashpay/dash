@@ -20,10 +20,11 @@ jobs:
         uses: actions/checkout@v6
         with:
           fetch-depth: 0
+          sparse-checkout: .github/workflows
           persist-credentials: false
 
       - name: Check merge --ff-only
         run: |
           git fetch --no-tags origin master:master
           git checkout master
-          git merge --ff-only "${GITHUB_SHA}"
+          git merge --ff-only --no-stat "${GITHUB_SHA}"
