@@ -7,9 +7,7 @@
 
 #include <QValidator>
 
-/** Base58 entry widget validator, checks for valid characters and
- * removes some whitespace.
- */
+/** Accepts Dash URIs when enabled, otherwise strips whitespace and checks address characters. */
 class BitcoinAddressEntryValidator : public QValidator
 {
     Q_OBJECT
@@ -23,8 +21,7 @@ private:
     bool fAllowURI;
 };
 
-/** Bitcoin address widget validator, checks for a valid bitcoin address.
- */
+/** Checks whether the input is a valid Dash destination. */
 class BitcoinAddressCheckValidator : public QValidator
 {
     Q_OBJECT

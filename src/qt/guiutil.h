@@ -48,7 +48,6 @@ class QDateTime;
 class QDialog;
 class QFont;
 class QKeySequence;
-class QLineEdit;
 class QMenu;
 class QPoint;
 class QProgressDialog;
@@ -80,8 +79,6 @@ namespace GUIUtil
         GREEN,
         /* Transaction list -- bare address (without label) */
         BAREADDRESS,
-        /* Transaction list -- TX status decoration - open until date */
-        TX_STATUS_OPENUNTILDATE,
         /* Background used for some widgets. Its slightly darker than the wallets frame background. */
         BACKGROUND_WIDGET,
         /* Border color used for some widgets. Its slightly brighter than BACKGROUND_WIDGET. */
@@ -123,8 +120,7 @@ namespace GUIUtil
     QIcon getIcon(const QString& strIcon, ThemedColor color, ThemedColor colorAlternative, const QString& strIconPath = ICONS_PATH);
     QIcon getIcon(const QString& strIcon, ThemedColor color = ThemedColor::BLUE, const QString& strIconPath = ICONS_PATH);
 
-    /** Helper to set an icon for a button with the given color (replaces black) and colorAlternative (replaces white). */
-    void setIcon(QAbstractButton* button, const QString& strIcon, ThemedColor color, ThemedColor colorAlternative, const QSize& size);
+    /** Set a button's themed icon and icon size. */
     void setIcon(QAbstractButton* button, const QString& strIcon, ThemedColor color = ThemedColor::BLUE, const QSize& size = QSize(BUTTON_ICONSIZE, BUTTON_ICONSIZE));
 
     // Use this flags to prevent a "What's This" button in the title bar of the dialog on Windows.
@@ -151,7 +147,6 @@ namespace GUIUtil
     // Parse "dash:" URI into recipient object, return true on successful parsing
     bool parseBitcoinURI(const QUrl &uri, SendCoinsRecipient *out);
     bool parseBitcoinURI(QString uri, SendCoinsRecipient *out);
-    bool validateBitcoinURI(const QString& uri);
     QString formatBitcoinURI(const SendCoinsRecipient &info);
 
     // Returns true if given address+amount meets "dust" definition
@@ -172,11 +167,7 @@ namespace GUIUtil
      */
     void copyEntryData(const QAbstractItemView *view, int column, int role=Qt::EditRole);
 
-    /** Return a field of the currently selected entry as a QString. Does nothing if nothing
-        is selected.
-       @param[in] column  Data column to extract from the model
-       @see  TransactionView::copyLabel, TransactionView::copyAmount, TransactionView::copyAddress
-     */
+    /** Return the indexes in the specified column for all selected rows. */
     QList<QModelIndex> getEntryData(const QAbstractItemView *view, int column);
 
     /** Returns true if the specified field of the currently selected view entry is not empty.
@@ -466,8 +457,6 @@ namespace GUIUtil
     protected:
         void mouseReleaseEvent(QMouseEvent *event) override;
     };
-
-    typedef ClickableProgressBar ProgressBar;
 
     class ItemDelegate : public QItemDelegate
     {

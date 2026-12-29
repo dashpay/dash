@@ -225,7 +225,7 @@ BitcoinGUI::BitcoinGUI(interfaces::Node& node, const NetworkStyle* networkStyle,
     progressBarLabel = new QLabel();
     progressBarLabel->setVisible(true);
     progressBarLabel->setObjectName("lblStatusBarProgress");
-    progressBar = new GUIUtil::ProgressBar();
+    progressBar = new GUIUtil::ClickableProgressBar();
     progressBar->setAlignment(Qt::AlignCenter);
     progressBar->setVisible(true);
 
@@ -316,7 +316,6 @@ void BitcoinGUI::startSpinner()
             QPixmap&& frame = getIcon(strFrame, GUIUtil::ThemedColor::ORANGE, ":animation/").pixmap(STATUSBAR_ICONSIZE, STATUSBAR_ICONSIZE);
             itFrame = vecFrames.insert(vecFrames.end(), std::make_unique<QPixmap>(frame));
         }
-        assert(vecFrames.size() == SPINNER_FRAMES);
         if (itFrame == vecFrames.end()) {
             itFrame = vecFrames.begin();
         }
@@ -1026,11 +1025,7 @@ void BitcoinGUI::setClientModel(ClientModel *_clientModel, interfaces::BlockAndH
         }
     } else {
         // Shutdown requested, disable menus
-        if (trayIconMenu)
-        {
-            // Disable context menu on tray icon
-            trayIconMenu->clear();
-        }
+        trayIconMenu->clear();
         // Propagate cleared model to child objects
         rpcConsole->setClientModel(nullptr);
 #ifdef ENABLE_WALLET
@@ -1039,7 +1034,6 @@ void BitcoinGUI::setClientModel(ClientModel *_clientModel, interfaces::BlockAndH
             walletFrame->setClientModel(nullptr);
         }
 #endif // ENABLE_WALLET
-        unitDisplayControl->setOptionsModel(nullptr);
         for (QAction* action : {m_zoom_in_action, m_zoom_out_action, m_zoom_reset_action}) {
             action->setEnabled(false);
         }
@@ -2113,17 +2107,13 @@ void BitcoinGUI::showEvent(QShowEvent *event)
 #ifdef ENABLE_WALLET
 void BitcoinGUI::incomingTransaction(const QString& date, BitcoinUnit unit, const CAmount& amount, const QString& type, const QString& address, const QString& label, const QString& walletName)
 {
-    IncomingTransactionMessage itx = {
-            date, unit, amount, type, address, label, walletName
-    };
-    incomingTransactions.emplace_back(itx);
+    incomingTransactions.push_back({date, unit, amount, type, address, label, walletName});
 
     if (incomingTransactions.size() == 1) {
         // first TX since we last showed pending messages, let's wait 100ms and then show each individual message
         incomingTransactionsTimer->start(100);
     } else if (incomingTransactions.size() == 10) {
-        // we seem to have received 10 TXs in 100ms and we can expect even more, so let's pause for 1 sec and
-        // show a "Multiple TXs sent/received!" message instead of individual messages
+        // Wait for more transactions before deciding whether to group the notifications.
         incomingTransactionsTimer->start(1000);
     }
 }
@@ -2158,10 +2148,8 @@ void BitcoinGUI::showIncomingTransactions()
             title = tr("Received and sent multiple transactions");
         } else if (sentCount > 0) {
             title = tr("Sent multiple transactions");
-        } else if (receivedCount > 0) {
-            title = tr("Received multiple transactions");
         } else {
-            return;
+            title = tr("Received multiple transactions");
         }
 
         // Use display unit of last entry
@@ -2471,10 +2459,9 @@ UnitDisplayStatusBarControl::UnitDisplayStatusBarControl()
     setAlignment(Qt::AlignRight | Qt::AlignVCenter);
 }
 
-/** So that it responds to button clicks */
 void UnitDisplayStatusBarControl::mousePressEvent(QMouseEvent *event)
 {
-    onDisplayUnitsClicked(event->pos());
+    menu->exec(mapToGlobal(event->pos()));
 }
 
 /** Creates context menu, its actions, and wires up all the relevant signals for mouse events. */
@@ -2506,13 +2493,6 @@ void UnitDisplayStatusBarControl::setOptionsModel(OptionsModel *_optionsModel)
 void UnitDisplayStatusBarControl::updateDisplayUnit(BitcoinUnit newUnits)
 {
     setText(BitcoinUnits::name(newUnits));
-}
-
-/** Shows context menu with Display Unit options by the mouse coordinates */
-void UnitDisplayStatusBarControl::onDisplayUnitsClicked(const QPoint& point)
-{
-    QPoint globalPos = mapToGlobal(point);
-    menu->exec(globalPos);
 }
 
 /** Tells underlying optionsModel to update its current display unit. */

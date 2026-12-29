@@ -30,7 +30,7 @@ QValidator::State BitcoinAddressEntryValidator::validate(QString &input, int &po
     if (input.isEmpty())
         return QValidator::Intermediate;
 
-    if (fAllowURI && GUIUtil::validateBitcoinURI(input)) {
+    if (fAllowURI && GUIUtil::parseBitcoinURI(input, nullptr)) {
         return QValidator::Acceptable;
     }
 
@@ -65,25 +65,17 @@ QValidator::State BitcoinAddressEntryValidator::validate(QString &input, int &po
     }
 
     // Validation
-    QValidator::State state = QValidator::Acceptable;
-    for (int idx = 0; idx < input.size(); ++idx)
-    {
-        int ch = input.at(idx).unicode();
-
-        if (((ch >= '0' && ch<='9') ||
-            (ch >= 'a' && ch<='z') ||
-            (ch >= 'A' && ch<='Z')) &&
-            ch != 'I' && ch != 'O') // Characters invalid in both Base58 and Bech32m
-        {
-            // Alphanumeric and not a 'forbidden' character
-        }
-        else
-        {
-            state = QValidator::Invalid;
+    for (int idx = 0; idx < input.size(); ++idx) {
+        const int ch = input.at(idx).unicode();
+        const bool alphanumeric = (ch >= '0' && ch <= '9') ||
+                                  (ch >= 'a' && ch <= 'z') ||
+                                  (ch >= 'A' && ch <= 'Z');
+        if (!alphanumeric || ch == 'I' || ch == 'O') { // Invalid in both Base58 and Bech32m
+            return QValidator::Invalid;
         }
     }
 
-    return state;
+    return QValidator::Acceptable;
 }
 
 BitcoinAddressCheckValidator::BitcoinAddressCheckValidator(QObject *parent) :

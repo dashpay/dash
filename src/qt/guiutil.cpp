@@ -68,7 +68,6 @@
 #include <QTextDocument> // for Qt::mightBeRichText
 #include <QThread>
 #include <QUrlQuery>
-#include <QVBoxLayout>
 
 #include <algorithm>
 #include <chrono>
@@ -122,7 +121,6 @@ static const std::map<ThemedColor, QColor> themedColors = {
     { ThemedColor::RED, QColor(168, 72, 50) },
     { ThemedColor::GREEN, QColor(94, 140, 65) },
     { ThemedColor::BAREADDRESS, QColor(140, 140, 140) },
-    { ThemedColor::TX_STATUS_OPENUNTILDATE, QColor(64, 64, 255) },
     { ThemedColor::BACKGROUND_WIDGET, QColor(234, 234, 236) },
     { ThemedColor::BORDER_WIDGET, QColor(220, 220, 220) },
     { ThemedColor::BACKGROUND_NETSTATS, QColor(210, 210, 210, 230) },
@@ -139,7 +137,6 @@ static const std::map<ThemedColor, QColor> themedDarkColors = {
     { ThemedColor::RED, QColor(168, 72, 50) },
     { ThemedColor::GREEN, QColor(94, 140, 65) },
     { ThemedColor::BAREADDRESS, QColor(140, 140, 140) },
-    { ThemedColor::TX_STATUS_OPENUNTILDATE, QColor(64, 64, 255) },
     { ThemedColor::BACKGROUND_WIDGET, QColor(45, 45, 46) },
     { ThemedColor::BORDER_WIDGET, QColor(74, 74, 75) },
     { ThemedColor::BACKGROUND_NETSTATS, QColor(45, 45, 46, 230) },
@@ -235,15 +232,10 @@ QIcon getIcon(const QString& strIcon, const ThemedColor color, const QString& st
     return getIcon(strIcon, color, ThemedColor::ICON_ALTERNATIVE_COLOR, strIconPath);
 }
 
-void setIcon(QAbstractButton* button, const QString& strIcon, const ThemedColor color, const ThemedColor colorAlternative, const QSize& size)
-{
-    button->setIcon(getIcon(strIcon, color, colorAlternative));
-    button->setIconSize(size);
-}
-
 void setIcon(QAbstractButton* button, const QString& strIcon, const ThemedColor color, const QSize& size)
 {
-    setIcon(button, strIcon, color, ThemedColor::ICON_ALTERNATIVE_COLOR, size);
+    button->setIcon(getIcon(strIcon, color));
+    button->setIconSize(size);
 }
 
 QString dateTimeStr(const QDateTime &date)
@@ -355,14 +347,7 @@ bool parseBitcoinURI(const QUrl &uri, SendCoinsRecipient *out)
 
 bool parseBitcoinURI(QString uri, SendCoinsRecipient *out)
 {
-    QUrl uriInstance(uri);
-    return parseBitcoinURI(uriInstance, out);
-}
-
-bool validateBitcoinURI(const QString& uri)
-{
-    SendCoinsRecipient rcp;
-    return parseBitcoinURI(uri, &rcp);
+    return parseBitcoinURI(QUrl(uri), out);
 }
 
 QString formatBitcoinURI(const SendCoinsRecipient &info)
@@ -387,7 +372,6 @@ QString formatBitcoinURI(const SendCoinsRecipient &info)
     {
         QString msg(QUrl::toPercentEncoding(info.message));
         ret += QString("%1message=%2").arg(paramCount == 0 ? "?" : "&").arg(msg);
-        paramCount++;
     }
 
     return ret;
@@ -420,10 +404,7 @@ QString formatAmount(BitcoinUnit unit, CAmount amount, bool is_signed, std::opti
 QString HtmlEscape(const QString& str, bool fMultiLine)
 {
     QString escaped = str.toHtmlEscaped();
-    if(fMultiLine)
-    {
-        escaped = escaped.replace("\n", "<br>\n");
-    }
+    if (fMultiLine) escaped.replace("\n", "<br>\n");
     return escaped;
 }
 
@@ -434,9 +415,7 @@ QString HtmlEscape(const std::string& str, bool fMultiLine)
 
 void copyEntryData(const QAbstractItemView *view, int column, int role)
 {
-    if(!view || !view->selectionModel())
-        return;
-    QModelIndexList selection = view->selectionModel()->selectedRows(column);
+    const QModelIndexList selection = getEntryData(view, column);
 
     if(!selection.isEmpty())
     {
@@ -467,12 +446,12 @@ QString getDefaultDataDirectory()
 QString ExtractFirstSuffixFromFilter(const QString& filter)
 {
     QRegularExpression filter_re(QStringLiteral(".* \\(\\*\\.(.*)[ \\)]"), QRegularExpression::InvertedGreedinessOption);
-    QString suffix;
-    QRegularExpressionMatch m = filter_re.match(filter);
-    if (m.hasMatch()) {
-        suffix = m.captured(1);
-    }
-    return suffix;
+    return filter_re.match(filter).captured(1);
+}
+
+static QString fileDialogDirectory(const QString& dir)
+{
+    return dir.isEmpty() ? QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation) : dir;
 }
 
 QString getSaveFileName(QWidget *parent, const QString &caption, const QString &dir,
@@ -480,17 +459,8 @@ QString getSaveFileName(QWidget *parent, const QString &caption, const QString &
     QString *selectedSuffixOut)
 {
     QString selectedFilter;
-    QString myDir;
-    if(dir.isEmpty()) // Default to user documents location
-    {
-        myDir = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
-    }
-    else
-    {
-        myDir = dir;
-    }
-    /* Directly convert path to native OS path separators */
-    QString result = QDir::toNativeSeparators(QFileDialog::getSaveFileName(parent, caption, myDir, filter, &selectedFilter));
+    QString result = QDir::toNativeSeparators(
+        QFileDialog::getSaveFileName(parent, caption, fileDialogDirectory(dir), filter, &selectedFilter));
 
     QString selectedSuffix = ExtractFirstSuffixFromFilter(selectedFilter);
 
@@ -520,22 +490,12 @@ QString getOpenFileName(QWidget *parent, const QString &caption, const QString &
     QString *selectedSuffixOut)
 {
     QString selectedFilter;
-    QString myDir;
-    if(dir.isEmpty()) // Default to user documents location
-    {
-        myDir = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
-    }
-    else
-    {
-        myDir = dir;
-    }
-    /* Directly convert path to native OS path separators */
-    QString result = QDir::toNativeSeparators(QFileDialog::getOpenFileName(parent, caption, myDir, filter, &selectedFilter));
+    const QString result = QDir::toNativeSeparators(
+        QFileDialog::getOpenFileName(parent, caption, fileDialogDirectory(dir), filter, &selectedFilter));
 
     if(selectedSuffixOut)
     {
         *selectedSuffixOut = ExtractFirstSuffixFromFilter(selectedFilter);
-        ;
     }
     return result;
 }
@@ -616,14 +576,11 @@ void openConfigfile()
     configFile.close();
 
     /* Open dash.conf with the associated application */
-    if (fs::exists(pathConfig)) {
-        // Workaround for macOS-specific behavior; see #15409.
-        if (!QDesktopServices::openUrl(QUrl::fromLocalFile(PathToQString(pathConfig)))) {
+    if (fs::exists(pathConfig) && !QDesktopServices::openUrl(QUrl::fromLocalFile(PathToQString(pathConfig)))) {
 #ifdef Q_OS_MACOS
-            QProcess::startDetached("/usr/bin/open", QStringList{"-t", PathToQString(pathConfig)});
+        // Workaround for macOS-specific behavior; see #15409.
+        QProcess::startDetached("/usr/bin/open", QStringList{"-t", PathToQString(pathConfig)});
 #endif
-            return;
-        }
     }
 }
 
@@ -945,8 +902,6 @@ void loadStyleSheet(bool fForceUpdate)
                 QVector<Replacement> replacements;
                 for (const auto& m : matches) {
                     const QString openTag = m.captured(1);
-                    const QString inner = m.captured(2);
-                    Q_UNUSED(inner);
                     // Remove entire block if OS doesn't match, otherwise drop only the tags
                     if (!openTag.contains(QString::fromStdString(platformName))) {
                         replacements.push_back({m.capturedStart(0), m.capturedEnd(0), QString()});
@@ -1003,9 +958,7 @@ QString getActiveTheme()
 
 bool dashThemeActive()
 {
-    QSettings settings;
-    QString theme = settings.value("theme", defaultTheme).toString();
-    return theme != traditionalTheme;
+    return getActiveTheme() != traditionalTheme;
 }
 
 void loadTheme(bool fForce)
@@ -1343,10 +1296,6 @@ bool HasPixmap(const QLabel* label)
 
 QImage GetImage(const QLabel* label)
 {
-    if (!HasPixmap(label)) {
-        return QImage();
-    }
-
     return label->pixmap(Qt::ReturnByValue).toImage();
 }
 

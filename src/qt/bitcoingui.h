@@ -84,9 +84,7 @@ public:
 #ifdef ENABLE_WALLET
     void setWalletController(WalletController* wallet_controller, bool show_loading_minimized);
     WalletController* getWalletController();
-#endif
 
-#ifdef ENABLE_WALLET
     /** Set the wallet model.
         The wallet model represents a bitcoin wallet, and offers access to the list of transactions, address book and sending
         functionality.
@@ -186,7 +184,6 @@ private:
     QAction* m_wallet_selector_action = nullptr;
     QAction* m_mask_values_action{nullptr};
     QAction* m_migrate_wallet_action{nullptr};
-    QMenu* m_migrate_wallet_menu{nullptr};
     QAction* m_zoom_in_action{nullptr};
     QAction* m_zoom_out_action{nullptr};
     QAction* m_zoom_reset_action{nullptr};
@@ -439,15 +436,12 @@ public:
     void setOptionsModel(OptionsModel *optionsModel);
 
 protected:
-    /** So that it responds to left-button clicks */
     void mousePressEvent(QMouseEvent *event) override;
 
 private:
     OptionsModel* optionsModel{nullptr};
     QMenu* menu{nullptr};
 
-    /** Shows context menu with Display Unit options by the mouse coordinates */
-    void onDisplayUnitsClicked(const QPoint& point);
     /** Creates context menu, its actions, and wires up all the relevant signals for mouse events. */
     void createContextMenu();
 
