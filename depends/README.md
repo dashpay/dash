@@ -86,7 +86,7 @@ The following can be set when running make: `make FOO=bar`
 - `NO_BDB`: Don't download/build/cache BerkeleyDB
 - `NO_SQLITE`: Don't download/build/cache SQLite
 - `NO_USDT`: Don't download/build/cache packages needed for enabling USDT tracepoints
-- `MULTIPROCESS`: build libmultiprocess (experimental, requires cmake)
+- `MULTIPROCESS`: Build libmultiprocess (experimental)
 - `PLATFORM_GUI`: build the Rust toolchain and `dash-sdk-cxx` (the Dash Platform SDK's C++ binding) needed for
   `-DENABLE_PLATFORM_GUI=ON` (which the toolchain file then sets unless the GUI or wallet is off); cannot be combined with `NO_QT`
   or `NO_WALLET`. Not supported in Guix or release builds (the build refuses `GUIX_ENVIRONMENT`); CI builds and

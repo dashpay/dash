@@ -68,6 +68,12 @@
 
 #include <math.h>
 
+TRACEPOINT_SEMAPHORE(net, closed_connection);
+TRACEPOINT_SEMAPHORE(net, evicted_inbound_connection);
+TRACEPOINT_SEMAPHORE(net, inbound_connection);
+TRACEPOINT_SEMAPHORE(net, outbound_connection);
+TRACEPOINT_SEMAPHORE(net, outbound_message);
+
 /** Maximum number of block-relay-only anchor connections */
 static constexpr size_t MAX_BLOCK_RELAY_ONLY_ANCHORS = 2;
 static_assert (MAX_BLOCK_RELAY_ONLY_ANCHORS <= static_cast<size_t>(MAX_BLOCK_RELAY_ONLY_CONNECTIONS), "MAX_BLOCK_RELAY_ONLY_ANCHORS must not exceed MAX_BLOCK_RELAY_ONLY_CONNECTIONS.");
@@ -566,6 +572,14 @@ void CNode::CloseSocketDisconnect(CConnman* connman)
 
     LogPrint(BCLog::NET, "disconnecting peer=%d\n", id);
     m_sock.reset();
+
+    TRACEPOINT(net, closed_connection,
+        GetId(),
+        m_addr_name.c_str(),
+        ConnectionTypeAsString().c_str(),
+        ConnectedThroughNetwork(),
+        Ticks<std::chrono::seconds>(m_connected));
+
     m_i2p_sam_session.reset();
 
     ::g_stats_client->inc("peers.disconnect", 1.0f);
@@ -1884,6 +1898,12 @@ bool CConnman::AttemptToEvictConnection()
     }
     return WithNodeMutable(*node_id_to_evict, [](CNode* pnode){
         LogPrint(BCLog::NET_NETCONN, "selected %s connection for eviction peer=%d; disconnecting\n", pnode->ConnectionTypeAsString(), pnode->GetId());
+        TRACEPOINT(net, evicted_inbound_connection,
+            pnode->GetId(),
+            pnode->m_addr_name.c_str(),
+            pnode->ConnectionTypeAsString().c_str(),
+            pnode->ConnectedThroughNetwork(),
+            Ticks<std::chrono::seconds>(pnode->m_connected));
         pnode->fDisconnect = true;
         // Nothing is owed to an evicted peer, so skip the linger: until its socket is closed it still counts as
         // inbound, and every connection accepted in the meantime would evict one more peer than needed.
@@ -2044,6 +2064,13 @@ void CConnman::CreateNodeFromAcceptedSocket(std::unique_ptr<Sock>&& sock,
     } else {
         LogPrint(BCLog::NET_NETCONN, "connection accepted, peer=%d\n", pnode->GetId());
     }
+    TRACEPOINT(net, inbound_connection,
+        pnode->GetId(),
+        pnode->m_addr_name.c_str(),
+        pnode->ConnectionTypeAsString().c_str(),
+        pnode->ConnectedThroughNetwork(),
+        GetNodeCount(ConnectionDirection::In));
+
     {
         LOCK(pnode->m_sock_mutex);
         if (m_edge_trig_events) {
@@ -3747,6 +3774,14 @@ void CConnman::OpenNetworkConnection(const CAddress& addrConnect, bool fCountFai
         // update connection count by network
         if (pnode->IsManualOrFullOutboundConn()) ++m_network_conn_counts[pnode->addr.GetNetwork()];
     }
+
+    TRACEPOINT(net, outbound_connection,
+        pnode->GetId(),
+        pnode->m_addr_name.c_str(),
+        pnode->ConnectionTypeAsString().c_str(),
+        pnode->ConnectedThroughNetwork(),
+        GetNodeCount(ConnectionDirection::Out));
+
     {
         if (m_edge_trig_events) {
             LOCK(pnode->m_sock_mutex);
@@ -4942,7 +4977,7 @@ void CConnman::PushMessage(CNode* pnode, CSerializedNetMsg&& msg)
         CaptureMessage(pnode->addr, msg.m_type, msg.data, /*is_incoming=*/false);
     }
 
-    TRACE6(net, outbound_message,
+    TRACEPOINT(net, outbound_message,
         pnode->GetId(),
         pnode->m_addr_name.c_str(),
         pnode->ConnectionTypeAsString().c_str(),
