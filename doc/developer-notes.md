@@ -1322,6 +1322,8 @@ Current subtrees include:
   - Upstream at https://github.com/dashpay/bls24 (branch `main`) ; maintained by Dash Core contributors. BLS signatures
     on the curve BLS24-509: the encodings, the signature scheme, proofs of possession and the threshold operations,
     with the test vectors and the reference script that writes them.
+  - src/bls computes on this curve with src/blst and takes from here only the numbers modulo the group order
+    (`bls24/fr.h`). The rest is what the unit tests compare it with.
   - This subtree is the interim source of BLS24-509 for Dash Core. The long-term source is
     https://github.com/dashpay/base-sdk , which Dash Core cannot consume yet; the subtree lets the code that uses the
     curve be merged and tested until it can.

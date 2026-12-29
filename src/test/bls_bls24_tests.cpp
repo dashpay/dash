@@ -17,6 +17,8 @@
 #include <uint256.h>
 #include <util/strencodings.h>
 
+#include <bls24/bls24.h>
+
 #include <boost/test/unit_test.hpp>
 
 #include <algorithm>
@@ -552,6 +554,64 @@ BOOST_AUTO_TEST_CASE(worker_builds_a_quorum)
     BOOST_CHECK(worker.BuildQuorumVerificationVector(bad_vvecs) == nullptr);
     BOOST_CHECK(!CBLS24PublicKey::VerifyKeyShares(bad_vvecs, Span{received}.first(2), ids[1]));
     threads.Stop();
+}
+
+// src/bls computes with blst, and src/bls24 with RELIC
+BOOST_AUTO_TEST_CASE(results_are_those_of_an_independent_library)
+{
+    constexpr size_t THRESHOLD{10}; // more pairs than one Miller loop takes
+    std::vector<CBLS24SecretKey> sks;
+    std::vector<CBLS24PublicKey> pks;
+    std::vector<CBLSId> ids;
+    std::vector<uint256> id_hashes, hashes;
+    std::vector<CBLS24Signature> sigs, shares;
+    std::vector<bls24::G1> lib_shares(THRESHOLD);
+    std::vector<bls24::G2> lib_pks(THRESHOLD);
+    std::vector<const bls24::G1*> lib_share_ptrs;
+    std::vector<const bls24::G2*> lib_pk_ptrs;
+    const uint256 hash{InsecureRand256()};
+    for (size_t i{0}; i < THRESHOLD; ++i) {
+        sks.emplace_back().MakeNewKey();
+        pks.push_back(sks[i].GetPublicKey());
+        hashes.push_back(InsecureRand256());
+        sigs.push_back(sks[i].Sign(hashes[i]));
+        ids.emplace_back(id_hashes.emplace_back(InsecureRand256()));
+
+        BOOST_REQUIRE(lib_pks[i].Decode(pks[i].ToBytes()));
+        BOOST_CHECK(lib_pks[i] == bls24::PublicKeyOf(sks[i].ToBytes().data()));
+        bls24::G1 lib_sig;
+        BOOST_REQUIRE(lib_sig.Decode(sigs[i].ToBytes()));
+        BOOST_CHECK(lib_sig == bls24::Sign(sks[i].ToBytes().data(), hashes[i]));
+        lib_pk_ptrs.push_back(&lib_pks[i]);
+    }
+
+    for (size_t i{0}; i < THRESHOLD; ++i) {
+        CBLS24SecretKey sk_share;
+        CBLS24PublicKey pk_share;
+        BOOST_REQUIRE(sk_share.SecretKeyShare(sks, ids[i]) && pk_share.PublicKeyShare(pks, ids[i]));
+        shares.push_back(sk_share.Sign(hash));
+        BOOST_REQUIRE(lib_shares[i].Decode(shares[i].ToBytes()));
+        lib_share_ptrs.push_back(&lib_shares[i]);
+        bls24::G2 lib_pk_share, decoded;
+        BOOST_REQUIRE(bls24::PublicKeyShare(lib_pk_share, lib_pk_ptrs, id_hashes[i]));
+        BOOST_CHECK(decoded.Decode(pk_share.ToBytes()) && decoded == lib_pk_share);
+    }
+    // Fewer shares than the threshold too, which are the shares of another polynomial
+    for (const size_t count : {THRESHOLD, THRESHOLD - 1, size_t{2}}) {
+        CBLS24Signature recovered;
+        BOOST_REQUIRE(recovered.Recover(Span{shares}.first(count), Span{ids}.first(count)));
+        bls24::G1 lib_recovered, decoded;
+        BOOST_REQUIRE(bls24::Recover(lib_recovered, std::span{lib_share_ptrs}.first(count),
+                                     std::vector<uint256>(id_hashes.begin(), id_hashes.begin() + count)));
+        BOOST_CHECK(decoded.Decode(recovered.ToBytes()) && decoded == lib_recovered);
+    }
+
+    // One pair, a full Miller loop, and more
+    for (const size_t count : {size_t{1}, size_t{8}, THRESHOLD}) {
+        const auto sum{CBLS24Signature::AggregateInsecure(Span{sigs}.first(count))};
+        BOOST_CHECK(sum.VerifyInsecureAggregated(Span{pks}.first(count), Span{hashes}.first(count)));
+        BOOST_CHECK(!sigs[1].VerifyInsecureAggregated(Span{pks}.first(count), Span{hashes}.first(count)));
+    }
 }
 
 BOOST_AUTO_TEST_SUITE_END()

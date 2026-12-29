@@ -629,18 +629,20 @@ if(BUILD_FUZZ_BINARY)
   add_subdirectory(test/fuzz)
 endif()
 
-# Programs that contain the BLS worker contain the BLS24-509 library, and with
-# it RELIC and the RFC 4634 SHA-2 code, whose notices have to come with it.
-install(FILES
-    bls24/COPYING
-    bls24/LICENSES.md
-  DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/bls24
-)
-install(FILES
-    bls24/relic/COPYRIGHT
-    bls24/relic/LICENSE.Apache-2.0
-  DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/bls24/relic
-)
+if(BUILD_BENCH OR BUILD_TESTS)
+  # The tests and the benchmarks contain RELIC and the RFC 4634 SHA-2 code of
+  # the BLS24-509 library, whose notices have to come with them.
+  install(FILES
+      bls24/COPYING
+      bls24/LICENSES.md
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/bls24
+  )
+  install(FILES
+      bls24/relic/COPYRIGHT
+      bls24/relic/LICENSE.Apache-2.0
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/bls24/relic
+  )
+endif()
 
 
 install(TARGETS ${installable_targets}
