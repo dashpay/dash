@@ -301,13 +301,19 @@ bool LegacyScriptPubKeyMan::Encrypt(const CKeyingMaterial& master_key, WalletBat
 
 util::Result<CTxDestination> LegacyScriptPubKeyMan::GetReservedDestination(bool internal, int64_t& index, CKeyPool& keypool)
 {
+    return GetReservedDestination(internal, index, keypool, /*top_up=*/true);
+}
+
+util::Result<CTxDestination> LegacyScriptPubKeyMan::GetReservedDestination(bool internal, int64_t& index,
+                                                                           CKeyPool& keypool, bool top_up)
+{
     LOCK(cs_KeyStore);
     if (!CanGetAddresses(internal)) {
         return util::Error{_("Error: Keypool ran out, please call keypoolrefill first")};
     }
 
     // Fill-up keypool if needed
-    TopUp();
+    if (top_up || (internal ? setInternalKeyPool : setExternalKeyPool).empty()) TopUp();
 
     if (!ReserveKeyFromKeyPool(index, keypool, internal)) {
         return util::Error{_("Error: Keypool ran out, please call keypoolrefill first")};
@@ -1497,6 +1503,9 @@ bool LegacyScriptPubKeyMan::TopUpInner(unsigned int kpSize)
         const int64_t total_missing = missingInternal + missingExternal;
         if (total_missing == 0) return true;
 
+        WalletBatch batch(m_storage.GetDatabase());
+        if (!batch.TxnBegin()) return false;
+
         constexpr int64_t PROGRESS_REPORT_INTERVAL = 1; // in seconds
         const bool should_show_progress = total_missing > 100;
         const std::string strMsg = _("Topping up keypool…").translated;
@@ -1509,8 +1518,6 @@ bool LegacyScriptPubKeyMan::TopUpInner(unsigned int kpSize)
 
         bool fInternal = false;
         int64_t current_index{0};
-        WalletBatch batch(m_storage.GetDatabase());
-        if (!batch.TxnBegin()) return false;
 
         for (current_index = 0; current_index < total_missing; ++current_index) {
             if (current_index == missingExternal) {
@@ -1569,20 +1576,23 @@ void LegacyScriptPubKeyMan::AddKeypoolPubkeyWithDB(const CPubKey& pubkey, const 
     m_pool_key_to_index[pubkey.GetID()] = index;
 }
 
-void LegacyScriptPubKeyMan::KeepDestination(int64_t nIndex)
+void LegacyScriptPubKeyMan::KeepDestination(int64_t nIndex) { KeepDestinations({nIndex}); }
+
+void LegacyScriptPubKeyMan::KeepDestinations(const std::vector<int64_t>& indexes)
 {
     // Remove from key pool
-    {
-        LOCK(cs_KeyStore);
-        WalletBatch batch(m_storage.GetDatabase());
+    LOCK(cs_KeyStore);
+    WalletBatch batch(m_storage.GetDatabase());
+    for (const int64_t nIndex : indexes) {
+        // Each erase is a transaction of its own, so one that fails does not bring back the other keys
         bool erased = batch.ErasePool(nIndex);
         m_storage.KeepDestinationCallback(erased);
         CPubKey pubkey;
         bool have_pk = GetPubKey(m_index_to_reserved_key.at(nIndex), pubkey);
         assert(have_pk);
         m_index_to_reserved_key.erase(nIndex);
+        WalletLogPrintf("keypool keep %d\n", nIndex);
     }
-    WalletLogPrintf("keypool keep %d\n", nIndex);
 }
 
 void LegacyScriptPubKeyMan::ReturnDestination(int64_t nIndex, bool fInternal, const CTxDestination&)

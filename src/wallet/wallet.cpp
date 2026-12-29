@@ -3095,13 +3095,25 @@ util::Result<void> ReserveDestination::ReserveAll(std::vector<ReserveDestination
         return util::Error{Untranslated("Destinations of different wallets")};
     }
 
-    auto* desc_man = dynamic_cast<DescriptorScriptPubKeyMan*>(dests.front()->pwallet->GetScriptPubKeyMan(/*internal=*/false));
-    if (!desc_man) {
-        for (ReserveDestination* dest : dests) {
-            if (auto res{dest->GetReservedDestination(/*internal=*/false)}; !res) return util::Error{util::ErrorString(res)};
+    ScriptPubKeyMan* spk_man{dests.front()->pwallet->GetScriptPubKeyMan(/*internal=*/false)};
+    if (auto* legacy_man = dynamic_cast<LegacyScriptPubKeyMan*>(spk_man)) {
+        for (size_t i = 0; i < dests.size(); ++i) {
+            // Leaves the same keypool as filling it up for every key. Larger steps would show a progress dialog.
+            const bool top_up{i % 100 == 0 || i + 1 == dests.size()};
+            int64_t index;
+            CKeyPool keypool;
+            auto address{legacy_man->GetReservedDestination(/*internal=*/false, index, keypool, top_up)};
+            if (!address) return util::Error{util::ErrorString(address)};
+            dests[i]->m_spk_man = legacy_man;
+            dests[i]->nIndex = index;
+            dests[i]->address = *address;
+            dests[i]->fInternal = keypool.fInternal;
         }
         return {};
     }
+
+    auto* desc_man = dynamic_cast<DescriptorScriptPubKeyMan*>(spk_man);
+    if (!desc_man) return util::Error{_("Error: No addresses available.")};
 
     int64_t index;
     auto addresses{desc_man->GetReservedDestinations(dests.size(), index)};
@@ -3112,6 +3124,20 @@ util::Result<void> ReserveDestination::ReserveAll(std::vector<ReserveDestination
         dests[i]->address = addresses->at(i);
     }
     return {};
+}
+
+void ReserveDestination::KeepAll(const std::vector<ReserveDestination*>& dests)
+{
+    std::map<LegacyScriptPubKeyMan*, std::vector<int64_t>> legacy_indexes;
+    for (ReserveDestination* dest : dests) {
+        if (auto* legacy_man = dynamic_cast<LegacyScriptPubKeyMan*>(dest->m_spk_man); legacy_man && dest->nIndex != -1) {
+            legacy_indexes[legacy_man].push_back(dest->nIndex);
+            dest->nIndex = -1;
+        }
+        dest->KeepDestination();
+    }
+    for (const auto& [legacy_man, indexes] : legacy_indexes)
+        legacy_man->KeepDestinations(indexes);
 }
 
 void ReserveDestination::KeepDestination()
