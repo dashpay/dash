@@ -75,7 +75,8 @@ static const int ASSET_UNLOCK_INV_VERSION = 70242;
 //! Maximum length of a protocol message was increased from 3 MiB to 9 MiB in this version
 static const int INCREASE_MAX_MESSAGE_LENGTH_VERSION = 70243;
 
-//! Transactions are sent with their witnesses to a peer that asks for them with MSG_WITNESS_FLAG (dashpay/dips#203)
+//! Transactions are sent with their witnesses to a peer that asks for them with MSG_WITNESS_FLAG, and getwtxids, wtxids,
+//! getwitnesses and witnesses give the witnesses of a block, which is sent without them (dashpay/dips#203)
 //! Versions 70244 to 70299 are left to the releases before the one that activates pqai
 static const int WITNESS_VERSION = 70300;
 

@@ -48,6 +48,15 @@ public:
     }
 };
 
+/** Transactions of a block, by index. A getwitnesses message is one, wtxids and witnesses messages begin with one and
+ *  go on with a hash or an entry for each index (dashpay/dips#203). */
+struct BlockTxIndexes {
+    uint256 block_hash;
+    std::vector<uint32_t> indexes;
+
+    SERIALIZE_METHODS(BlockTxIndexes, obj) { READWRITE(obj.block_hash, Using<VectorFormatter<DifferenceFormatter>>(obj.indexes)); }
+};
+
 class BlockTransactionsRequest {
 public:
     // A BlockTransactionsRequest message
