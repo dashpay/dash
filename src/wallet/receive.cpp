@@ -193,9 +193,9 @@ CAmount CachedTxGetAvailableCredit(const CWallet& wallet, const CWalletTx& wtx, 
 }
 
 void CachedTxGetAmounts(const CWallet& wallet, const CWalletTx& wtx,
-                        std::list<COutputEntry>& listReceived,
-                        std::list<COutputEntry>& listSent, CAmount& nFee, const isminefilter& filter,
-                        bool include_change)
+                  std::list<COutputEntry>& listReceived,
+                  std::list<COutputEntry>& listSent, CAmount& nFee, const isminefilter& filter,
+                  bool include_change)
 {
     nFee = 0;
     listReceived.clear();

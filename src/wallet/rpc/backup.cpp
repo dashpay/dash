@@ -863,7 +863,7 @@ RPCHelpMan dumpprivkey()
     if (!IsValidDestination(dest)) {
         throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Invalid Dash address");
     }
-    const PKHash *pkhash= std::get_if<PKHash>(&dest);
+    const PKHash *pkhash = std::get_if<PKHash>(&dest);
     if (!pkhash) {
         throw JSONRPCError(RPC_TYPE_ERROR, "Address does not refer to a key");
     }
@@ -1333,11 +1333,11 @@ static UniValue ProcessImportDescriptor(ImportData& import_data, std::map<CKeyID
         std::vector<CScript> scripts_temp;
         parsed_desc->Expand(i, keys, scripts_temp, out_keys);
         std::copy(scripts_temp.begin(), scripts_temp.end(), std::inserter(script_pub_keys, script_pub_keys.end()));
-        for (const auto& key_pair: out_keys.pubkeys) {
+        for (const auto& key_pair : out_keys.pubkeys) {
             ordered_pubkeys.push_back(key_pair.first);
         }
 
-        for (const auto& x: out_keys.scripts) {
+        for (const auto& x : out_keys.scripts) {
             import_data.import_scripts.emplace(x.second);
         }
 
@@ -1816,8 +1816,9 @@ static UniValue ProcessDescriptorImport(CWallet& wallet, const UniValue& data, c
     return result;
 }
 
-RPCHelpMan importdescriptors() {
-            return RPCHelpMan{"importdescriptors",
+RPCHelpMan importdescriptors()
+{
+    return RPCHelpMan{"importdescriptors",
                 "\nImport descriptors. This will trigger a rescan of the blockchain based on the earliest timestamp of all descriptors being imported. Requires a new wallet backup.\n"
             "\nNote: This call can take over an hour to complete if using an early timestamp; during that time, other rpc calls\n"
             "may report that the imported keys, addresses or scripts exist but related transactions are still missing.\n"

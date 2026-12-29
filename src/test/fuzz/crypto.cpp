@@ -115,7 +115,7 @@ FUZZ_TARGET(crypto)
                         data.resize(SHA3_256::OUTPUT_SIZE);
                         sha3.Finalize(data);
                     });
-                });
+            });
     }
     if (fuzzed_data_provider.ConsumeBool()) {
         uint64_t state[25];

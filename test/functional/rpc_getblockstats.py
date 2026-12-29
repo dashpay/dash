@@ -32,7 +32,6 @@ class GetblockstatsTest(BitcoinTestFramework):
                             action='store', metavar='FILE',
                             help='Test data file')
 
-    # def set_test_params(self):
     def set_test_params(self):
         self.num_nodes = 1
         self.setup_clean_chain = True

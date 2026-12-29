@@ -289,7 +289,10 @@ class DescribeAddressVisitor
 public:
     explicit DescribeAddressVisitor() = default;
 
-    UniValue operator()(const CNoDestination &dest) const { return UniValue(UniValue::VOBJ); }
+    UniValue operator()(const CNoDestination& dest) const
+    {
+        return UniValue(UniValue::VOBJ);
+    }
 
     UniValue operator()(const PubKeyDestination& dest) const
     {
@@ -309,7 +312,8 @@ public:
         return obj;
     }
 
-    UniValue operator()(const ScriptHash &scriptID) const {
+    UniValue operator()(const ScriptHash& scriptID) const
+    {
         UniValue obj(UniValue::VOBJ);
         obj.pushKV("isscript", true);
         return obj;

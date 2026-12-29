@@ -88,7 +88,7 @@ parser_signtx.set_defaults(func=signtx)
 if not sys.stdin.isatty():
     buffer = sys.stdin.read()
     if buffer and buffer.rstrip() != "":
-       sys.argv.extend(buffer.rstrip().split(" "))
+        sys.argv.extend(buffer.rstrip().split(" "))
 
 args = parser.parse_args()
 

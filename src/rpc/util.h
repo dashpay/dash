@@ -458,9 +458,9 @@ public:
      * The Type passed to this helper must match the corresponding RPCArg::Type.
      *
      * @return For integral and floating-point types, a std::optional<Type> is returned.
-    *          For other types, a Type* pointer to the argument is returned. If the
-    *          argument is not provided, std::nullopt or a null pointer is returned.
-    *
+     *          For other types, a Type* pointer to the argument is returned. If the
+     *          argument is not provided, std::nullopt or a null pointer is returned.
+     *
      * @see Arg for handling arguments that are required or have a default value.
      */
     template <typename R>

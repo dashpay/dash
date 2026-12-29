@@ -530,9 +530,9 @@ class ImportMultiTest(BitcoinTestFramework):
                               warnings=["Some private keys are missing, outputs will be considered watchonly. If this is intentional, specify the watchonly flag."])
         self.log.info("Should not treat individual keys from the imported bare multisig as watchonly")
         test_address(self.nodes[1],
-                         key1.p2pkh_addr,
-                         ismine=False,
-                         iswatchonly=False)
+                     key1.p2pkh_addr,
+                     ismine=False,
+                     iswatchonly=False)
 
         # Import pubkeys with key origin info
         self.log.info("Addresses should have hd keypath and master key id after import with key origin")

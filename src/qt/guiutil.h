@@ -36,7 +36,7 @@ class SendCoinsRecipient;
 
 namespace interfaces
 {
-class Node;
+    class Node;
 }
 
 QT_BEGIN_NAMESPACE

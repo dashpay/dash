@@ -19,7 +19,6 @@ from test_framework.util import (
 class MerkleBlockTest(BitcoinTestFramework):
     def set_test_params(self):
         self.num_nodes = 2
-        # Nodes 0/1 are "wallet" nodes, Nodes 2/3 are used for testing
         self.extra_args = [
             [],
             ["-txindex"],

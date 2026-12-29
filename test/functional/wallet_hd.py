@@ -46,8 +46,8 @@ class WalletHDTest(BitcoinTestFramework):
 
         # create an internal key
         change_addr = self.nodes[1].getrawchangeaddress()
-        change_addrV= self.nodes[1].getaddressinfo(change_addr)
-        assert_equal(change_addrV["hdkeypath"], f"m/44{hardened}/1{hardened}/0{hardened}/1/0") #first internal child key
+        change_addrV = self.nodes[1].getaddressinfo(change_addr)
+        assert_equal(change_addrV["hdkeypath"], f"m/44{hardened}/1{hardened}/0{hardened}/1/0")  # first internal child key
 
         # Import a non-HD private key in the HD wallet
         non_hd_add = 'yLU9vxiAWUdiKKxn6EazLDFq9WXrK2T7RP'
@@ -75,8 +75,8 @@ class WalletHDTest(BitcoinTestFramework):
 
         # create an internal key (again)
         change_addr = self.nodes[1].getrawchangeaddress()
-        change_addrV= self.nodes[1].getaddressinfo(change_addr)
-        assert_equal(change_addrV["hdkeypath"], f"m/44{hardened}/1{hardened}/0{hardened}/1/1") #second internal child key
+        change_addrV = self.nodes[1].getaddressinfo(change_addr)
+        assert_equal(change_addrV["hdkeypath"], f"m/44{hardened}/1{hardened}/0{hardened}/1/1")  # second internal child key
 
         self.sync_all()
         assert_equal(self.nodes[1].getbalance(), NUM_HD_ADDS + 1)
@@ -101,7 +101,7 @@ class WalletHDTest(BitcoinTestFramework):
         for i in range(1, NUM_HD_ADDS + 1):
             hd_add_2 = self.nodes[1].getnewaddress()
             hd_info_2 = self.nodes[1].getaddressinfo(hd_add_2)
-            assert_equal(hd_info_2["hdkeypath"], f"m/44{hardened}/1{hardened}/0{hardened}/0/"+str(i))
+            assert_equal(hd_info_2["hdkeypath"], f"m/44{hardened}/1{hardened}/0{hardened}/0/" + str(i))
             assert_equal(hd_info_2["hdmasterfingerprint"], hd_fingerprint)
         assert_equal(hd_add, hd_add_2)
         self.connect_nodes(0, 1)
@@ -289,4 +289,4 @@ class WalletHDTest(BitcoinTestFramework):
 
 
 if __name__ == '__main__':
-    WalletHDTest().main ()
+    WalletHDTest().main()

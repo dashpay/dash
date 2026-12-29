@@ -127,7 +127,7 @@ class WalletTest(BitcoinTestFramework):
         assert_equal({}, self.nodes[0].listaddressbalances(501))
 
         # Send 490 BTC from 0 to 1 and 960 BTC from 1 to 0.
-        txs = create_transactions(self.nodes[0], self.nodes[1].getnewaddress(), 490 , [Decimal('0.01')])
+        txs = create_transactions(self.nodes[0], self.nodes[1].getnewaddress(), 490, [Decimal('0.01')])
         self.nodes[0].sendrawtransaction(txs[0]['hex'])
         self.nodes[1].sendrawtransaction(txs[0]['hex'])  # sending on both nodes is faster than waiting for propagation
 

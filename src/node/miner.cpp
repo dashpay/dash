@@ -87,7 +87,7 @@ BlockAssembler::BlockAssembler(Chainstate& chainstate, const NodeContext& node, 
 void ApplyArgsManOptions(const ArgsManager& args, BlockAssembler::Options& options)
 {
     // Block resource limits
-    options.nBlockMaxSize  = args.GetIntArg("-blockmaxsize", options.nBlockMaxSize);
+    options.nBlockMaxSize = args.GetIntArg("-blockmaxsize", options.nBlockMaxSize);
     options.block_max_size_set = options.block_max_size_set || args.IsArgSet("-blockmaxsize");
     if (const auto blockmintxfee{args.GetArg("-blockmintxfee")}) {
         if (const auto parsed{ParseMoney(*blockmintxfee)}) options.blockMinFeeRate = CFeeRate{*parsed};

@@ -102,8 +102,7 @@ void ReceiveRequestDialog::setInfo(const SendCoinsRecipient &_info)
 
 void ReceiveRequestDialog::updateDisplayUnit()
 {
-    if(!model)
-        return;
+    if (!model) return;
     ui->amount_content->setText(BitcoinUnits::formatWithUnit(model->getOptionsModel()->getDisplayUnit(), info.amount));
 }
 

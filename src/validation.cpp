@@ -1062,7 +1062,7 @@ bool MemPoolAccept::PreChecks(ATMPArgs& args, Workspace& ws)
     // reorg to be marked earlier than any child txs that were already in the mempool.
     const uint64_t entry_sequence = bypass_limits ? 0 : m_pool.GetSequence();
     entry.reset(new CTxMemPoolEntry(ptx, ws.m_base_fees, nAcceptTime, m_active_chainstate.m_chain.Height(), entry_sequence,
-            fSpendsCoinbase, nSigOps, lock_points.value()));
+                                    fSpendsCoinbase, nSigOps, lock_points.value()));
     ws.m_vsize = entry->GetTxSize();
 
     if (nSigOps > MAX_STANDARD_TX_SIGOPS)
@@ -1177,7 +1177,7 @@ bool MemPoolAccept::PackageMempoolChecks(const std::vector<CTransactionRef>& txn
         // This is a package-wide error, separate from an individual transaction error.
         return package_state.Invalid(PackageValidationResult::PCKG_POLICY, "package-mempool-limits", util::ErrorString(result).original);
     }
-   return true;
+    return true;
 }
 
 bool MemPoolAccept::CheckPackageAssetUnlockEvictions(const std::vector<CTransactionRef>& txns,
@@ -1595,7 +1595,7 @@ PackageMempoolAcceptResult MemPoolAccept::AcceptMultipleTransactions(const std::
         if (!PolicyScriptChecks(args, ws)) {
             // Exit early to avoid doing pointless work. Update the failed tx result; the rest are unfinished.
             package_state.Invalid(PackageValidationResult::PCKG_TX, "transaction failed");
-            results.emplace(ws.m_ptx -> GetHash(), MempoolAcceptResult::Failure(ws.m_state));
+            results.emplace(ws.m_ptx->GetHash(), MempoolAcceptResult::Failure(ws.m_state));
             return PackageMempoolAcceptResult(package_state, std::move(results));
         }
         if (args.m_test_accept) {
@@ -2078,12 +2078,12 @@ void CoinsViews::InitCache()
 }
 
 Chainstate::Chainstate(CTxMemPool* mempool,
-                         BlockManager& blockman,
-                         ChainstateManager& chainman,
-                         std::unique_ptr<EvoChainState> evo,
-                         const chainlock::Chainlocks& chainlocks,
-                         llmq::CInstantSendManager* isman,
-                         std::optional<uint256> from_snapshot_blockhash)
+                       BlockManager& blockman,
+                       ChainstateManager& chainman,
+                       std::unique_ptr<EvoChainState> evo,
+                       const chainlock::Chainlocks& chainlocks,
+                       llmq::CInstantSendManager* isman,
+                       std::optional<uint256> from_snapshot_blockhash)
     : m_mempool(mempool),
       m_evoDb{*Assert(evo)->evodb},
       m_evo{std::move(evo)},
@@ -2250,8 +2250,8 @@ void Chainstate::ConflictingChainFound(CBlockIndex* pindexNew)
 }
 
 // Same as InvalidChainFound, above, except not called directly from InvalidateBlock,
-// which does its own setBlockIndexCandidates manageent.
-void Chainstate::InvalidBlockFound(CBlockIndex *pindex, const BlockValidationState &state)
+// which does its own setBlockIndexCandidates management.
+void Chainstate::InvalidBlockFound(CBlockIndex* pindex, const BlockValidationState& state)
 {
     AssertLockHeld(cs_main);
 
@@ -5928,18 +5928,15 @@ try {
     auto dbTx = evoDb.BeginTransaction();
 
     // NOTE: CheckBlockHeader is called by CheckBlock
-    if (!ContextualCheckBlockHeader(block, state, chainstate.m_blockman, chainstate.m_chainman, pindexPrev))
-    {
+    if (!ContextualCheckBlockHeader(block, state, chainstate.m_blockman, chainstate.m_chainman, pindexPrev)) {
         LogError("%s: Consensus::ContextualCheckBlockHeader: %s\n", __func__, state.ToString());
         return false;
     }
-    if (!CheckBlock(block, state, chainparams.GetConsensus(), fCheckPOW, fCheckMerkleRoot))
-    {
+    if (!CheckBlock(block, state, chainparams.GetConsensus(), fCheckPOW, fCheckMerkleRoot)) {
         LogError("%s: Consensus::CheckBlock: %s\n", __func__, state.ToString());
         return false;
     }
-    if (!ContextualCheckBlock(block, state, chainstate.m_chainman, pindexPrev))
-    {
+    if (!ContextualCheckBlock(block, state, chainstate.m_chainman, pindexPrev)) {
         LogError("%s: Consensus::ContextualCheckBlock: %s\n", __func__, state.ToString());
         return false;
     }
@@ -5959,7 +5956,8 @@ try {
 void PruneBlockFilesManual(Chainstate& active_chainstate, int nManualPruneHeight)
 {
     BlockValidationState state;
-    if (!active_chainstate.FlushStateToDisk(state, FlushStateMode::NONE, nManualPruneHeight)) {
+    if (!active_chainstate.FlushStateToDisk(
+            state, FlushStateMode::NONE, nManualPruneHeight)) {
         LogPrintf("%s: failed to flush state (%s)\n", __func__, state.ToString());
     }
 }

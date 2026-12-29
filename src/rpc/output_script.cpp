@@ -259,7 +259,7 @@ static RPCHelpMan deriveaddresses()
                     throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Cannot derive script without private keys");
                 }
 
-                for (const CScript &script : scripts) {
+                for (const CScript& script : scripts) {
                     CTxDestination dest;
                     if (!ExtractDestination(script, dest)) {
                         // ExtractDestination no longer returns true for P2PK since it doesn't have a corresponding address

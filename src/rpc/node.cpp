@@ -1249,7 +1249,7 @@ static RPCHelpMan getindexinfo()
     };
 }
 
-void RegisterNodeRPCCommands(CRPCTable &t)
+void RegisterNodeRPCCommands(CRPCTable& t)
 {
 static const CRPCCommand commands[] =
 { //  category              actor (function)

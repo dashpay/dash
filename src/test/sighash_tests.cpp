@@ -88,7 +88,7 @@ void static RandomScript(CScript &script) {
         script << oplist[InsecureRandRange(std::size(oplist))];
 }
 
-void static RandomTransaction(CMutableTransaction &tx, bool fSingle)
+void static RandomTransaction(CMutableTransaction& tx, bool fSingle)
 {
     tx.nVersion = static_cast<int16_t>(InsecureRandBits(16));
     tx.vin.clear();

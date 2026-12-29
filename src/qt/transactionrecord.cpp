@@ -284,9 +284,7 @@ QList<TransactionRecord> TransactionRecord::decomposeTransaction(interfaces::Nod
                 parts.append(sub);
             }
         }
-    }
-    else
-    {
+    } else {
         //
         // Mixed debit transaction, can't break down payees
         //

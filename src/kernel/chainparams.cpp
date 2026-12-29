@@ -980,9 +980,11 @@ private:
  * Regression test: intended for private networks only. Has minimal difficulty to ensure that
  * blocks can be found instantly.
  */
-class CRegTestParams : public CChainParams {
+class CRegTestParams : public CChainParams
+{
 public:
-    explicit CRegTestParams(const RegTestOptions& opts) {
+    explicit CRegTestParams(const RegTestOptions& opts)
+    {
         m_chain_type = ChainType::REGTEST;
         consensus.is_test_chain = true;
         consensus.nSubsidyHalvingInterval = 150;

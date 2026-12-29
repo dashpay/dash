@@ -191,13 +191,13 @@ void TestAddAddressesToSendBook(interfaces::Node& node)
     search_line->setText("i0");
     QCOMPARE(table_view->model()->rowCount(), 2);
 
-    // Check wilcard "?".
+    // Check wildcard "?".
     search_line->setText("i0?new");
     QCOMPARE(table_view->model()->rowCount(), 0);
     search_line->setText("i0???new");
     QCOMPARE(table_view->model()->rowCount(), 2);
 
-    // Check wilcard "*".
+    // Check wildcard "*".
     search_line->setText("i0*new");
     QCOMPARE(table_view->model()->rowCount(), 2);
     search_line->setText("*");

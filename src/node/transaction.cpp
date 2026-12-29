@@ -18,7 +18,8 @@
 #include <future>
 
 namespace node {
-static TransactionError HandleATMPError(const TxValidationState& state, std::string& err_string_out) {
+static TransactionError HandleATMPError(const TxValidationState& state, std::string& err_string_out)
+{
     err_string_out = state.ToString();
     if (state.IsInvalid()) {
         if (state.GetResult() == TxValidationResult::TX_MISSING_INPUTS) {
@@ -46,7 +47,7 @@ TransactionError BroadcastTransaction(NodeContext& node, const CTransactionRef t
     {
         LOCK(cs_main);
 
-            // If the transaction is already confirmed in the chain, don't do anything
+        // If the transaction is already confirmed in the chain, don't do anything
         // and return early.
         CCoinsViewCache &view = node.chainman->ActiveChainstate().CoinsTip();
         for (size_t o = 0; o < tx->vout.size(); o++) {

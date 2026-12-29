@@ -312,7 +312,7 @@ WalletModel::SendCoinsReturn WalletModel::prepareTransaction(WalletModelTransact
                 return SendCoinsReturn(AmountWithFeeExceedsBalance);
             }
             Q_EMIT message(tr("Send Coins"), QString::fromStdString(util::ErrorString(res).translated),
-                         CClientUIInterface::MSG_ERROR);
+                CClientUIInterface::MSG_ERROR);
             return TransactionCreationFailed;
         }
 

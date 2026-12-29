@@ -780,7 +780,7 @@ class BitcoinTestFramework(metaclass=BitcoinTestMetaClass):
                     # If this node is disconnected between calculating the peer id
                     # and issuing the disconnect, don't worry about it.
                     # This avoids a race condition if we're mass-disconnecting peers.
-                    if e.error['code'] != -29: # RPC_CLIENT_NODE_NOT_CONNECTED
+                    if e.error['code'] != -29:  # RPC_CLIENT_NODE_NOT_CONNECTED
                         raise
 
             # wait to disconnect

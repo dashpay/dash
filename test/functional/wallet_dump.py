@@ -145,7 +145,7 @@ class WalletDumpTest(BitcoinTestFramework):
         addrs = []
         for _ in range(test_addr_count):
             addr = self.nodes[0].getnewaddress()
-            vaddr= self.nodes[0].getaddressinfo(addr) #required to get hd keypath
+            vaddr = self.nodes[0].getaddressinfo(addr)  # required to get hd keypath
             addrs.append(vaddr)
         # Should be a no-op:
         self.nodes[0].keypoolrefill()
@@ -190,7 +190,7 @@ class WalletDumpTest(BitcoinTestFramework):
         assert_equal(found_addr_chg, 0)  # 0 blocks where mined
         assert_equal(found_addr_rsv, 180)  # keypool size (external+internal)
 
-        #encrypt wallet, restart, unlock and dump
+        # encrypt wallet, restart, unlock and dump
         self.nodes[0].encryptwallet('test')
         with WalletUnlock(self.nodes[0], 'test'):
             # Should be a no-op:

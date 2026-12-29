@@ -278,8 +278,7 @@ std::optional<CService> GetLocalAddrForPeer(CNode& node)
             addrLocal.SetIP(node.GetAddrLocal());
         }
     }
-    if (addrLocal.IsRoutable())
-    {
+    if (addrLocal.IsRoutable()) {
         LogPrint(BCLog::NET, "Advertising address %s to peer=%d\n", addrLocal.ToStringAddrPort(), node.GetId());
         return addrLocal;
     }
@@ -2255,7 +2254,7 @@ void CConnman::NotifyNumConnectionsChanged(CMasternodeSync& mn_sync)
     if ((nodes_size > 0 && nPrevNodeCount == 0) || (nodes_size == 0 && nPrevNodeCount > 0)) {
         mn_sync.Reset();
     }
-    if (nodes_size != nPrevNodeCount) {
+    if(nodes_size != nPrevNodeCount) {
         nPrevNodeCount = nodes_size;
         if (m_client_interface) {
             m_client_interface->NotifyNumConnectionsChanged(nodes_size);

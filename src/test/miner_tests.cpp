@@ -470,7 +470,6 @@ void MinerTestingSetup::TestBasicMining(const CScript& scriptPubKey, const std::
             delete del;
         }
         } // is_subsidy_changing
-        // }
     }
 
     CTxMemPool& tx_mempool{MakeMempool()};

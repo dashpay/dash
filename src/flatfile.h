@@ -16,10 +16,7 @@ struct FlatFilePos
     int nFile{-1};
     uint64_t nPos{0};
 
-    SERIALIZE_METHODS(FlatFilePos, obj)
-    {
-        READWRITE(VARINT_MODE(obj.nFile, VarIntMode::NONNEGATIVE_SIGNED), VARINT(obj.nPos));
-    }
+    SERIALIZE_METHODS(FlatFilePos, obj) { READWRITE(VARINT_MODE(obj.nFile, VarIntMode::NONNEGATIVE_SIGNED), VARINT(obj.nPos)); }
 
     FlatFilePos() {}
 

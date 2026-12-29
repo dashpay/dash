@@ -511,20 +511,20 @@ static RPCHelpMan getmininginfo()
 static RPCHelpMan prioritisetransaction()
 {
     return RPCHelpMan{"prioritisetransaction",
-        "Accepts the transaction into mined blocks at a higher (or lower) priority\n",
-        {
-            {"txid", RPCArg::Type::STR_HEX, RPCArg::Optional::NO, "The transaction id."},
-            {"fee_delta", RPCArg::Type::NUM, RPCArg::Optional::NO, "The fee value (in duffs) to add (or subtract, if negative).\n"
-    "                  Note, that this value is not a fee rate. It is a value to modify absolute fee of the TX.\n"
-    "                  The fee is not actually paid, only the algorithm for selecting transactions into a block\n"
-    "                  considers the transaction as it would have paid a higher (or lower) fee."},
-        },
-        RPCResult{
-            RPCResult::Type::BOOL, "", "Returns true"},
-        RPCExamples{
-            HelpExampleCli("prioritisetransaction", "\"txid\" 10000")
-    + HelpExampleRpc("prioritisetransaction", "\"txid\", 10000")
-        },
+                "Accepts the transaction into mined blocks at a higher (or lower) priority\n",
+                {
+                    {"txid", RPCArg::Type::STR_HEX, RPCArg::Optional::NO, "The transaction id."},
+                    {"fee_delta", RPCArg::Type::NUM, RPCArg::Optional::NO, "The fee value (in duffs) to add (or subtract, if negative).\n"
+            "                  Note, that this value is not a fee rate. It is a value to modify absolute fee of the TX.\n"
+            "                  The fee is not actually paid, only the algorithm for selecting transactions into a block\n"
+            "                  considers the transaction as it would have paid a higher (or lower) fee."},
+                },
+                RPCResult{
+                    RPCResult::Type::BOOL, "", "Returns true"},
+                RPCExamples{
+                    HelpExampleCli("prioritisetransaction", "\"txid\" 10000")
+            + HelpExampleRpc("prioritisetransaction", "\"txid\", 10000")
+                },
         [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue
 {
     LOCK(cs_main);
@@ -624,7 +624,7 @@ static RPCHelpMan getblocktemplate()
                 }},
                 {"rules", RPCArg::Type::ARR, RPCArg::Optional::NO, "A list of strings",
                 {
-                        {"str", RPCArg::Type::STR, RPCArg::Optional::OMITTED, "client side supported softfork deployment"},
+                    {"str", RPCArg::Type::STR, RPCArg::Optional::OMITTED, "client side supported softfork deployment"},
                 }},
                 {"longpollid", RPCArg::Type::STR, RPCArg::Optional::OMITTED, "delay processing request until the result would vary significantly from the \"longpollid\" of a prior template"},
                 {"data", RPCArg::Type::STR_HEX, RPCArg::Optional::OMITTED, "proposed block data to check, encoded in hexadecimal; valid only for mode=\"proposal\""},
@@ -657,7 +657,7 @@ static RPCHelpMan getblocktemplate()
                 {RPCResult::Type::STR, "previousblockhash", "The hash of current highest block"},
                 {RPCResult::Type::ARR, "transactions", "contents of non-coinbase transactions that should be included in the next block",
                 {
-                {RPCResult::Type::OBJ, "", "",
+                    {RPCResult::Type::OBJ, "", "",
                     {
                         {RPCResult::Type::STR_HEX, "data", "transaction data encoded in hexadecimal (byte-for-byte)"},
                         {RPCResult::Type::STR_HEX, "hash", "transaction id, shown in byte-reversed hex"},
@@ -1075,9 +1075,9 @@ static RPCHelpMan submitblock()
             RPCResult{"Otherwise", RPCResult::Type::STR, "", "According to BIP22"},
         },
         RPCExamples{
-            HelpExampleCli("submitblock", "\"mydata\"")
-    + HelpExampleRpc("submitblock", "\"mydata\"")
-        },
+                    HelpExampleCli("submitblock", "\"mydata\"")
+            + HelpExampleRpc("submitblock", "\"mydata\"")
+                },
         [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue
 {
     std::shared_ptr<CBlock> blockptr = std::make_shared<CBlock>();

@@ -264,10 +264,10 @@ RPCHelpMan getbalance()
 RPCHelpMan getunconfirmedbalance()
 {
     return RPCHelpMan{"getunconfirmedbalance",
-        "DEPRECATED\nIdentical to getbalances().mine.untrusted_pending\n",
-        {},
-        RPCResult{RPCResult::Type::NUM, "", "The balance"},
-        RPCExamples{""},
+                "DEPRECATED\nIdentical to getbalances().mine.untrusted_pending\n",
+                {},
+                RPCResult{RPCResult::Type::NUM, "", "The balance"},
+                RPCExamples{""},
         [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue
 {
     const std::shared_ptr<const CWallet> pwallet = GetWalletForJSONRPCRequest(request);
@@ -589,7 +589,7 @@ RPCHelpMan listunspent()
                             {RPCResult::Type::BOOL, "spendable", "Whether we have the private keys to spend this output"},
                             {RPCResult::Type::BOOL, "solvable", "Whether we know how to spend this output, ignoring the lack of keys"},
                             {RPCResult::Type::STR, "desc", /*optional=*/true, "(only when solvable) A descriptor for spending this output"},
-                            {RPCResult::Type::BOOL, "reused", /* optional*/ true, "(only present if avoid_reuse is set) Whether this output is reused/dirty (sent to an address that was previously spent from)"},
+                            {RPCResult::Type::BOOL, "reused", /*optional=*/true, "(only present if avoid_reuse is set) Whether this output is reused/dirty (sent to an address that was previously spent from)"},
                             {RPCResult::Type::ARR, "parent_descs", /*optional=*/false, "List of parent descriptors for the output script of this coin.", {
                                 {RPCResult::Type::STR, "desc", "The descriptor string."},
                             }},
@@ -598,7 +598,8 @@ RPCHelpMan listunspent()
                                                             "and are not eligible for spending by fundrawtransaction and sendtoaddress."},
                             {RPCResult::Type::NUM, "coinjoin_rounds", "The number of CoinJoin rounds"},
                         }},
-                    }},
+                    }
+                },
                 RPCExamples{
                     HelpExampleCli("listunspent", "")
             + HelpExampleCli("listunspent", "6 9999999 \"[\\\"" + EXAMPLE_ADDRESS[0] + "\\\",\\\"" + EXAMPLE_ADDRESS[1] + "\\\"]\"")

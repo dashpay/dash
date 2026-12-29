@@ -464,7 +464,8 @@ public:
         int nCheckDepth) EXCLUSIVE_LOCKS_REQUIRED(cs_main);
 };
 
-enum DisconnectResult {
+enum DisconnectResult
+{
     DISCONNECT_OK,      // All good.
     DISCONNECT_UNCLEAN, // Rolled back, but UTXO set was inconsistent with block.
     DISCONNECT_FAILED   // Something else went wrong.
@@ -611,12 +612,12 @@ public:
     ChainstateManager& m_chainman;
 
     explicit Chainstate(CTxMemPool* mempool,
-                         node::BlockManager& blockman,
-                         ChainstateManager& chainman,
-                         std::unique_ptr<EvoChainState> evo,
-                         const chainlock::Chainlocks& chainlocks,
-                         llmq::CInstantSendManager* isman,
-                         std::optional<uint256> from_snapshot_blockhash = std::nullopt);
+                        node::BlockManager& blockman,
+                        ChainstateManager& chainman,
+                        std::unique_ptr<EvoChainState> evo,
+                        const chainlock::Chainlocks& chainlocks,
+                        llmq::CInstantSendManager* isman,
+                        std::optional<uint256> from_snapshot_blockhash = std::nullopt);
     ~Chainstate();
 
     EvoChainState& Evo() const { return *m_evo; }

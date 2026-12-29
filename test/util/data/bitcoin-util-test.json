@@ -140,7 +140,7 @@
   { "exec": "./dash-tx",
     "args":
     ["-create",
-      "in=Z897de6bd6027a475eadd57019d4e6872c396d0716c4875a5f1a6fcfdf385c1f:0"],
+     "in=Z897de6bd6027a475eadd57019d4e6872c396d0716c4875a5f1a6fcfdf385c1f:0"],
     "return_code": 1,
     "error_txt": "error: invalid TX input txid",
     "description": "Tests the check for an invalid txid invalid hex"
@@ -148,7 +148,7 @@
   { "exec": "./dash-tx",
     "args":
     ["-create",
-      "in=5897de6bd6:0"],
+     "in=5897de6bd6:0"],
     "return_code": 1,
     "error_txt": "error: invalid TX input txid",
     "description": "Tests the check for an invalid txid valid hex but too short"
@@ -156,7 +156,7 @@
   { "exec": "./dash-tx",
     "args":
     ["-create",
-      "in=5897de6bd6027a475eadd57019d4e6872c396d0716c4875a5f1a6fcfdf385c1f12:0"],
+     "in=5897de6bd6027a475eadd57019d4e6872c396d0716c4875a5f1a6fcfdf385c1f12:0"],
     "return_code": 1,
     "error_txt": "error: invalid TX input txid",
     "description": "Tests the check for an invalid txid valid hex but too long"

@@ -5,7 +5,7 @@
 #ifndef BITCOIN_UTIL_HASH_TYPE_H
 #define BITCOIN_UTIL_HASH_TYPE_H
 
-template<typename HashType>
+template <typename HashType>
 class BaseHash
 {
 protected:

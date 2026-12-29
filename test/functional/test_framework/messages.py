@@ -1955,7 +1955,6 @@ class msg_addrv2:
 
 class msg_sendaddrv2:
     __slots__ = ()
-    # msgtype = b"sendaddrv2"
     msgtype = b"sendaddrv2"
 
     def __init__(self):

@@ -589,9 +589,8 @@ std::string CNetAddr::ToStringAddr() const
     switch (m_net) {
     case NET_IPV4:
         return IPv4ToString(m_addr);
-    case NET_IPV6: {
+    case NET_IPV6:
         return IPv6ToString(m_addr, m_scope_id);
-    }
     case NET_ONION:
         return OnionToString(m_addr);
     case NET_I2P:
