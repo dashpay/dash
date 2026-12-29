@@ -83,7 +83,7 @@ class RejectLowDifficultyHeadersTest(BitcoinTestFramework):
             "hash": "00000d3aca6b09e1e0a91196f53654e08eb7bfc897ffbf24040c7686584f0209",
             "branchlen": 2,
             "status": "headers-only",
-        } in filter_tip_keys(self.nodes[0].getchaintips())
+        } in filter_tip_keys(self.nodes[1].getchaintips())
 
         for idx in range(self.num_nodes):
             self.nodes[idx].stop_node()
