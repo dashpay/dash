@@ -1,3 +1,6 @@
 *.pl linguist-language=assembly
 *.h linguist-language=c
 *.tgo linguist-language=go
+build/*/sha512-*        linguist-generated
+src/consts24.h          linguist-generated
+src/mulx_mont_512.h     linguist-generated

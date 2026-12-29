@@ -63,6 +63,10 @@ git subtree pull --prefix=src/blst https://github.com/dashpay/blst dash-subtree 
 
 Kept: `src/`, `build/{assembly.S,elf,coff,mach-o}`, `bindings/*.h`, `LICENSE`, `README.md`, and a few small top-level files.
 
+**What is added**
+
+BLS24-509, which upstream doesn't have: `bindings/blst24.h`, `src/server24.c` and the files it includes, `build/assembly24.S` with `build/*/sha512-*`, and `tools/bls24/`. None of the files of BLS12-381 includes them. `src/vect.h` has one more branch for it, `__BLST_LIMB64__`.
+
 
 ## Table of Contents
 
@@ -212,6 +216,9 @@ Windows (Visual C)
 
 If final application crashes with an "illegal instruction" exception [after copying to another system], pass <nobr>`-D__BLST_PORTABLE__`</nobr> on `build.sh` command line. If you don't use build.sh, complement the `CFLAGS` environment variable with the said command line option. If you compile a Go application, you will need to modify the `CGO_CFLAGS` variable instead. And if you compile a Rust application, you can pass <nobr>`--features portable`</nobr> to `cargo build`. Alternatively, if you compile on an older Intel system, but will execute application on a newer one, consider instead passing <nobr>`--features force-adx`</nobr> for better performance.
 
+### BLS24-509
+Pass `-bls24` to `build.sh` to add BLS24-509 to the library. Its interface is [`blst24.h`](bindings/blst24.h), next to and independent of the BLS12-381 one. It takes a 64-bit target and gcc or clang. Its x86_64 field arithmetic takes ADX, detected at run time with <nobr>`-D__BLST_PORTABLE__`</nobr>, and has C for processors without it. Other architectures get portable C.
+
 ## Language-specific notes
 
 ### [Go](bindings/go)
@@ -279,7 +286,7 @@ For more details see the Rust binding [readme](bindings/rust/README.md).
 [1]: See [refresh.sh](build/refresh.sh) for usage. This method allows for simple reuse of optimized assembly across various platforms with minimal effort.
 
 ## Performance
-Currently both the [Go](bindings/go) and [Rust](bindings/rust) bindings provide benchmarks for a variety of signature related operations.
+Currently both the [Go](bindings/go) and [Rust](bindings/rust) bindings provide benchmarks for a variety of signature related operations. Those of BLS24-509 are in [`tools/bls24/test24.c`](tools/bls24/test24.c), run as `test24 bench`.
 
 ## License
 The blst library is licensed under the [Apache License Version 2.0](LICENSE) software license.

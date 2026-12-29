@@ -14,6 +14,11 @@ set -e
 # In addition script recognizes -shared flag and creates shared library
 # alongside libblst.a.
 #
+# To add BLS24-509, bindings/blst24.h, to the library (64-bit gcc and clang
+# targets only):
+#
+#	/some/where/build.sh -bls24
+#
 # To cross-compile for WebAssembly with Emscripten SDK:
 #
 #	/some/where/build.sh CROSS_COMPILE=em
@@ -26,12 +31,13 @@ TOP=`dirname $0`
 # or suppress specific one with -Wno-<problematic-warning>
 CFLAGS=${CFLAGS:--O2 -fno-builtin -fPIC -Wall -Wextra -Werror}
 PERL=${PERL:-perl}
-unset cflags shared dll
+unset cflags shared dll bls24
 
 while [ "x$1" != "x" ]; do
     case $1 in
         -shared)    shared=1;;
         -dll)       shared=1; dll=".dll";;
+        -bls24)     bls24=1;;
         -m*)        CFLAGS="$CFLAGS $1";;
         -target|-arch)
                     if expr "$CFLAGS" : ".*-arch " >/dev/null; then
@@ -91,6 +97,12 @@ if [ -z "${flavour}" ]; then
         flavour=elf
     fi
 fi
+if [ $bls24 ] && [ $shared ]; then
+    case $flavour in
+        mingw*) echo "-bls24: no blst24_* in build/win64/blst.def, static library only" >&2
+                exit 1;;
+    esac
+fi
 if echo ${predefs} | grep -q x86_64; then
     case `uname -s` in
         Darwin) if [ "`sysctl -n hw.optional.adx 2>/dev/null`" = "1" ]; then
@@ -115,6 +127,10 @@ rm -f libblst.a
 trap '[ $? -ne 0 ] && rm -f libblst.a; rm -f *.o ${TMPDIR}/*.blst.$$' 0
 
 (set -x; ${CC} ${CFLAGS} -c ${TOP}/src/server.c)
+if [ $bls24 ]; then
+    (set -x; ${CC} ${CFLAGS} -c ${TOP}/src/server24.c)
+    (set -x; ${CC} ${CFLAGS} -c ${TOP}/build/assembly24.S)
+fi
 (set -x; ${CC} ${CFLAGS} -c ${TOP}/build/assembly.S)
 (set -x; ${AR} rc libblst.a *.o)
 which ${RANLIB} > /dev/null 2>&1 && (set -x; ${RANLIB} libblst.a)
