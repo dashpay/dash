@@ -330,16 +330,15 @@ static RPCHelpMan mnauth()
     };
 }
 
-static bool getAddressFromIndex(const AddressType& type, const uint160 &hash, std::string &address)
+static std::string getAddressFromIndex(const AddressType& type, const uint160& hash)
 {
     if (type == AddressType::P2SH) {
-        address = EncodeDestination(ScriptHash(hash));
-    } else if (type == AddressType::P2PK_OR_P2PKH) {
-        address = EncodeDestination(PKHash(hash));
-    } else {
-        return false;
+        return EncodeDestination(ScriptHash(hash));
     }
-    return true;
+    if (type == AddressType::P2PK_OR_P2PKH) {
+        return EncodeDestination(PKHash(hash));
+    }
+    throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Unknown address type");
 }
 
 static bool getIndexKey(const std::string& str, uint160& hashBytes, AddressType& type)
@@ -356,7 +355,7 @@ static bool getIndexKey(const std::string& str, uint160& hashBytes, AddressType&
     return true;
 }
 
-static bool getAddressesFromParams(const UniValue& params, std::vector<std::pair<uint160, AddressType> > &addresses)
+static void getAddressesFromParams(const UniValue& params, std::vector<std::pair<uint160, AddressType>>& addresses)
 {
     if (params[0].isStr()) {
         uint160 hashBytes;
@@ -383,8 +382,6 @@ static bool getAddressesFromParams(const UniValue& params, std::vector<std::pair
     } else {
         throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Invalid address");
     }
-
-    return true;
 }
 
 static RPCHelpMan getaddressmempool()
@@ -426,9 +423,7 @@ static RPCHelpMan getaddressmempool()
     CTxMemPool& mempool = EnsureAnyMemPool(request.context);
 
     std::vector<std::pair<uint160, AddressType>> addresses;
-    if (!getAddressesFromParams(request.params, addresses)) {
-        throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Invalid address");
-    }
+    getAddressesFromParams(request.params, addresses);
 
     std::vector<CMempoolAddressDeltaKey> input_addresses;
     input_addresses.reserve(addresses.size());
@@ -447,10 +442,7 @@ static RPCHelpMan getaddressmempool()
     UniValue result(UniValue::VARR);
 
     for (const auto& [mempoolAddressKey, mempoolAddressDelta] : indexes) {
-        std::string address;
-        if (!getAddressFromIndex(mempoolAddressKey.m_address_type, mempoolAddressKey.m_address_bytes, address)) {
-            throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Unknown address type");
-        }
+        const auto address{getAddressFromIndex(mempoolAddressKey.m_address_type, mempoolAddressKey.m_address_bytes)};
 
         UniValue delta(UniValue::VOBJ);
         delta.pushKV("address", address);
@@ -501,9 +493,7 @@ static RPCHelpMan getaddressutxos()
     [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue
 {
     std::vector<std::pair<uint160, AddressType> > addresses;
-    if (!getAddressesFromParams(request.params, addresses)) {
-        throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Invalid address");
-    }
+    getAddressesFromParams(request.params, addresses);
 
     const NodeContext& node = EnsureAnyNodeContext(request.context);
     if (!node.address_index) {
@@ -528,10 +518,7 @@ static RPCHelpMan getaddressutxos()
 
     for (const auto& [unspentKey, unspentValue] : unspentOutputs) {
         UniValue output(UniValue::VOBJ);
-        std::string address;
-        if (!getAddressFromIndex(unspentKey.m_address_type, unspentKey.m_address_bytes, address)) {
-            throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Unknown address type");
-        }
+        const auto address{getAddressFromIndex(unspentKey.m_address_type, unspentKey.m_address_bytes)};
 
         output.pushKV("address", address);
         output.pushKV("txid", unspentKey.m_tx_hash.GetHex());
@@ -594,9 +581,7 @@ static RPCHelpMan getaddressdeltas()
 
     std::vector<std::pair<uint160, AddressType> > addresses;
 
-    if (!getAddressesFromParams(request.params, addresses)) {
-        throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Invalid address");
-    }
+    getAddressesFromParams(request.params, addresses);
 
     std::vector<CAddressIndexEntry> addressIndex;
 
@@ -621,10 +606,7 @@ static RPCHelpMan getaddressdeltas()
     UniValue result(UniValue::VARR);
 
     for (const auto& [indexKey, indexDelta] : addressIndex) {
-        std::string address;
-        if (!getAddressFromIndex(indexKey.m_address_type, indexKey.m_address_bytes, address)) {
-            throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Unknown address type");
-        }
+        const auto address{getAddressFromIndex(indexKey.m_address_type, indexKey.m_address_bytes)};
 
         UniValue delta(UniValue::VOBJ);
         delta.pushKV("satoshis", indexDelta);
@@ -668,9 +650,7 @@ static RPCHelpMan getaddressbalance()
 {
     std::vector<std::pair<uint160, AddressType> > addresses;
 
-    if (!getAddressesFromParams(request.params, addresses)) {
-        throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Invalid address");
-    }
+    getAddressesFromParams(request.params, addresses);
 
     std::vector<CAddressIndexEntry> addressIndex;
 
@@ -748,9 +728,7 @@ static RPCHelpMan getaddresstxids()
 {
     std::vector<std::pair<uint160, AddressType> > addresses;
 
-    if (!getAddressesFromParams(request.params, addresses)) {
-        throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Invalid address");
-    }
+    getAddressesFromParams(request.params, addresses);
 
     int start = 0;
     int end = 0;
@@ -790,12 +768,9 @@ static RPCHelpMan getaddresstxids()
         int height = indexKey.m_block_height;
         std::string txid = indexKey.m_tx_hash.GetHex();
 
-        if (addresses.size() > 1) {
-            txids.insert(std::make_pair(height, txid));
-        } else {
-            if (txids.insert(std::make_pair(height, txid)).second) {
-                result.push_back(txid);
-            }
+        const bool inserted = txids.emplace(height, txid).second;
+        if (addresses.size() == 1 && inserted) {
+            result.push_back(txid);
         }
     }
 
@@ -857,16 +832,13 @@ static RPCHelpMan getspentinfo()
 
     CSpentIndexKey key(txid, outputIndex);
     CSpentIndexValue value;
-    bool found = false;
 
     // Sync the index to the current chain tip before querying.
     // We don't fail here if not synced — the result may still come from mempool below.
     node.spent_index->BlockUntilSyncedToCurrentChain();
     EnsureIndexCoversActiveChain(EnsureChainman(node), *node.spent_index, "Spent index");
 
-    if (node.spent_index->GetSpentInfo(key, value)) {
-        found = true;
-    }
+    bool found{node.spent_index->GetSpentInfo(key, value)};
 
     // Check mempool for unconfirmed spends.
     //
@@ -875,11 +847,7 @@ static RPCHelpMan getspentinfo()
     CTxMemPool& mempool = EnsureAnyMemPool(request.context);
     {
         LOCK(mempool.cs);
-        CSpentIndexValue mempoolValue;
-        if (mempool.getSpentIndex(key, mempoolValue)) {
-            value = mempoolValue;  // Overwrite with mempool entry (current state)
-            found = true;
-        }
+        if (mempool.getSpentIndex(key, value)) found = true;
     }
 
     if (!found) {
@@ -1150,23 +1118,12 @@ static RPCHelpMan echoipc()
             interfaces::Init& local_init = *EnsureAnyNodeContext(request.context).init;
             std::unique_ptr<interfaces::Echo> echo;
             if (interfaces::Ipc* ipc = local_init.ipc()) {
-                // Spawn a new bitcoin-node process and call makeEcho to get a
-                // client pointer to a interfaces::Echo instance running in
-                // that process. This is just for testing. A slightly more
-                // realistic test spawning a different executable instead of
-                // the same executable would add a new bitcoin-echo executable,
-                // and spawn bitcoin-echo below instead of bitcoin-node. But
-                // using bitcoin-node avoids the need to build and install a
-                // new executable just for this one test.
+                // Reuse dash-node so the IPC test needs no separate executable.
                 auto init = ipc->spawnProcess("dash-node");
                 echo = init->makeEcho();
                 ipc->addCleanup(*echo, [init = init.release()] { delete init; });
             } else {
-                // IPC support is not available because this is a bitcoind
-                // process not a bitcoind-node process, so just create a local
-                // interfaces::Echo object and return it so the `echoipc` RPC
-                // method will work, and the python test calling `echoipc`
-                // can expect the same result.
+                // Use a local Echo so the test also works in builds without IPC.
                 echo = local_init.makeEcho();
             }
             return echo->echo(request.params[0].get_str());

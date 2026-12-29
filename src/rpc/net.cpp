@@ -235,9 +235,7 @@ static RPCHelpMan getpeerinfo()
         ServiceFlags services{statestats.their_services};
         obj.pushKV("services", strprintf("%016x", services));
         obj.pushKV("servicesnames", GetServicesNames(services));
-        if (fStateStats) {
-            obj.pushKV("relaytxes", statestats.m_relay_txs);
-        }
+        obj.pushKV("relaytxes", statestats.m_relay_txs);
         if (!stats.verifiedProRegTxHash.IsNull()) {
             obj.pushKV("verified_proregtx_hash", stats.verifiedProRegTxHash.ToString());
         }
@@ -771,9 +769,7 @@ static RPCHelpMan setban()
                 },
         [&](const RPCHelpMan& help, const JSONRPCRequest& request) -> UniValue
 {
-    std::string strCommand;
-    if (!request.params[1].isNull())
-        strCommand = request.params[1].get_str();
+    const std::string& strCommand = request.params[1].get_str();
     if (strCommand != "add" && strCommand != "remove") {
         throw std::runtime_error(help.ToString());
     }
@@ -782,10 +778,7 @@ static RPCHelpMan setban()
 
     CSubNet subNet;
     CNetAddr netAddr;
-    bool isSubnet = false;
-
-    if (request.params[0].get_str().find('/') != std::string::npos)
-        isSubnet = true;
+    const bool isSubnet = request.params[0].get_str().find('/') != std::string::npos;
 
     if (!isSubnet) {
         const std::optional<CNetAddr> addr{LookupHost(request.params[0].get_str(), false)};
@@ -1104,8 +1097,7 @@ static RPCHelpMan sendmsgtopeer()
                 throw JSONRPCError(RPC_MISC_ERROR, "Error: Could not send message to peer");
             }
 
-            UniValue ret{UniValue::VOBJ};
-            return ret;
+            return UniValue{UniValue::VOBJ};
         },
     };
 }
@@ -1199,9 +1191,7 @@ UniValue AddrmanEntryToJSON(const AddrInfo& info, const CConnman& connman)
 UniValue AddrmanTableToJSON(const std::vector<std::pair<AddrInfo, AddressPosition>>& tableInfos, const CConnman& connman)
 {
     UniValue table(UniValue::VOBJ);
-    for (const auto& e : tableInfos) {
-        AddrInfo info = e.first;
-        AddressPosition location = e.second;
+    for (const auto& [info, location] : tableInfos) {
         std::ostringstream key;
         key << location.bucket << "/" << location.position;
         // Address manager tables have unique entries so there is no advantage

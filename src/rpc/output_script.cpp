@@ -67,8 +67,7 @@ static RPCHelpMan validateaddress()
                 CScript scriptPubKey = GetScriptForDestination(dest);
                 ret.pushKV("scriptPubKey", HexStr(scriptPubKey));
 
-                UniValue detail = DescribeAddress(dest);
-                ret.pushKVs(std::move(detail));
+                ret.pushKVs(DescribeAddress(dest));
             } else if (const PlatformDestination platform_dest = DecodePlatformDestination(address);
                        IsValidPlatformDestination(platform_dest)) {
                 ret.pushKV("isvalid", true);
@@ -274,7 +273,7 @@ static RPCHelpMan deriveaddresses()
                 }
             }
 
-            // This should not be possible, but an assert seems overkill:
+            // Return an RPC error instead of asserting on an empty descriptor result.
             if (addresses.empty()) {
                 throw JSONRPCError(RPC_MISC_ERROR, "Unexpected empty result");
             }
