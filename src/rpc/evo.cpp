@@ -101,7 +101,7 @@ using wallet::PlatformKeyStatus;
 // Defined here rather than with the other ToJson() in evo/core_write.cpp: dash-tx never prints
 // a masternode entry, and the g_txindex lookup below needs libbitcoin_node anyway. Hosting it
 // in evo/deterministicmns.cpp instead would create four new circular dependencies.
-UniValue CDeterministicMN::ToJson() const
+UniValue CDeterministicMN::ToJson(const Coin& collateral) const
 {
     UniValue obj(UniValue::VOBJ);
     obj.pushKV("type", std::string(GetMnType(nType).description));
@@ -110,14 +110,16 @@ UniValue CDeterministicMN::ToJson() const
     obj.pushKV("collateralIndex", collateralOutpoint.n);
 
     if (g_txindex) {
-        CTransactionRef collateralTx;
-        uint256 nBlockHash;
-        g_txindex->FindTx(collateralOutpoint.hash, nBlockHash, collateralTx);
-        if (collateralTx) {
-            CTxDestination dest;
-            if (ExtractLegacyDestination(collateralTx->vout[collateralOutpoint.n].scriptPubKey, dest)) {
-                obj.pushKV("collateralAddress", EncodeDestination(dest));
-            }
+        CScript script{collateral.out.scriptPubKey};
+        if (collateral.IsSpent()) {
+            CTransactionRef collateralTx;
+            uint256 nBlockHash;
+            g_txindex->FindTx(collateralOutpoint.hash, nBlockHash, collateralTx);
+            if (collateralTx) script = collateralTx->vout[collateralOutpoint.n].scriptPubKey;
+        }
+        CTxDestination dest;
+        if (ExtractLegacyDestination(script, dest)) {
+            obj.pushKV("collateralAddress", EncodeDestination(dest));
         }
     }
 
@@ -1637,7 +1639,9 @@ static UniValue BuildDMNListEntry(const CWallet* const pwallet, const CDetermini
         return dmn.proTxHash.ToString();
     }
 
-    UniValue o = dmn.ToJson();
+    Coin coin;
+    GetUTXOCoin(chainman.ActiveChainstate(), dmn.collateralOutpoint, coin);
+    UniValue o = dmn.ToJson(coin);
 
     CTransactionRef collateralTx{nullptr};
     int confirmations = GetUTXOConfirmations(chainman.ActiveChainstate(), dmn.collateralOutpoint);
@@ -1661,7 +1665,7 @@ static UniValue BuildDMNListEntry(const CWallet* const pwallet, const CDetermini
     bool hasVotingKey = CheckWalletOwnsKey(pwallet, dmn.pdmnState->keyIDVoting);
 
     bool ownsCollateral = false;
-    if (Coin coin; GetUTXOCoin(chainman.ActiveChainstate(), dmn.collateralOutpoint, coin)) {
+    if (!coin.IsSpent()) {
         ownsCollateral = CheckWalletOwnsScript(pwallet, coin.out.scriptPubKey);
     } else if (collateralTx != nullptr) {
         ownsCollateral = CheckWalletOwnsScript(pwallet, collateralTx->vout[dmn.collateralOutpoint.n].scriptPubKey);
@@ -2015,7 +2019,9 @@ static RPCHelpMan protx_listdiff()
 
     UniValue jaddedMNs(UniValue::VARR);
     for(const auto& mn : mnDiff.addedMNs) {
-        jaddedMNs.push_back(mn->ToJson());
+        Coin coin;
+        if (g_txindex) GetUTXOCoin(chainman.ActiveChainstate(), mn->collateralOutpoint, coin);
+        jaddedMNs.push_back(mn->ToJson(coin));
     }
     ret.pushKV("addedMNs", jaddedMNs);
 

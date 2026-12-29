@@ -5,6 +5,7 @@
 #include <bls/bls.h>
 #include <chain.h>
 #include <chainparams.h>
+#include <coins.h>
 #include <evo/deterministicmns.h>
 #include <evo/dmn_types.h>
 #include <evo/dmnstate.h>
@@ -204,7 +205,7 @@ FUZZ_TARGET(deterministic_mn_list_diff, .init = initialize_deterministic_mn_list
             (void)applied.IsCollateralAlias(dmn0->collateralOutpoint);
             (void)applied.IsMNValid(dmn0->proTxHash);
             (void)applied.IsMNPoSeBanned(dmn0->proTxHash);
-            (void)dmn0->ToJson();
+            (void)dmn0->ToJson(Coin{});
             (void)dmn0->ToString();
             applied.PoSePunish(dmn0->proTxHash, applied.CalcPenalty(34), /*debugLogs=*/false);
             applied.DecreaseScores();
