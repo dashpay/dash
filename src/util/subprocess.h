@@ -1208,7 +1208,6 @@ inline void Popen::kill(int sig_num)
 #endif
 }
 
-
 inline void Popen::execute_process() noexcept(false)
 {
 #ifdef __USING_WINDOWS__

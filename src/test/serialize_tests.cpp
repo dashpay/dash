@@ -199,7 +199,6 @@ BOOST_AUTO_TEST_CASE(vector_bool)
     BOOST_CHECK((HashWriter{} << vec1).GetHash() == (HashWriter{} << vec2).GetHash());
 }
 
-
 //! The message the bound throws. Matching it exactly keeps these tests from passing on an
 //! unrelated short read, which is the very failure mode the bound replaces.
 static constexpr std::string_view BOUND_REJECTION{"declared size exceeds remaining bytes"};

@@ -89,7 +89,6 @@ int main(int argc, char* argv[])
     setenv("QT_STYLE_OVERRIDE", "fusion", 0 /* overwrite */);
 #endif
 
-
     // Keep the GUI settings out of the user's config, where concurrent test runs would overwrite each other's.
     QTemporaryDir settings_dir;
     QSettings::setDefaultFormat(QSettings::IniFormat);

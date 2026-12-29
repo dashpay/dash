@@ -203,7 +203,6 @@ RPCHelpMan listaddressbalances()
     };
 }
 
-
 RPCHelpMan getbalance()
 {
     return RPCHelpMan{"getbalance",

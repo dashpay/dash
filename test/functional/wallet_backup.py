@@ -43,6 +43,7 @@ from test_framework.util import (
     sha256sum_file,
 )
 
+
 class WalletBackupTest(BitcoinTestFramework):
     def add_options(self, parser):
         self.add_wallet_options(parser)

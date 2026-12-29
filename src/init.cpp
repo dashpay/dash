@@ -375,7 +375,6 @@ void PrepareShutdown(NodeContext& node)
     if (node.clhandler) node.clhandler->Stop();
     if (node.peerman) node.peerman->StopHandlers();
 
-
     for (const auto& client : node.chain_clients) {
         client->flush();
     }
@@ -629,7 +628,6 @@ void SetupServerArgs(ArgsManager& argsman, bool can_listen_ipc)
     std::vector<std::string> hidden_args = {"-dbcrashratio", "-forcecompactdb", "-printcrashinfo",
         // GUI args. These will be overwritten by SetupUIArgs for the GUI
         "-choosedatadir", "-lang=<lang>", "-min", "-resetguisettings", "-splash", "-uiplatform"};
-
 
     // Set all of the args and their help
     // When adding new options to the categories, please keep and ensure alphabetical ordering.

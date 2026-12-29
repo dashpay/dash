@@ -526,7 +526,6 @@ static RPCHelpMan prioritisetransaction()
     + HelpExampleRpc("prioritisetransaction", "\"txid\", 10000")
         },
         [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue
-
 {
     LOCK(cs_main);
 

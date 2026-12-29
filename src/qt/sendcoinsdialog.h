@@ -131,6 +131,7 @@ Q_SIGNALS:
 
 
 #define SEND_CONFIRM_DELAY   3
+
 class SendConfirmationDialog : public QMessageBox
 {
     Q_OBJECT

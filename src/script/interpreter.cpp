@@ -977,7 +977,6 @@ bool EvalScript(std::vector<std::vector<unsigned char> >& stack, const CScript& 
                 }
                 break;
 
-
                 //
                 // Numeric
                 //
@@ -1374,7 +1373,6 @@ bool EvalScript(std::vector<std::vector<unsigned char> >& stack, const CScript& 
                     }
                 }
                 break;
-
 
                 //
                 // Conversion operations

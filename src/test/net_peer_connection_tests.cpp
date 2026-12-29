@@ -19,7 +19,6 @@
 #include <test/util/setup_common.h>
 #include <tinyformat.h>
 
-
 #include <algorithm>
 #include <cstdint>
 #include <memory>

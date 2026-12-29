@@ -9,7 +9,6 @@
 
 #include <qt/splashscreen.h>
 
-
 #include <chainparams.h>
 #include <clientversion.h>
 #include <common/system.h>

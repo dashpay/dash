@@ -135,6 +135,7 @@ public:
     CTxMemPoolEntry& operator=(CTxMemPoolEntry&&) = delete;
 
     static constexpr ExplicitCopyTag ExplicitCopy{};
+
     const CTransaction& GetTx() const { return *this->tx; }
     CTransactionRef GetSharedTx() const { return this->tx; }
     void ReplaceAssetUnlockTx(CTransactionRef new_tx)

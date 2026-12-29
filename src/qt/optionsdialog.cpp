@@ -241,7 +241,6 @@ void OptionsDialog::setModel(OptionsModel *_model)
             ui->overriddenByCommandLineLabel->setText(strLabel);
         }
 
-
 #ifdef ENABLE_WALLET
         // If -enablecoinjoin was passed in on the command line, set the checkbox
         // to the value given via commandline and disable it (make it unclickable).

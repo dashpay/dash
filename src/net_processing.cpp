@@ -1103,7 +1103,6 @@ private:
     std::chrono::microseconds NextInvToInbounds(std::chrono::microseconds now,
                                                 std::chrono::seconds average_interval);
 
-
     // All of the following cache a recent block, and are protected by m_most_recent_block_mutex
     Mutex m_most_recent_block_mutex;
     std::shared_ptr<const CBlock> m_most_recent_block GUARDED_BY(m_most_recent_block_mutex);
@@ -2595,7 +2594,6 @@ void PeerManagerImpl::BlockChecked(const CBlock& block, const uint256& hash, con
 // Messages
 //
 
-
 bool PeerManagerImpl::AlreadyHave(const CInv& inv)
 {
     switch (inv.type)
@@ -3045,7 +3043,6 @@ void PeerManagerImpl::ProcessGetBlockData(CNode& pfrom, Peer& peer, const CInv& 
         }
     }
 
-
     const CBlockIndex* pindex{nullptr};
     const CBlockIndex* tip{nullptr};
     bool can_direct_fetch{false};
@@ -3424,7 +3421,6 @@ bool PeerManagerImpl::CheckHeadersAreContinuous(const std::vector<CBlockHeader>&
 bool PeerManagerImpl::MaybeSendGetHeaders(CNode& pfrom, const std::string& msg_type, const CBlockLocator& locator, Peer& peer)
 {
     assert(msg_type == NetMsgType::GETHEADERS || msg_type == NetMsgType::GETHEADERS2);
-
 
     const auto current_time = NodeClock::now();
 
@@ -4826,7 +4822,6 @@ void PeerManagerImpl::ProcessMessage(CNode& pfrom, const std::string& msg_type, 
         return;
     }
 
-
     if (msg_type == NetMsgType::QSENDRECSIGS) {
         bool b;
         vRecv >> b;
@@ -5985,7 +5980,6 @@ void PeerManagerImpl::ProcessMessage(CNode& pfrom, const std::string& msg_type, 
         ProcessGetCFCheckPt(pfrom, *peer, vRecv);
         return;
     }
-
 
     if (msg_type == NetMsgType::MNLISTDIFF) {
         // we have never requested this

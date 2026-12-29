@@ -85,7 +85,6 @@ struct BasicTestingSetup {
     const bool m_dash_dbs_in_memory;
 };
 
-
 /** Testing setup that performs all steps up until right before
  * ChainstateManager gets initialized. Meant for testing ChainstateManager
  * initialization behaviour.

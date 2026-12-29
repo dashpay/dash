@@ -905,7 +905,6 @@ struct VectorFormatter
     };
 };
 
-
 /**
  * Forward declarations
  */
@@ -974,7 +973,6 @@ template<typename Stream, typename T> void Unserialize(Stream& os, std::unique_p
 template<typename Stream, typename T> void Serialize(Stream& os, const std::atomic<T>& a);
 template<typename Stream, typename T> void Unserialize(Stream& is, std::atomic<T>& a);
 
-
 /**
  * If none of the specialized versions above matched and T is a class, default to calling member function.
  */
@@ -1038,7 +1036,6 @@ struct DefaultFormatter
 {
     template<typename Stream, typename T>
     static void Ser(Stream& s, const T& t) { Serialize(s, t); }
-
 
     template<typename Stream, typename T>
     static void Unser(Stream& s, T& t) { Unserialize(s, t); }
@@ -1255,7 +1252,6 @@ struct DeserializeTuple<Stream, 0, Ts...> {
     }
 };
 
-
 template<typename Stream, typename... Elements>
 void Serialize(Stream& os, const std::tuple<Elements...>& item)
 {
@@ -1395,7 +1391,6 @@ void Unserialize(Stream& is, std::list<T, A>& l)
 }
 
 
-
 /**
  * unique_ptr
  */
@@ -1427,8 +1422,6 @@ void Unserialize(Stream& is, std::shared_ptr<T>& p)
 {
     p = std::make_shared<T>(deserialize, is);
 }
-
-
 
 /**
  * atomic

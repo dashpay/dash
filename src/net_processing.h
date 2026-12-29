@@ -161,7 +161,6 @@ protected:
     PeerManagerInternal* m_peer_manager;
 };
 
-
 class PeerManager : public CValidationInterface, public NetEventsInterface, public PeerManagerInternal
 {
 public:

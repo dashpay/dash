@@ -1935,7 +1935,6 @@ void CConnman::CreateNodeFromAcceptedSocket(std::unique_ptr<Sock>&& sock,
     // Therefore do not apply address-based whitelist permissions to them.
     AddWhitelistPermissionFlags(permission_flags, inbound_onion ? std::optional<CNetAddr>{} : addr, vWhitelistedRangeIncoming);
 
-
     {
         READ_LOCK(m_nodes_mutex);
         for (const CNode* pnode : m_nodes) {
@@ -2255,7 +2254,6 @@ void CConnman::NotifyNumConnectionsChanged(CMasternodeSync& mn_sync)
     if ((nodes_size > 0 && nPrevNodeCount == 0) || (nodes_size == 0 && nPrevNodeCount > 0)) {
         mn_sync.Reset();
     }
-
     if (nodes_size != nPrevNodeCount) {
         nPrevNodeCount = nodes_size;
         if (m_client_interface) {

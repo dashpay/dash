@@ -373,7 +373,6 @@ void TransactionTableModel::updateConfirmations()
     Q_EMIT dataChanged(QModelIndex(), QModelIndex());
 }
 
-
 void TransactionTableModel::updateChainLockHeight(int chainLockHeight)
 {
     cachedChainLockHeight = chainLockHeight;

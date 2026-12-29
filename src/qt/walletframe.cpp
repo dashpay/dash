@@ -176,7 +176,6 @@ void WalletFrame::gotoGovernancePage()
     }
 }
 
-
 void WalletFrame::gotoOverviewPage()
 {
     QMap<WalletModel*, WalletView*>::const_iterator i;

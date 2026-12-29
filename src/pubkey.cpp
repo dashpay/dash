@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <cassert>
+
 namespace {
 
 struct Secp256k1SelfTester

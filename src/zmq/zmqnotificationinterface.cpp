@@ -152,6 +152,7 @@ void CZMQNotificationInterface::Shutdown()
 }
 
 namespace {
+
 template <typename Function>
 void TryForEachAndRemoveFailed(std::list<std::unique_ptr<CZMQAbstractNotifier>>& notifiers, const Function& func)
 {

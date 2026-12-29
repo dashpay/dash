@@ -322,4 +322,3 @@ void ValidationSignals::NotifyMasternodeListChanged(bool undo, const CDeterminis
     LOG_EVENT("%s: notify mn list changed undo=%d", __func__, undo);
     m_internals->Iterate([&](CValidationInterface& callbacks) { callbacks.NotifyMasternodeListChanged(undo, oldMNList, diff); });
 }
-

@@ -1883,7 +1883,6 @@ private:
     std::map<std::pair<Consensus::LLMQType, uint256>, Uint256HashSet> masternodeQuorumRelayMembers GUARDED_BY(cs_vPendingMasternodes);
     Uint256HashSet masternodePendingProbes GUARDED_BY(cs_vPendingMasternodes);
 
-
     /**
      * Cache responses to addr requests to minimize privacy leak.
      * Attack example: scraping addrs in real-time may allow an attacker

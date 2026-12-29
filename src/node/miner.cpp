@@ -173,7 +173,6 @@ static bool CalcCbTxBestChainlock(const chainlock::Chainlocks& chainlocks, const
     }
 }
 
-
 void BlockAssembler::FillBlockPayments(CMutableTransaction& txNew, const CBlockIndex* pindexPrev, const CAmount blockSubsidy, const CAmount feeReward)
 {
     int nBlockHeight = pindexPrev == nullptr ? 0 : pindexPrev->nHeight + 1;

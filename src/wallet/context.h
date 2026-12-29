@@ -24,7 +24,6 @@ struct NodeContext;
 
 namespace wallet {
 class CWallet;
-
 using LoadWalletFn = std::function<void(std::unique_ptr<interfaces::Wallet> wallet)>;
 
 //! WalletContext struct containing references to state shared between CWallet

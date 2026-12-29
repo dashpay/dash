@@ -957,7 +957,6 @@ bool CWallet::EncryptWallet(const SecureString& strWalletPassphrase)
             }
         }
 
-
         // Encryption was introduced in version 0.4.0
         SetMinVersion(FEATURE_WALLETCRYPT, encrypted_batch);
 
@@ -5868,7 +5867,6 @@ util::Result<MigrationResult> MigrateLegacyToDescriptor(const std::string& walle
             wallet_empty_dirs_to_remove.insert(fs::PathFromString(wallet.GetDatabase().Filename()).parent_path());
         }
     };
-
 
     if (success) {
         // Migration successful, unload all wallets locally, then reload them.

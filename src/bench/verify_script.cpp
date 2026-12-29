@@ -29,5 +29,4 @@ static void VerifyNestedIfScript(benchmark::Bench& bench) {
     });
 }
 
-
 BENCHMARK(VerifyNestedIfScript, benchmark::PriorityLevel::HIGH);

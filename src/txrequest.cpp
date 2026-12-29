@@ -596,6 +596,7 @@ public:
             selected.emplace_back(&*it_peer);
             ++it_peer;
         }
+
         // Sort by sequence number.
         std::sort(selected.begin(), selected.end(), [](const Announcement* a, const Announcement* b) {
             return a->m_sequence < b->m_sequence;

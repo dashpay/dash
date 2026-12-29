@@ -158,7 +158,6 @@ CAmount GetMinRelayFee(const CFeeRate& min_relay_feerate, const CFeeRate& coin_a
  */
 bool IsCoinJoinCollateral(const CTransaction& tx, const CCoinsViewCache& inputs);
 
-
 // Changing the default transaction version requires a two step process: first
 // adapting relay policy by bumping TX_MAX_STANDARD_VERSION, and then later
 // allowing the new transaction version in the wallet/RPC.

@@ -4,6 +4,7 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 #include <netaddress.h>
+
 #include <netbase.h>
 #include <crypto/common.h>
 #include <crypto/sha3.h>

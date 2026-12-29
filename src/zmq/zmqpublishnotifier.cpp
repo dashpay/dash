@@ -486,4 +486,3 @@ bool CZMQPublishRawRecoveredSigNotifier::NotifyRecoveredSig(const std::shared_pt
 
     return SendZmqMessage(MSG_RAWRECSIG, &(*ss.begin()), ss.size());
 }
-
