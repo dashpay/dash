@@ -5,8 +5,10 @@
 #include <wallet/rpc/util.h>
 
 #include <common/url.h>
+#include <interfaces/chain.h>
 #include <rpc/util.h>
 #include <util/any.h>
+#include <util/string.h>
 #include <util/translation.h>
 #include <wallet/context.h>
 #include <wallet/wallet.h>
@@ -52,18 +54,15 @@ bool GetAvoidReuseFlag(const CWallet& wallet, const UniValue& param) {
 bool ParseIncludeWatchonly(const UniValue& include_watchonly, const CWallet& wallet)
 {
     if (include_watchonly.isNull()) {
-        // if include_watchonly isn't explicitly set, then check if we have a watchonly wallet
         return wallet.IsWalletFlagSet(WALLET_FLAG_DISABLE_PRIVATE_KEYS);
     }
 
-    // otherwise return whatever include_watchonly was set to
     return include_watchonly.get_bool();
 }
 
 bool GetWalletNameFromJSONRPCRequest(const JSONRPCRequest& request, std::string& wallet_name)
 {
     if (request.URI.starts_with(WALLET_ENDPOINT_BASE)) {
-        // wallet endpoint was used
         wallet_name = UrlDecode(std::string_view{request.URI}.substr(WALLET_ENDPOINT_BASE.size()));
         return true;
     }
@@ -177,6 +176,17 @@ void HandleWalletError(const std::shared_ptr<CWallet> wallet, DatabaseStatus& st
         }
         throw JSONRPCError(code, error.original);
     }
+}
+
+UniValue WalletLoadResult(const CWallet& wallet, const std::vector<bilingual_str>& warnings)
+{
+    UniValue obj(UniValue::VOBJ);
+    obj.pushKV("name", wallet.GetName());
+    if (wallet.chain().rpcEnableDeprecated("walletwarningfield")) {
+        obj.pushKV("warning", Join(warnings, Untranslated("\n")).original);
+    }
+    PushWarnings(warnings, obj);
+    return obj;
 }
 
 void AppendLastProcessedBlock(UniValue& entry, const CWallet& wallet)

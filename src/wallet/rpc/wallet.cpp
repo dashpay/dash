@@ -549,14 +549,7 @@ static RPCHelpMan loadwallet()
 
     HandleWalletError(wallet, status, error);
 
-    UniValue obj(UniValue::VOBJ);
-    obj.pushKV("name", wallet->GetName());
-    if (wallet->chain().rpcEnableDeprecated("walletwarningfield")) {
-        obj.pushKV("warning", Join(warnings, Untranslated("\n")).original);
-    }
-    PushWarnings(warnings, obj);
-
-    return obj;
+    return WalletLoadResult(*wallet, warnings);
 },
     };
 }
@@ -729,14 +722,7 @@ static RPCHelpMan createwallet()
     }
     wallet->SetupLegacyScriptPubKeyMan();
 
-    UniValue obj(UniValue::VOBJ);
-    obj.pushKV("name", wallet->GetName());
-    if (wallet->chain().rpcEnableDeprecated("walletwarningfield")) {
-        obj.pushKV("warning", Join(warnings, Untranslated("\n")).original);
-    }
-    PushWarnings(warnings, obj);
-
-    return obj;
+    return WalletLoadResult(*wallet, warnings);
 },
     };
 }
@@ -820,8 +806,7 @@ static RPCHelpMan wipewallettxes()
         },
         [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue
 {
-    std::shared_ptr<CWallet> const wallet = GetWalletForJSONRPCRequest(request);
-    CWallet* const pwallet = wallet.get();
+    std::shared_ptr<CWallet> const pwallet = GetWalletForJSONRPCRequest(request);
 
     WalletRescanReserver reserver(*pwallet);
     if (!reserver.reserve()) {

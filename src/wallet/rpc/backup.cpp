@@ -501,7 +501,7 @@ RPCHelpMan importwallet()
 {
     std::shared_ptr<CWallet> const pwallet = GetWalletForJSONRPCRequest(request);
 
-    EnsureLegacyScriptPubKeyMan(*pwallet, true);
+    LegacyScriptPubKeyMan& spk_man = EnsureLegacyScriptPubKeyMan(*pwallet, true);
 
     WalletBatch batch(pwallet->GetDatabase());
     WalletRescanReserver reserver(*pwallet);
@@ -577,13 +577,8 @@ RPCHelpMan importwallet()
         }
         double total = (double)(keys.size() + scripts.size());
         double progress = 0;
-        LegacyScriptPubKeyMan* spk_man = pwallet->GetLegacyScriptPubKeyMan();
-        if (spk_man == nullptr) {
-            if (total > 0) {
-                throw JSONRPCError(RPC_WALLET_ERROR, "This type of wallet does not support this command");
-            }
-        } else {
-            LOCK(spk_man->cs_KeyStore);
+        {
+            LOCK(spk_man.cs_KeyStore);
             for (const auto& key_tuple : keys) {
                 pwallet->chain().showProgress("", std::max(50, std::min(75, (int)((progress / total) * 100) + 50)), false);
                 const CKey& key = std::get<0>(key_tuple);
@@ -604,7 +599,6 @@ RPCHelpMan importwallet()
                 if (has_label)
                     pwallet->SetAddressBook(pkhash, label, AddressPurpose::RECEIVE);
 
-                nTimeBegin = std::min(nTimeBegin, time);
                 progress++;
             }
             for (const auto& script_pair : scripts) {
@@ -1630,7 +1624,6 @@ RPCHelpMan importmulti()
         }
         if (scannedTime > nLowestTimestamp) {
             std::vector<UniValue> results = response.getValues();
-            response.clear();
             response.setArray();
             size_t i = 0;
             for (const UniValue& request : requests.getValues()) {
@@ -1928,7 +1921,6 @@ RPCHelpMan importdescriptors()
 
         if (scanned_time > lowest_timestamp) {
             std::vector<UniValue> results = response.getValues();
-            response.clear();
             response.setArray();
 
             // Compose the response
@@ -2196,15 +2188,7 @@ RPCHelpMan restorewallet()
 
     HandleWalletError(wallet, status, error);
 
-    UniValue obj(UniValue::VOBJ);
-    obj.pushKV("name", wallet->GetName());
-    if (wallet->chain().rpcEnableDeprecated("walletwarningfield")) {
-        obj.pushKV("warning", Join(warnings, Untranslated("\n")).original);
-    }
-    PushWarnings(warnings, obj);
-
-    return obj;
-
+    return WalletLoadResult(*wallet, warnings);
 },
     };
 }

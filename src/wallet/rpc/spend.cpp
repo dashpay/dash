@@ -123,13 +123,12 @@ static UniValue FinishTransaction(const std::shared_ptr<CWallet> pwallet, const 
     }
 
     if (complete) {
-        std::string hex{EncodeHexTx(CTransaction(mtx))};
         CTransactionRef tx(MakeTransactionRef(std::move(mtx)));
         result.pushKV("txid", tx->GetHash().GetHex());
         if (add_to_wallet && !psbt_opt_in) {
             pwallet->CommitTransaction(tx, options["use_cj"].isTrue() ? mapValue_t{{"DS", "1"}} : mapValue_t{}, /*orderForm=*/{});
         } else {
-            result.pushKV("hex", hex);
+            result.pushKV("hex", EncodeHexTx(*tx));
         }
     }
     result.pushKV("complete", complete);
@@ -1380,10 +1379,6 @@ RPCHelpMan walletprocesspsbt()
 
     // Get the sighash type
     int nHashType = ParseSighashString(request.params[2]);
-
-    // Use CTransaction for the constant parts of the
-    // transaction to avoid rehashing.
-    const CTransaction txConst(*psbtx.tx);
 
     // Fill transaction with our data and also sign
     bool sign = request.params[1].isNull() ? true : request.params[1].get_bool();

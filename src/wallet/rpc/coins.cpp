@@ -186,9 +186,6 @@ RPCHelpMan listaddressbalances()
     if (!request.params[0].isNull())
         nMinAmount = AmountFromValue(request.params[0]);
 
-    if (nMinAmount < 0)
-        throw JSONRPCError(RPC_TYPE_ERROR, "Invalid amount");
-
     UniValue jsonBalances(UniValue::VOBJ);
     std::map<CTxDestination, CAmount> balances = GetAddressBalances(*pwallet);
     for (auto& balance : balances)
@@ -718,16 +715,15 @@ RPCHelpMan listunspent()
             if (address_book_entry) {
                 entry.pushKV("label", address_book_entry->GetLabel());
             }
+        }
 
-            std::unique_ptr<SigningProvider> provider = pwallet->GetSolvingProvider(scriptPubKey);
-            if (provider) {
-                if (scriptPubKey.IsPayToScriptHash()) {
-                    const CScriptID hash = ToScriptID(std::get<ScriptHash>(address));
-                    CScript redeemScript;
-                    if (provider->GetCScript(hash, redeemScript)) {
-                        entry.pushKV("redeemScript", HexStr(redeemScript));
-                    }
-                }
+        const bool is_p2sh{fValidAddress && scriptPubKey.IsPayToScriptHash()};
+        const auto provider = (is_p2sh || out.solvable) ? pwallet->GetSolvingProvider(scriptPubKey) : nullptr;
+        if (is_p2sh && provider) {
+            const CScriptID hash = ToScriptID(std::get<ScriptHash>(address));
+            CScript redeemScript;
+            if (provider->GetCScript(hash, redeemScript)) {
+                entry.pushKV("redeemScript", HexStr(redeemScript));
             }
         }
 
@@ -746,12 +742,9 @@ RPCHelpMan listunspent()
         }
         entry.pushKV("spendable", out.spendable);
         entry.pushKV("solvable", out.solvable);
-        if (out.solvable) {
-            std::unique_ptr<SigningProvider> provider = pwallet->GetSolvingProvider(scriptPubKey);
-            if (provider) {
-                auto descriptor = InferDescriptor(scriptPubKey, *provider);
-                entry.pushKV("desc", descriptor->ToString());
-            }
+        if (out.solvable && provider) {
+            auto descriptor = InferDescriptor(scriptPubKey, *provider);
+            entry.pushKV("desc", descriptor->ToString());
         }
         PushParentDescriptors(*pwallet, scriptPubKey, entry);
         if (avoid_reuse) entry.pushKV("reused", reused);
