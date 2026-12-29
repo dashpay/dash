@@ -51,8 +51,6 @@ void FuncSign(const BLSScheme scheme)
     BOOST_CHECK(!sig2.VerifyInsecure(sk1.GetPublicKey(), msgHash1, scheme));
     BOOST_CHECK(!sig2.VerifyInsecure(sk2.GetPublicKey(), msgHash2, scheme));
     BOOST_CHECK(sig2.VerifyInsecure(sk2.GetPublicKey(), msgHash1, scheme));
-
-    return;
 }
 
 void FuncSerialize(const BLSScheme scheme)
@@ -123,14 +121,8 @@ void FuncKeyAggVec(const BLSScheme scheme)
     std::vector<CBLSSecretKey> vec_sk;
     std::vector<CBLSPublicKey> vec_pk;
 
-    {
-        auto ret = CBLSSecretKey::AggregateInsecure(vec_sk);
-        BOOST_CHECK(ret == CBLSSecretKey());
-    }
-    {
-        auto ret = CBLSPublicKey::AggregateInsecure(vec_pk);
-        BOOST_CHECK(ret == CBLSPublicKey());
-    }
+    BOOST_CHECK(CBLSSecretKey::AggregateInsecure(vec_sk) == CBLSSecretKey());
+    BOOST_CHECK(CBLSPublicKey::AggregateInsecure(vec_pk) == CBLSPublicKey());
 
     // In practice, we only aggregate 400 key shares at any given time, something substantially larger than that should
     // be good. Plus this is very very fast, so who cares!
@@ -511,9 +503,8 @@ BOOST_AUTO_TEST_CASE(bls_threshold_signature_tests)
 // the process; it must instead treat a missing vvec as a failed verification, like
 // the plural VerifyVerificationVectors() path. A *valid* id is required so the guard
 // does not short-circuit before reaching the (previously) unguarded dereference.
-void FuncVerifyContributionShareNullVvec()
+BOOST_AUTO_TEST_CASE(bls_verify_contribution_share_null_vvec_tests)
 {
-
     CBLSWorker worker;
     worker.Start(1);
 
@@ -524,15 +515,12 @@ void FuncVerifyContributionShareNullVvec()
     sk.MakeNewKey();
 
     const BLSVerificationVectorPtr null_vvec; // default-constructed null shared_ptr
-    BOOST_REQUIRE(null_vvec == nullptr);
 
     // Must return false (verification failed) instead of dereferencing the null vvec.
     BOOST_CHECK(worker.AsyncVerifyContributionShare(id, null_vvec, sk).get() == false);
 
     worker.Stop();
 }
-
-BOOST_AUTO_TEST_CASE(bls_verify_contribution_share_null_vvec_tests) { FuncVerifyContributionShareNullVvec(); }
 
 // Regression: an empty verification-vector set schedules no work at all, so
 // before the guard nothing ever invoked doneCallback and .get() threw
@@ -541,9 +529,8 @@ BOOST_AUTO_TEST_CASE(bls_verify_contribution_share_null_vvec_tests) { FuncVerify
 // AbortPhaseException, and std::terminate aborts dashd.
 // Contract: return an empty result vector, on both the aggregated and the
 // one-by-one path.
-void FuncVerifyContributionSharesEmptyVvecs()
+BOOST_AUTO_TEST_CASE(bls_verify_contribution_shares_empty_vvecs_tests)
 {
-
     CBLSWorker worker;
     worker.Start(1);
 
@@ -565,8 +552,6 @@ void FuncVerifyContributionSharesEmptyVvecs()
     worker.Stop();
 }
 
-BOOST_AUTO_TEST_CASE(bls_verify_contribution_shares_empty_vvecs_tests) { FuncVerifyContributionSharesEmptyVvecs(); }
-
 // Positive control for the empty-input guard: it must not change which
 // contributions are accepted. Accepting an invalid share would corrupt the
 // recovered quorum key; rejecting an honest one would stall DKG. This property
@@ -578,9 +563,8 @@ BOOST_AUTO_TEST_CASE(bls_verify_contribution_shares_empty_vvecs_tests) { FuncVer
 // fail that batch, fall back to per-contribution verification, blame exactly the
 // corrupted index, and leave the second batch accepted wholesale - an invalid
 // share must never be masked by the valid shares it is aggregated with.
-void FuncVerifyContributionSharesHonest()
+BOOST_AUTO_TEST_CASE(bls_verify_contribution_shares_honest_tests)
 {
-
     constexpr size_t QUORUM_SIZE{CBLSWorker::CONTRIBUTION_VERIFY_BATCH_SIZE + 2};
     constexpr int THRESHOLD{6};
 
@@ -675,8 +659,6 @@ void FuncVerifyContributionSharesHonest()
     worker.Stop();
 }
 
-BOOST_AUTO_TEST_CASE(bls_verify_contribution_shares_honest_tests) { FuncVerifyContributionSharesHonest(); }
-
 // A duplicate coefficient point between two members' verification vectors must not fail the
 // other members' contributions. CBLSWorker::VerifyContributionShares() batches the members'
 // vvecs, and the batched VerifyVerificationVectors() check rejects a coefficient shared
@@ -685,9 +667,8 @@ BOOST_AUTO_TEST_CASE(bls_verify_contribution_shares_honest_tests) { FuncVerifyCo
 // The fix verifies each contribution against its own vvec, so only the member whose share no
 // longer matches its own vvec fails. Regression: on the old all-or-nothing code every entry
 // came back false, so the honest members verifying true is what distinguishes fixed from broken.
-void FuncVerifyContributionSharesDuplicateCoefficient()
+BOOST_AUTO_TEST_CASE(bls_verify_contribution_shares_duplicate_coefficient_tests)
 {
-
     CBLSWorker worker;
     worker.Start(4);
 
@@ -745,14 +726,8 @@ void FuncVerifyContributionSharesDuplicateCoefficient()
     worker.Stop();
 }
 
-BOOST_AUTO_TEST_CASE(bls_verify_contribution_shares_duplicate_coefficient_tests)
+BOOST_AUTO_TEST_CASE(bls_aggregate_colliding_contribution_shares_tests)
 {
-    FuncVerifyContributionSharesDuplicateCoefficient();
-}
-
-void FuncAggregateCollidingContributionShares()
-{
-
     CBLSWorker worker;
     worker.Start(4);
 
@@ -798,8 +773,6 @@ void FuncAggregateCollidingContributionShares()
     worker.Stop();
 }
 
-BOOST_AUTO_TEST_CASE(bls_aggregate_colliding_contribution_shares_tests) { FuncAggregateCollidingContributionShares(); }
-
 // A dummy BLS object that satisfies the minimal interface expected by CBLSLazyWrapper.
 class DummyBLS
 {
@@ -808,8 +781,6 @@ public:
     static const size_t SerSize = 4;
     using SchemeArg = BLSScheme;
     std::array<uint8_t, SerSize> data{};
-
-    DummyBLS() { data.fill(0); }
 
     // A dummy validity check: valid if any byte is non-zero.
     bool IsValid() const
@@ -827,9 +798,6 @@ public:
 
     // Reset the object to an "empty" state.
     void Reset() { data.fill(0); }
-
-    // Produce a string representation.
-    std::string ToString(BLSScheme /*scheme*/) const { return HexStr(data); }
 
     // Equality operator.
     bool operator==(const DummyBLS& other) const { return data == other.data; }

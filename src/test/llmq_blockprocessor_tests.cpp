@@ -51,6 +51,20 @@ DataStream Serialized(const CFinalCommitment& qc)
     payload << qc;
     return payload;
 }
+
+int DeliverCommitment(PeerManager& peerman, NodeId id, const CFinalCommitment& qc)
+    EXCLUSIVE_LOCKS_REQUIRED(NetEventsInterface::g_msgproc_mutex)
+{
+    auto peer{MakeTestPeer(id)};
+    peerman.InitializeNode(*peer, NODE_NETWORK);
+    AnnounceInv(peerman, *peer, CInv{MSG_QUORUM_FINAL_COMMITMENT, ::SerializeHash(qc)});
+    SetMockTime(GetTime<std::chrono::seconds>() + 61s);
+    peerman.SendMessages(peer.get());
+    SendMessage(peerman, *peer, NetMsgType::QFCOMMITMENT, Serialized(qc));
+    const int score{MisbehaviorScore(peerman, *peer)};
+    peerman.FinalizeNode(*peer);
+    return score;
+}
 } // namespace
 
 // A QFCOMMITMENT is only ever sent in reply to a GETDATA, so one the peer was never asked for must
@@ -181,31 +195,18 @@ BOOST_FIXTURE_TEST_CASE(qfcommit_with_more_signers_replaces_stored_one, TestChai
 
     BOOST_REQUIRE(blockprocessor.AddMineableCommitment(qc_two).has_value());
 
+    // The payloads carry random signatures, so reaching verification costs 100 while the
+    // signer-count pre-check drops a commitment without scoring the peer.
     NodeId next_id{61};
-    // Returns the misbehavior score the peer collected. The payloads carry random signatures, so a
-    // commitment that reaches verification is rejected with 100, while one dropped by the
-    // signer-count pre-check costs nothing.
-    auto deliver = [&](const CFinalCommitment& qc) EXCLUSIVE_LOCKS_REQUIRED(NetEventsInterface::g_msgproc_mutex) {
-        auto peer{MakeTestPeer(next_id++)};
-        m_node.peerman->InitializeNode(*peer, NODE_NETWORK);
-        AnnounceInv(*m_node.peerman, *peer, CInv{MSG_QUORUM_FINAL_COMMITMENT, ::SerializeHash(qc)});
-        SetMockTime(GetTime<std::chrono::seconds>() + 61s);
-        m_node.peerman->SendMessages(peer.get());
-        SendMessage(*m_node.peerman, *peer, NetMsgType::QFCOMMITMENT, Serialized(qc));
-        const int score{MisbehaviorScore(*m_node.peerman, *peer)};
-        m_node.peerman->FinalizeNode(*peer);
-        return score;
-    };
-
-    BOOST_CHECK_EQUAL(deliver(qc_one), 0);
-    BOOST_CHECK_EQUAL(deliver(qc_two_other), 0);
-    BOOST_CHECK_EQUAL(deliver(qc_three), 100);
+    BOOST_CHECK_EQUAL(DeliverCommitment(*m_node.peerman, next_id++, qc_one), 0);
+    BOOST_CHECK_EQUAL(DeliverCommitment(*m_node.peerman, next_id++, qc_two_other), 0);
+    BOOST_CHECK_EQUAL(DeliverCommitment(*m_node.peerman, next_id++, qc_three), 100);
 
     // A commitment more than one DKG interval old is dropped before verification, and its sender
     // is not scored: a peer that is still catching up relays commitments recent at its own tip.
     const CBlockIndex* stale_base{base_index->GetAncestor(base_index->nHeight - 2 * llmq_params.dkgInterval)};
     const auto stale_qc = CreateValidCommitment(llmq_params, stale_base->GetBlockHash());
-    BOOST_CHECK_EQUAL(deliver(stale_qc), 0);
+    BOOST_CHECK_EQUAL(DeliverCommitment(*m_node.peerman, next_id++, stale_qc), 0);
     BOOST_CHECK(!blockprocessor.HasMineableCommitment(::SerializeHash(stale_qc)));
 
     BOOST_CHECK(!blockprocessor.AddMineableCommitment(qc_one).has_value());
@@ -248,23 +249,12 @@ BOOST_FIXTURE_TEST_CASE(pre_v19_qfcommit_is_ignored, PreV19Setup)
     BOOST_REQUIRE(!DeploymentActiveAfter(recent_base, m_node.chainman->GetConsensus(), Consensus::DEPLOYMENT_V19));
 
     NodeId next_id{71};
-    auto deliver = [&](const CFinalCommitment& qc) EXCLUSIVE_LOCKS_REQUIRED(NetEventsInterface::g_msgproc_mutex) {
-        auto peer{MakeTestPeer(next_id++)};
-        m_node.peerman->InitializeNode(*peer, NODE_NETWORK);
-        AnnounceInv(*m_node.peerman, *peer, CInv{MSG_QUORUM_FINAL_COMMITMENT, ::SerializeHash(qc)});
-        SetMockTime(GetTime<std::chrono::seconds>() + 61s);
-        m_node.peerman->SendMessages(peer.get());
-        SendMessage(*m_node.peerman, *peer, NetMsgType::QFCOMMITMENT, Serialized(qc));
-        const int score{MisbehaviorScore(*m_node.peerman, *peer)};
-        m_node.peerman->FinalizeNode(*peer);
-        return score;
-    };
-
     const auto recent_qc = CreateValidCommitment(llmq_params, recent_base->GetBlockHash());
-    BOOST_CHECK_EQUAL(deliver(recent_qc), 0);
+    BOOST_CHECK_EQUAL(DeliverCommitment(*m_node.peerman, next_id++, recent_qc), 0);
     BOOST_CHECK(!blockprocessor.HasMineableCommitment(::SerializeHash(recent_qc)));
 
-    BOOST_CHECK_EQUAL(deliver(CreateValidCommitment(llmq_params, stale_base->GetBlockHash())), 0);
+    const auto stale_qc = CreateValidCommitment(llmq_params, stale_base->GetBlockHash());
+    BOOST_CHECK_EQUAL(DeliverCommitment(*m_node.peerman, next_id++, stale_qc), 0);
 
     SetMockTime(0s);
 }

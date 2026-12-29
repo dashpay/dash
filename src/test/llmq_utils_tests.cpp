@@ -708,10 +708,6 @@ BOOST_AUTO_TEST_CASE(deterministic_outbound_connection_test)
     // The function deterministically selects which node initiates the connection
     uint256 conn2 = llmq::utils::DeterministicOutboundConnection(proTxHash2, proTxHash1);
     BOOST_CHECK(conn1a == conn2);
-
-    // The result should consistently be the same node regardless of order
-    BOOST_CHECK(llmq::utils::DeterministicOutboundConnection(proTxHash1, proTxHash2) ==
-                llmq::utils::DeterministicOutboundConnection(proTxHash2, proTxHash1));
 }
 
 BOOST_AUTO_TEST_CASE(deterministic_outbound_connection_edge_cases_test)

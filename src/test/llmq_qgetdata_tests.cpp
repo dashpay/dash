@@ -79,11 +79,6 @@ struct QGetDataSetup : public TestingSetup {
             *m_node.sporkman, &m_role, /*nodeman=*/nullptr, DEFAULT_WORKER_COUNT, QvvecSyncModeMap{},
             /*quorums_recovery=*/false);
     }
-
-    ~QGetDataSetup()
-    {
-        m_net_quorum.reset();
-    }
 };
 
 std::unique_ptr<CNode> MakePeer(NodeId id)

@@ -652,9 +652,8 @@ BOOST_AUTO_TEST_CASE(points_that_are_not_keys_or_signatures)
 
     // Legacy: both coordinates equal to the field modulus read as zero, which is
     // no point at all.
-    const std::string modulus{"1a0111ea397fe69a4b1ba7b6434bacd764774b84f38512bf6730d2a0f6b0f6241eabfffeb153ffffb9feffffffffaaab"};
     CBLSSignature degenerate;
-    degenerate.SetBytes(ParseHex(modulus + modulus), LEGACY);
+    degenerate.SetBytes(ParseHex(p_hex + p_hex), LEGACY);
     BOOST_CHECK(degenerate.IsValid());
     const CBLSPublicKey generator{SecretFromHex(std::string(63, '0') + "1").GetPublicKey()};
     BOOST_CHECK(!degenerate.VerifyInsecure(generator, hash, LEGACY));

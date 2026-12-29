@@ -46,7 +46,6 @@ inline const Consensus::LLMQParams& GetLLMQParams(Consensus::LLMQType type)
     throw std::runtime_error("LLMQ type not found");
 }
 
-// Helper functions to create test data
 inline CBLSPublicKey CreateRandomBLSPublicKey()
 {
     CBLSSecretKey sk;
@@ -82,7 +81,6 @@ inline chainlock::ChainLockSig CreateChainLock(int32_t height, const uint256& bl
     return chainlock::ChainLockSig(height, blockHash, sig);
 }
 
-// Helper to create bit vectors with specific patterns
 inline std::vector<bool> CreateBitVector(size_t size, const std::vector<size_t>& trueBits)
 {
     std::vector<bool> result(size, false);
@@ -94,14 +92,12 @@ inline std::vector<bool> CreateBitVector(size_t size, const std::vector<size_t>&
     return result;
 }
 
-// Serialization round-trip test helper
 template <typename T>
 inline bool TestSerializationRoundtrip(const T& obj)
 {
-    // Datastreams we will compare at the end
+    // Serialize independently, round-trip through a separate stream, then compare bytes.
     DataStream ss_obj{};
     DataStream ss_obj_rt{};
-    // A temporary datastream to perform serialization round-trip
     DataStream ss_tmp{};
     T obj_rt;
     const auto params{ProtocolSerParams::Network(PROTOCOL_VERSION)};
@@ -114,7 +110,6 @@ inline bool TestSerializationRoundtrip(const T& obj)
     return ss_obj.str() == ss_obj_rt.str();
 }
 
-// Helper to create deterministic test data
 inline uint256 GetTestQuorumHash(uint32_t n) { return ArithToUint256(arith_uint256(n)); }
 
 inline uint256 GetTestBlockHash(uint32_t n) { return ArithToUint256(arith_uint256(n) << 32); }

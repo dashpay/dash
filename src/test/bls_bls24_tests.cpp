@@ -247,13 +247,12 @@ BOOST_AUTO_TEST_CASE(signatures_verify_and_round_trip)
 BOOST_AUTO_TEST_CASE(members_signature_is_the_plain_sum)
 {
     const uint256 hash{InsecureRand256()};
-    std::vector<CBLS24SecretKey> sks;
     std::vector<CBLS24PublicKey> pks;
     std::vector<CBLS24Signature> sigs;
     for (int i = 0; i < 5; ++i) {
-        sks.push_back(NewKey());
-        pks.push_back(sks.back().GetPublicKey());
-        sigs.push_back(sks.back().Sign(hash));
+        const CBLS24SecretKey sk{NewKey()};
+        pks.push_back(sk.GetPublicKey());
+        sigs.push_back(sk.Sign(hash));
     }
     const CBLS24Signature sum{CBLS24Signature::AggregateInsecure(sigs)};
     BOOST_CHECK(sum.VerifyAggregatedOfPossessedKeys(pks, hash));

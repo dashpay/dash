@@ -591,7 +591,6 @@ BOOST_FIXTURE_TEST_CASE(commitment_signatures_follow_the_given_scheme, Commitmen
 {
     ChainstateManager& chainman = *Assert(m_node.chainman);
     auto& dmnman = *m_node.chainman->ActiveEvo().dmnman;
-    const CScript coinbase_pk = GetScriptForRawPubKey(coinbaseKey.GetPubKey());
 
     mineBlocks(168 - WITH_LOCK(::cs_main, return chainman.ActiveHeight()));
     dmnman.UpdatedBlockTip(WITH_LOCK(::cs_main, return chainman.ActiveChain().Tip()));
