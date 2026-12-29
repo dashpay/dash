@@ -13,6 +13,7 @@
 #include <common/args.h>
 #include <consensus/amount.h>
 #include <consensus/blocksize.h>
+#include <consensus/consensus.h>
 #include <consensus/validation.h>
 #include <hash.h>
 #include <index/blockfilterindex.h>
@@ -53,6 +54,7 @@
 #include <chainlock/handler.h>
 #include <coinjoin/coinjoin.h>
 #include <coinjoin/walletman.h>
+#include <evo/cbtx.h>
 #include <evo/deterministicmns.h>
 #include <evo/evochainstate.h>
 #include <evo/mnauth.h>
@@ -78,6 +80,7 @@
 #include <memory>
 #include <optional>
 #include <ranges>
+#include <set>
 #include <typeinfo>
 #include <utility>
 #include <vector>
@@ -175,6 +178,18 @@ static const unsigned int BLOCK_DOWNLOAD_WINDOW = 1024;
 static constexpr double BLOCK_DOWNLOAD_TIMEOUT_BASE = 1;
 /** Additional block download timeout per parallel downloading peer (i.e. 5 min) */
 static constexpr double BLOCK_DOWNLOAD_TIMEOUT_PER_PEER = 0.5;
+/** The most bytes of entries a witnesses message carries (dashpay/dips#203) */
+static constexpr uint64_t MAX_WITNESSES_ENTRY_BYTES{4'000'000};
+/** The most transactions a getwitnesses message asks for the witnesses of */
+static constexpr size_t MAX_GETWITNESSES_INDEXES{500};
+/** The most witnesses tracked for a peer at a time: two requests, so that two peers can be asked for different ones */
+static constexpr size_t MAX_PEER_WITNESS_ANNOUNCEMENTS{2 * MAX_GETWITNESSES_INDEXES};
+/** How long a request for witnesses keeps other peers from being asked for the same */
+static constexpr auto WITNESSES_REQUEST_INTERVAL{2s};
+/** How much later than preferred peers others are asked for witnesses, where there are preferred ones */
+static constexpr auto NONPREF_PEER_WITNESSES_DELAY{1s};
+/** How long a peer that did not have the witnesses of a block is not asked for them again */
+static constexpr auto WITNESSES_RETRY_INTERVAL{10s};
 /** Maximum number of headers to announce when relaying blocks with headers message.*/
 static const unsigned int MAX_BLOCKS_TO_ANNOUNCE = 8;
 /** Maximum number of unconnecting headers announcements before DoS score */
@@ -444,6 +459,18 @@ struct Peer {
 
     /** Announcements from this peer that a handler can't process yet (see NetHandler::DeferAnnouncement) */
     std::deque<CInv> m_deferred_announcements GUARDED_BY(NetEventsInterface::g_msgproc_mutex);
+
+    struct WitnessRequest {
+        uint256 block_hash;
+        std::chrono::microseconds since;
+        //! Whether the wtxids of the block were asked for and are not answered
+        bool wtxids;
+        //! The transactions whose witnesses were asked for
+        std::vector<uint32_t> indexes;
+    };
+    /** What this peer was asked for with getwtxids and getwitnesses and has not answered. Until it has, it is asked
+      * for nothing more, for whichever block, so that a peer that never answers causes one delay and not one a block. */
+    std::optional<WitnessRequest> m_witness_request GUARDED_BY(NetEventsInterface::g_msgproc_mutex);
 
     /** Protects m_getdata_requests **/
     Mutex m_getdata_requests_mutex;
@@ -1192,8 +1219,41 @@ private:
         LOCKS_EXCLUDED(::cs_main);
 
     /** Process a new block. Perform any post-processing housekeeping */
-    void ProcessBlock(CNode& node, const std::shared_ptr<const CBlock>& block, bool force_processing, const uint256* known_hash = nullptr);
+    void ProcessBlock(CNode& node, const std::shared_ptr<const CBlock>& block, bool force_processing, const uint256* known_hash = nullptr)
+        EXCLUSIVE_LOCKS_REQUIRED(g_msgproc_mutex);
 
+    /** The witnesses of a stored block being fetched (dashpay/dips#203). m_witness_requests schedules what is asked of whom */
+    struct WitnessDownload {
+        //! The block, with the witnesses found so far
+        CBlock block;
+        //! The wtxids of its transactions, checked against merkleRootWitnesses. Empty until they are known
+        std::vector<uint256> wtxids;
+        //! The transactions whose witnesses are missing; before wtxids are known, those the node has no copy of
+        std::vector<uint32_t> lacking;
+        //! The weight of the block with the witnesses that are not lacking. Once wtxids are known these are all proven
+        int64_t weight{0};
+        //! The virtual size above which the block is invalid
+        uint64_t size_limit{0};
+        //! When a peer whose last answer had nothing of what was missing can be asked again
+        std::map<NodeId, std::chrono::microseconds> retry_at;
+
+        bool Complete() const { return !wtxids.empty() && lacking.empty(); }
+        //! Whether the proven witnesses make the block invalid, so that nobody has to be asked for the rest
+        bool TooLarge() const { return !wtxids.empty() && WeightToVirtualSize(weight) > size_limit; }
+        //! Take the wtxids of the transactions if they are those of merkleRootWitnesses
+        bool SetWtxids(std::vector<uint256> hashes);
+    };
+    std::map<uint256, WitnessDownload> m_witness_downloads GUARDED_BY(g_msgproc_mutex);
+    /** The download of a block whose witnesses a chainstate waits for; null for any other */
+    WitnessDownload* AwaitedWitnesses(const uint256& hash) EXCLUSIVE_LOCKS_REQUIRED(cs_main, g_msgproc_mutex);
+    /** Take the copies of the block's transactions in the mempool and among the extra transactions, and list what is lacking */
+    void FindWitnesses(WitnessDownload& download) EXCLUSIVE_LOCKS_REQUIRED(g_msgproc_mutex);
+    /** Ask a peer that has no request open for what it is the best peer for now */
+    void AskWitnesses(CNode& node, Peer& peer, std::chrono::microseconds now) EXCLUSIVE_LOCKS_REQUIRED(!m_object_request_mutex, g_msgproc_mutex);
+    void SendWitnessRequest(CNode& node, Peer& peer, Peer::WitnessRequest request) EXCLUSIVE_LOCKS_REQUIRED(g_msgproc_mutex);
+    /** Hand the witnesses of a block that a chainstate waits for to validation, if this node has them all, or so many
+     *  that they prove the block larger than its limit */
+    void HandWitnesses(const uint256& hash) LOCKS_EXCLUDED(::cs_main) EXCLUSIVE_LOCKS_REQUIRED(g_msgproc_mutex);
     /** The protocol version this node reports and speaks: -pushversion on a test chain, PROTOCOL_VERSION otherwise */
     int ReportedProtocolVersion() const;
 
@@ -1224,6 +1284,9 @@ private:
      *  Acquire cs_main before m_object_request_mutex when both are needed. */
     mutable Mutex m_object_request_mutex;
     TxRequestTracker m_object_request GUARDED_BY(m_object_request_mutex);
+    /** The wtxids of a block (MSG_BLOCK and the block hash) and the witnesses of transactions (MSG_TX and the wtxid)
+     *  to ask peers for. Every peer known to have the block counts as having announced them. */
+    TxRequestTracker m_witness_requests GUARDED_BY(m_object_request_mutex);
 
     void AddToCompactExtraTransactions(const CTransactionRef& tx) EXCLUSIVE_LOCKS_REQUIRED(g_msgproc_mutex);
 
@@ -2016,6 +2079,7 @@ void PeerManagerImpl::FinalizeNode(const CNode& node)
     }
     m_orphanage.EraseForPeer(nodeid);
     WITH_LOCK(m_object_request_mutex, m_object_request.DisconnectedPeer(nodeid));
+    WITH_LOCK(m_object_request_mutex, m_witness_requests.DisconnectedPeer(nodeid));
     if (m_txreconciliation) m_txreconciliation->ForgetPeer(nodeid);
     m_num_preferred_download_peers -= state->fPreferredDownload;
     m_peers_downloading_from -= (!state->vBlocksInFlight.empty());
@@ -2033,6 +2097,7 @@ void PeerManagerImpl::FinalizeNode(const CNode& node)
         assert(m_outbound_peers_with_protect_from_disconnect == 0);
         assert(m_orphanage.Size() == 0);
         assert(WITH_LOCK(m_object_request_mutex, return m_object_request.Size()) == 0);
+        Assume(WITH_LOCK(m_object_request_mutex, return m_witness_requests.Size()) == 0);
     }
     } // cs_main
 
@@ -4072,6 +4137,123 @@ void PeerManagerImpl::ProcessBlock(CNode& node, const std::shared_ptr<const CBlo
         LOCK(cs_main);
         mapBlockSource.erase(hash);
     }
+    // Where the block waits for its witnesses, this node may have them all, as those of a compact block from its mempool
+    HandWitnesses(hash);
+}
+
+bool PeerManagerImpl::WitnessDownload::SetWtxids(std::vector<uint256> hashes)
+{
+    if (!CommitsToWtxids(block, hashes)) return false;
+    wtxids = std::move(hashes);
+    return true;
+}
+
+/** The bytes of the witnesses of `tx`, each of which is one unit of weight */
+static int64_t WitnessSize(const CTransaction& tx)
+{
+    return static_cast<int64_t>(::GetSerializeSize(TX_WITH_WITNESS(tx))) - static_cast<int64_t>(::GetSerializeSize(TX_NO_WITNESS(tx)));
+}
+
+PeerManagerImpl::WitnessDownload* PeerManagerImpl::AwaitedWitnesses(const uint256& hash)
+{
+    const auto awaiting{m_chainman.BlocksAwaitingWitnesses()};
+    const auto index{std::ranges::find(awaiting, hash, &CBlockIndex::GetBlockHash)};
+    if (index == awaiting.end()) return nullptr;
+    if (const auto it{m_witness_downloads.find(hash)}; it != m_witness_downloads.end()) return &it->second;
+    CBlock block;
+    if (!m_chainman.m_blockman.ReadBlockFromDisk(block, **index) || IsBlockMutated(block)) return nullptr;
+    WitnessDownload& download{m_witness_downloads[hash]};
+    download.block = std::move(block);
+    download.size_limit = CommittedBlockSizeLimit(download.block, m_chainparams.GetConsensus());
+    FindWitnesses(download);
+    // If the copies this node has are those of the block, nobody has to be asked
+    std::vector<uint256> wtxids;
+    wtxids.reserve(download.block.vtx.size());
+    for (const auto& tx : download.block.vtx) wtxids.push_back(tx->GetWitnessHash());
+    if (download.SetWtxids(std::move(wtxids))) download.lacking.clear();
+    return &download;
+}
+
+void PeerManagerImpl::FindWitnesses(WitnessDownload& download)
+{
+    download.lacking.clear();
+    download.weight = static_cast<int64_t>(::GetSerializeSize(TX_NO_WITNESS(download.block))) * WITNESS_SCALE_FACTOR;
+    for (uint32_t i{0}; i < download.block.vtx.size(); ++i) {
+        CTransactionRef& tx{download.block.vtx[i]};
+        const uint256 txid{tx->GetHash()};
+        const uint256* wtxid{download.wtxids.empty() ? nullptr : &download.wtxids[i]};
+        if (!TxMayHaveWitness(tx->nType)) continue;
+        const auto take{[&](const CTransactionRef& copy) {
+            if (!copy || copy->GetHash() != txid || (wtxid && *wtxid != copy->GetWitnessHash())) return false;
+            tx = copy;
+            return true;
+        }};
+        if ((wtxid && (take(tx) || take(AttachWitnesses(tx, {})))) || take(m_mempool.get(txid)) ||
+            std::ranges::any_of(vExtraTxnForCompact, [&](const auto& extra) { return take(extra.second); })) {
+            download.weight += WitnessSize(*tx);
+            continue;
+        }
+        download.lacking.push_back(i);
+    }
+}
+
+void PeerManagerImpl::SendWitnessRequest(CNode& node, Peer& peer, Peer::WitnessRequest request)
+{
+    if (request.wtxids) MakeAndPushMessage(node, NetMsgType::GETWTXIDS, request.block_hash);
+    if (!request.indexes.empty()) MakeAndPushMessage(node, NetMsgType::GETWITNESSES, BlockTxIndexes{request.block_hash, request.indexes});
+    peer.m_witness_request = std::move(request);
+}
+
+void PeerManagerImpl::AskWitnesses(CNode& node, Peer& peer, std::chrono::microseconds now)
+{
+    LOCK(m_object_request_mutex);
+    const auto requestable{m_witness_requests.GetRequestable(node.GetId(), now)};
+    std::set<CInv> left{requestable.begin(), requestable.end()};
+    for (const auto& [hash, download] : m_witness_downloads) {
+        if (peer.m_witness_request) break;
+        const auto take{[&](const CInv& inv) EXCLUSIVE_LOCKS_REQUIRED(m_object_request_mutex) {
+            if (!left.erase(inv)) return false;
+            m_witness_requests.RequestedTx(node.GetId(), inv, now + WITNESSES_REQUEST_INTERVAL);
+            return true;
+        }};
+        Peer::WitnessRequest request{hash, now, take({MSG_BLOCK, hash}), {}};
+        for (const uint32_t index : download.lacking) {
+            if (request.indexes.size() == MAX_GETWITNESSES_INDEXES) break;
+            if (download.wtxids.empty() ? request.wtxids : take({MSG_TX, download.wtxids[index]})) request.indexes.push_back(index);
+        }
+        if (request.wtxids || !request.indexes.empty()) SendWitnessRequest(node, peer, std::move(request));
+    }
+    // What this peer is not asked for now is left to others, as is what a block that is done with leaves behind
+    for (const CInv& inv : left) m_witness_requests.ReceivedResponse(node.GetId(), inv);
+}
+
+void PeerManagerImpl::HandWitnesses(const uint256& hash)
+{
+    const WitnessDownload* download;
+    {
+        LOCK(cs_main);
+        download = AwaitedWitnesses(hash);
+    }
+    if (!download) return;
+    if (download->TooLarge()) {
+        if (m_chainman.RejectOversizedBlock(download->block, download->wtxids)) {
+            LogPrint(BCLog::NET, "Block %s is given up: the witnesses received make it larger than its limit of %d bytes\n", hash.ToString(), download->size_limit);
+        }
+        m_witness_downloads.erase(hash);
+        return;
+    }
+    if (!download->Complete()) return;
+    std::vector<TxWitnessEntry> entries;
+    for (const auto& tx : download->block.vtx) {
+        TxWitnessEntry& entry{entries.emplace_back()};
+        if (!tx->HasWitness()) continue;
+        for (const CTxIn& in : tx->vin) entry.witnesses.push_back(in.scriptWitness);
+    }
+    m_witness_downloads.erase(hash);
+    BlockValidationState state;
+    if (!m_chainman.ProcessBlockWitnesses(hash, entries, state)) {
+        LogPrint(BCLog::NET, "The witnesses of block %s were not taken: %s\n", hash.ToString(), state.ToString());
+    }
 }
 
 int PeerManagerImpl::ReportedProtocolVersion() const
@@ -5689,6 +5871,94 @@ void PeerManagerImpl::ProcessMessage(CNode& pfrom, const std::string& msg_type, 
         return;
     }
 
+    if (msg_type == NetMsgType::WTXIDS || msg_type == NetMsgType::WITNESSES) {
+        BlockTxIndexes given;
+        vRecv >> given;
+        const bool is_wtxids{msg_type == NetMsgType::WTXIDS};
+        auto& request{peer->m_witness_request};
+        if (!request || request->block_hash != given.block_hash || !(is_wtxids ? request->wtxids : !request->indexes.empty())) return;
+        const Peer::WitnessRequest asked{*request};
+        request->wtxids = false;
+        if (!is_wtxids || asked.indexes.empty()) request.reset();
+        const CInv wtxids_inv{MSG_BLOCK, given.block_hash};
+        if (is_wtxids) WITH_LOCK(m_object_request_mutex, m_witness_requests.ReceivedResponse(pfrom.GetId(), wtxids_inv));
+        // Nothing can be checked before the block is stored, and nothing is missing after its witnesses are
+        const auto it{m_witness_downloads.find(given.block_hash)};
+        if (it == m_witness_downloads.end()) return;
+        WitnessDownload& download{it->second};
+        const CBlock& block{download.block};
+        const auto is_lacking{[&](uint32_t index) { return std::ranges::binary_search(download.lacking, index); }};
+        // This stands for an answer without anything of use, also for one that does not decode
+        const auto set_retry{[&] {
+            const auto now{GetTime<std::chrono::microseconds>()};
+            std::erase_if(download.retry_at, [&](const auto& entry) { return entry.second <= now; });
+            download.retry_at.insert_or_assign(pfrom.GetId(), now + WITNESSES_RETRY_INTERVAL);
+        }};
+        if (is_wtxids) {
+            if (!download.wtxids.empty()) return;
+            set_retry();
+            if (given.indexes.empty()) return;
+            std::vector<uint256> wtxids;
+            wtxids.reserve(block.vtx.size());
+            for (const auto& tx : block.vtx) wtxids.push_back(TxMayHaveWitness(tx->nType) ? tx->GetHash().ToUint256() : tx->GetWitnessHash().ToUint256());
+            bool right{given.indexes.back() < wtxids.size()};
+            for (const uint32_t index : given.indexes) {
+                uint256 wtxid;
+                vRecv >> wtxid;
+                if (right) wtxids[index] = wtxid;
+            }
+            if (!right || !download.SetWtxids(std::move(wtxids))) {
+                Misbehaving(*peer, 100, "wtxids that are not those of the block");
+                return;
+            }
+            download.retry_at.erase(pfrom.GetId());
+            FindWitnesses(download);
+            {
+                LOCK(m_object_request_mutex);
+                m_witness_requests.ForgetTxHash(wtxids_inv);
+                for (const uint32_t index : asked.indexes) {
+                    if (!is_lacking(index)) continue;
+                    const CInv inv{MSG_TX, download.wtxids[index]};
+                    m_witness_requests.ReceivedInv(pfrom.GetId(), inv, /*preferred=*/true, asked.since);
+                    m_witness_requests.RequestedTx(pfrom.GetId(), inv, asked.since + WITNESSES_REQUEST_INTERVAL);
+                }
+            }
+            HandWitnesses(given.block_hash);
+            return;
+        }
+        // The answers of a peer come in the order it was asked in, so that the wtxids are known unless it did not have them
+        if (download.wtxids.empty()) return;
+        {
+            LOCK(m_object_request_mutex);
+            for (const uint32_t index : asked.indexes) {
+                if (index < download.wtxids.size()) m_witness_requests.ReceivedRequestedResponse(pfrom.GetId(), CInv{MSG_TX, download.wtxids[index]});
+            }
+        }
+        set_retry();
+        const size_t before{download.lacking.size()};
+        uint64_t budget{MAX_WITNESSES_ENTRY_BYTES};
+        const TransactionSerParams params{.allow_witness = true, .witness_budget = &budget};
+        ParamsStream bounded{vRecv, params};
+        for (const uint32_t index : given.indexes) {
+            TxWitnessEntry entry;
+            bounded >> entry;
+            if (index < block.vtx.size() && !is_lacking(index)) continue;
+            const CTransactionRef tx{index < block.vtx.size() ? AttachWitnesses(block.vtx[index], entry) : nullptr};
+            if (!tx || tx->GetWitnessHash() != download.wtxids[index]) {
+                Misbehaving(*peer, 100, "witnesses that are not those of the block");
+                return;
+            }
+            download.block.vtx[index] = tx;
+            download.weight += WitnessSize(*tx);
+            download.lacking.erase(std::ranges::lower_bound(download.lacking, index));
+            WITH_LOCK(m_object_request_mutex, m_witness_requests.ForgetTxHash(CInv{MSG_TX, download.wtxids[index]}));
+        }
+        // Another peer may have given meanwhile all that this one was asked for
+        if (download.lacking.size() < before || std::ranges::none_of(asked.indexes, is_lacking)) download.retry_at.erase(pfrom.GetId());
+        HandWitnesses(given.block_hash);
+        return;
+    }
+
     if (msg_type == NetMsgType::BLOCKTXN)
     {
         // Ignore blocktxn received while importing
@@ -6795,6 +7065,7 @@ bool PeerManagerImpl::SendMessages(CNode* pto)
     MaybeSendAddr(*pto, *peer, current_time);
 
     std::vector<CInv> vGetData;
+    std::optional<uint256> complete_witnesses;
     {
         LOCK(cs_main);
 
@@ -7325,7 +7596,44 @@ bool PeerManagerImpl::SendMessages(CNode* pto)
                 }
             }
         }
+
+        //
+        // Message: getwtxids and getwitnesses, for the blocks that await their witnesses
+        //
+        if (peer->m_witness_request && current_time > peer->m_witness_request->since + std::chrono::seconds{consensusParams.nPowTargetSpacing}) {
+            LogPrintf("Timeout downloading the witnesses of block %s from peer=%d, disconnecting\n", peer->m_witness_request->block_hash.ToString(), pto->GetId());
+            pto->fDisconnect = true;
+            return true;
+        }
+        const std::vector<const CBlockIndex*> awaiting{m_chainman.BlocksAwaitingWitnesses()};
+        std::erase_if(m_witness_downloads, [&](const auto& entry) { return std::ranges::find(awaiting, entry.first, &CBlockIndex::GetBlockHash) == awaiting.end(); });
+        for (const CBlockIndex* block : awaiting) {
+            const uint256 hash{block->GetBlockHash()};
+            WitnessDownload* download{AwaitedWitnesses(hash)};
+            if (!download) continue;
+            if (download->Complete()) {
+                complete_witnesses = hash;
+                break;
+            }
+            // Only a peer that has the block is asked
+            if (peer->m_witness_request || pto->GetCommonVersion() < WITNESS_VERSION || !PeerHasHeader(&state, block)) continue;
+            // As a candidate for later, a peer that had nothing would keep one that gives witnesses from being asked again
+            if (const auto retry{download->retry_at.find(pto->GetId())}; retry != download->retry_at.end() && current_time < retry->second) continue;
+            const bool preferred{state.fPreferredDownload};
+            const auto reqtime{current_time + (preferred || m_num_preferred_download_peers == 0 ? 0s : NONPREF_PEER_WITNESSES_DELAY)};
+            LOCK(m_object_request_mutex);
+            if (download->wtxids.empty()) {
+                m_witness_requests.ReceivedInv(pto->GetId(), {MSG_BLOCK, hash}, preferred, reqtime);
+                continue;
+            }
+            for (const uint32_t index : download->lacking) {
+                if (m_witness_requests.Count(pto->GetId()) >= MAX_PEER_WITNESS_ANNOUNCEMENTS) break;
+                m_witness_requests.ReceivedInv(pto->GetId(), {MSG_TX, download->wtxids[index]}, preferred, reqtime);
+            }
+        }
+        AskWitnesses(*pto, *peer, current_time);
     } // release cs_main
+    if (complete_witnesses) HandWitnesses(*complete_witnesses);
 
     // Handlers defer by state, so the oldest held announcement tells whether any can be requested now
     if (!peer->m_deferred_announcements.empty() && !DeferAnnouncement(peer->m_deferred_announcements.front())) {

@@ -1855,15 +1855,16 @@ BOOST_FIXTURE_TEST_CASE(a_transaction_with_a_witness_between_peers, WitnessBlock
     BOOST_CHECK(announced(filtered));
     SetMockTime(now);
 
-    // A compact block of a block with the transaction: the block is completed from the mempool, and waits for its witnesses
-    // (on a tip whose next block has no quorum commitment, which the mempool does not have)
+    // A compact block of a block with the transaction: the block is completed from the mempool, and checked at once with the
+    // witnesses there (on a tip whose next block has no quorum commitment, which the mempool does not have)
     while (CreateBlock({}, m_script, Chainman().ActiveChainstate()).vtx.size() > 1) {
         BOOST_REQUIRE(Process(CreateBlock({}, m_script, Chainman().ActiveChainstate())));
     }
     const CBlock block{CreateBlock({spend}, m_script, Chainman().ActiveChainstate())};
     receive(reads, NetMsgType::CMPCTBLOCK, CBlockHeaderAndShortTxIDs{block, GetRand<uint64_t>()});
     BOOST_CHECK(Status(block) & BLOCK_HAVE_DATA);
-    BOOST_CHECK(!(Status(block) & (BLOCK_FAILED_VALID | BLOCK_HAVE_WITNESSES)));
+    BOOST_CHECK(Status(block) & BLOCK_HAVE_WITNESSES);
+    BOOST_CHECK(Status(block) & BLOCK_FAILED_VALID);
     BOOST_CHECK(std::ranges::none_of(sent(reads), [](const auto& sent_message) { return sent_message.first == NetMsgType::GETBLOCKTXN; }));
 
     // A reorganisation to a tip after which pqai is not active takes it out of the mempool

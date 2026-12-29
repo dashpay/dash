@@ -5297,27 +5297,29 @@ bool ReadBlockWithWitnesses(const BlockManager& blockman, const CBlockIndex& ind
     return true;
 }
 
+CTransactionRef AttachWitnesses(const CTransactionRef& tx, const TxWitnessEntry& entry)
+{
+    const std::vector<CScriptWitness>& witnesses{entry.witnesses};
+    if (witnesses.empty() && !tx->HasWitness()) return tx;
+    if (!witnesses.empty() && (!TxMayHaveWitness(tx->nType) || witnesses.size() != tx->vin.size() ||
+                               std::all_of(witnesses.begin(), witnesses.end(), [](const CScriptWitness& w) { return w.IsNull(); }))) {
+        return nullptr;
+    }
+    CMutableTransaction mtx{*tx};
+    for (size_t input{0}; input < mtx.vin.size(); ++input) {
+        mtx.vin[input].scriptWitness = witnesses.empty() ? CScriptWitness{} : witnesses[input];
+    }
+    return MakeTransactionRef(std::move(mtx));
+}
+
 bool AttachWitnesses(CBlock& block, const std::vector<TxWitnessEntry>& entries)
 {
     if (entries.size() != block.vtx.size()) return false;
     std::vector<CTransactionRef> vtx;
     vtx.reserve(entries.size());
     for (size_t i{0}; i < entries.size(); ++i) {
-        const std::vector<CScriptWitness>& witnesses{entries[i].witnesses};
-        const CTransaction& tx{*block.vtx[i]};
-        if (witnesses.empty() && !tx.HasWitness()) {
-            vtx.push_back(block.vtx[i]);
-            continue;
-        }
-        if (!witnesses.empty() && (!TxMayHaveWitness(tx.nType) || witnesses.size() != tx.vin.size() ||
-                                   std::all_of(witnesses.begin(), witnesses.end(), [](const CScriptWitness& w) { return w.IsNull(); }))) {
-            return false;
-        }
-        CMutableTransaction mtx{tx};
-        for (size_t input{0}; input < mtx.vin.size(); ++input) {
-            mtx.vin[input].scriptWitness = witnesses.empty() ? CScriptWitness{} : witnesses[input];
-        }
-        vtx.push_back(MakeTransactionRef(std::move(mtx)));
+        vtx.push_back(AttachWitnesses(block.vtx[i], entries[i]));
+        if (!vtx.back()) return false;
     }
     block.vtx = std::move(vtx);
     return true;
@@ -5345,6 +5347,31 @@ bool HasCommittedWitnesses(const CBlock& block)
 {
     const auto cbtx{block.vtx.empty() ? std::nullopt : DecodeCbTxPayload(*block.vtx[0])};
     return !cbtx || !cbtx->HasMerkleRootWitnesses() || cbtx->merkleRootWitnesses == BlockWitnessMerkleRoot(block);
+}
+
+bool CommitsToWtxids(const CBlock& block, std::vector<uint256> wtxids)
+{
+    if (block.vtx.empty() || wtxids.size() != block.vtx.size()) return false;
+    const auto cbtx{DecodeCbTxPayload(*block.vtx[0])};
+    wtxids[0].SetNull();
+    return cbtx && cbtx->HasMerkleRootWitnesses() && cbtx->merkleRootWitnesses == ComputeMerkleRoot(std::move(wtxids));
+}
+
+uint64_t CommittedBlockSizeLimit(const CBlock& block, const Consensus::Params& params)
+{
+    const uint64_t ceiling{params.MaxBlockSizeCeiling()};
+    const auto cbtx{block.vtx.empty() ? std::nullopt : DecodeCbTxPayload(*block.vtx[0])};
+    if (!cbtx || !cbtx->HasBlockSizeState()) return ceiling;
+    // The payload can name any two numbers, whose sum may not fit
+    const uint64_t most{ceiling << Consensus::AdaptiveBlockSizeParams::FRAC_BITS};
+    return std::min(Consensus::BlockSizeLimit({std::min(cbtx->blockSizeControl, most), std::min(cbtx->blockSizeBuffer, most)}), ceiling);
+}
+
+static bool CheckCommittedBlockSize(const CBlock& block, const Consensus::Params& params, BlockValidationState& state)
+{
+    const uint64_t limit{CommittedBlockSizeLimit(block, params)};
+    if (GetBlockVirtualSize(block) <= limit) return true;
+    return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-blk-length", strprintf("size limits failed: limit %d", limit));
 }
 
 bool IsBlockMutated(const CBlock& block)
@@ -5821,6 +5848,45 @@ bool ChainstateManager::AcceptBlock(const std::shared_ptr<const CBlock>& pblock,
     return true;
 }
 
+bool ChainstateManager::NeedsWitnesses(const CBlockIndex& index)
+{
+    AssertLockHeld(::cs_main);
+    if (index.nStatus & (BLOCK_HAVE_WITNESSES | BLOCK_FAILED_MASK)) return false;
+    // A chainstate that has not connected the block needs the set where pqai is active after the fork,
+    // or where the chainstate found it so when it was to connect the block
+    return std::ranges::any_of(GetAll(), [&](const Chainstate* chainstate) EXCLUSIVE_LOCKS_REQUIRED(::cs_main) {
+        const CBlockIndex* fork{chainstate->m_chain.FindFork(&index)};
+        return fork != &index && (chainstate->m_blocks_awaiting_witnesses.contains(&index) || DeploymentActiveAfter(fork, *this, Consensus::DEPLOYMENT_PQAI));
+    });
+}
+
+void ChainstateManager::WitnessesProveInvalid(CBlockIndex& index, const CBlock& block, const BlockValidationState& state)
+{
+    AssertLockHeld(::cs_main);
+    if (m_options.signals) m_options.signals->BlockChecked(block, index.GetBlockHash(), state);
+    ActiveChainstate().InvalidBlockFound(&index, state);
+}
+
+bool ChainstateManager::RejectOversizedBlock(const CBlock& block, const std::vector<uint256>& wtxids)
+{
+    AssertLockNotHeld(cs_main);
+    if (!CommitsToWtxids(block, wtxids)) return false;
+    CBlock proven{block.GetBlockHeader()};
+    proven.vtx.reserve(block.vtx.size());
+    for (size_t i{0}; i < block.vtx.size(); ++i) {
+        const CTransactionRef& tx{block.vtx[i]};
+        // The leaf of the coinbase is null, whatever its wtxid
+        proven.vtx.push_back(i > 0 && tx->GetWitnessHash() == wtxids[i] ? tx : AttachWitnesses(tx, {}));
+    }
+    BlockValidationState state;
+    if (IsBlockMutated(proven) || CheckCommittedBlockSize(proven, GetConsensus(), state)) return false;
+    LOCK(cs_main);
+    CBlockIndex* index{m_blockman.LookupBlockIndex(proven.GetHash())};
+    if (!index || !NeedsWitnesses(*index)) return false;
+    WitnessesProveInvalid(*index, proven, state);
+    return true;
+}
+
 bool ChainstateManager::ProcessBlockWitnesses(const uint256& hash, const std::vector<TxWitnessEntry>& entries, BlockValidationState& state)
 {
     AssertLockNotHeld(cs_main);
@@ -5828,23 +5894,14 @@ bool ChainstateManager::ProcessBlockWitnesses(const uint256& hash, const std::ve
         LOCK(cs_main);
         CBlockIndex* index{m_blockman.LookupBlockIndex(hash)};
         if (!index || !(index->nStatus & BLOCK_HAVE_DATA)) return state.Error("block not stored");
-        // A chainstate that has not connected the block needs the set where pqai is active after the fork,
-        // or where the chainstate found it so when it was to connect the block
-        const auto needs{[&](const Chainstate* chainstate) EXCLUSIVE_LOCKS_REQUIRED(::cs_main) {
-            const CBlockIndex* fork{chainstate->m_chain.FindFork(index)};
-            return fork != index && (chainstate->m_blocks_awaiting_witnesses.contains(index) || DeploymentActiveAfter(fork, *this, Consensus::DEPLOYMENT_PQAI));
-        }};
-        if ((index->nStatus & (BLOCK_HAVE_WITNESSES | BLOCK_FAILED_MASK)) || std::ranges::none_of(GetAll(), needs)) return true;
+        if (!NeedsWitnesses(*index)) return true;
         CBlock block;
         if (!m_blockman.ReadBlockFromDisk(block, *index) || IsBlockMutated(block)) return state.Error("failed to read block");
         if (!AttachWitnesses(block, entries)) {
             return state.Invalid(BlockValidationResult::BLOCK_MUTATED, "bad-witness-entries", "entries do not fit the block");
         }
-        if (!CheckBlockWitnesses(block, state)) {
-            if (state.GetResult() != BlockValidationResult::BLOCK_MUTATED) {
-                if (m_options.signals) m_options.signals->BlockChecked(block, hash, state);
-                ActiveChainstate().InvalidBlockFound(index, state);
-            }
+        if (!CheckBlockWitnesses(block, state) || !CheckCommittedBlockSize(block, GetConsensus(), state)) {
+            if (state.GetResult() != BlockValidationResult::BLOCK_MUTATED) WitnessesProveInvalid(*index, block, state);
             return false;
         }
         if (!m_blockman.WriteWitnesses(*index, block.vtx, state)) return false;
