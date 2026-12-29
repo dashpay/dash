@@ -18,6 +18,7 @@
 #include <map>
 #include <optional>
 #include <set>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -129,6 +130,14 @@ public:
     /** Compute spending data (when IsComplete() is true). */
     TaprootSpendData GetSpendData() const;
 };
+
+/** Given a TaprootSpendData and the output, reconstruct its script tree.
+ *
+ * If the output doesn't match the spenddata, or if the data in spenddata is incomplete,
+ * std::nullopt is returned. Otherwise, a vector of (depth, script, leaf_ver) tuples is
+ * returned, corresponding to a depth-first traversal of the script tree.
+ */
+std::optional<std::vector<std::tuple<int, std::vector<unsigned char>, int>>> InferTaprootTree(const TaprootSpendData& spenddata, const PQMerkleRoot& output);
 
 /** An interface to be implemented by keystores that support signing. */
 class SigningProvider
