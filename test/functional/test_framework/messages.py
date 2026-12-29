@@ -649,9 +649,10 @@ class CTransaction:
         return self.hash
 
     def calc_sha256(self):
+        digest = hash256(self.serialize())
         if self.sha256 is None:
-            self.sha256 = uint256_from_str(hash256(self.serialize()))
-        self.hash = hash256(self.serialize())[::-1].hex()
+            self.sha256 = uint256_from_str(digest)
+        self.hash = digest[::-1].hex()
 
     def is_valid(self):
         self.calc_sha256()
@@ -732,8 +733,9 @@ class CBlockHeader:
             r += self.nTime.to_bytes(4, "little")
             r += self.nBits.to_bytes(4, "little")
             r += self.nNonce.to_bytes(4, "little")
-            self.sha256 = uint256_from_str(dashhash(r))
-            self.hash = dashhash(r)[::-1].hex()
+            digest = dashhash(r)
+            self.sha256 = uint256_from_str(digest)
+            self.hash = digest[::-1].hex()
 
     def rehash(self):
         self.sha256 = None
@@ -898,7 +900,7 @@ class CompressibleBlockHeader:
             r += self.nBits.to_bytes(4, "little")
             r += self.nNonce.to_bytes(4, "little")
             self.sha256 = uint256_from_str(dashhash(r))
-            self.hash = int(dashhash(r)[::-1].hex(), 16)
+            self.hash = self.sha256
 
     def rehash(self):
         self.sha256 = None
