@@ -2584,8 +2584,10 @@ void CConnman::SocketHandlerConnected(const Sock::EventsPerSock& events_per_sock
         if (interruptNet) {
             break;
         }
-        // let recv() return errors and then handle it
-        SocketRecvData(pnode);
+        // Let recv() return errors and then handle it. epoll reports an error only once, so read what the kernel has
+        // buffered until then, even if receiving is paused. No more data arrives after an error there, unlike with
+        // kqueue, which also reports one once we shut down our side.
+        while (SocketRecvData(pnode) > 0 && socketEventsMode == SocketEventsMode::EPoll && !interruptNet) {}
     }
 
     for (CNode* pnode : node_recv_set)
