@@ -35,6 +35,7 @@ Output descriptors currently support:
 - Pay-to-script-hash scripts (P2SH), through the `sh` function.
 - Multisig scripts, through the `multi` function.
 - Multisig scripts where the public keys are sorted lexicographically, through the `sortedmulti` function.
+- Post-quantum outputs that commit to a tree of leaf scripts, through the `mr` function.
 - Any type of supported address through the `addr` function.
 - Raw hex scripts through the `raw` function.
 - Public keys (compressed and uncompressed) in hex notation, or BIP32 extended pubkeys with derivation paths.
@@ -60,6 +61,7 @@ Descriptors consist of several types of expressions. The top level expression is
 - `combo(KEY)` (top level only): an alias for the collection of `pk(KEY)` and `pkh(KEY)`.
 - `multi(k,KEY_1,KEY_2,...,KEY_n)` (anywhere): k-of-n multisig script.
 - `sortedmulti(k,KEY_1,KEY_2,...,KEY_n)` (anywhere): k-of-n multisig script with keys sorted lexicographically in the resulting script.
+- `mr(TREE)` (top level only): post-quantum output that commits to the root of the script tree `TREE` (dashpay/dips#202).
 - `addr(ADDR)` (top level only): the script which ADDR expands to.
 - `raw(HEX)` (top level only): the script whose hex encoding is HEX.
 
@@ -78,6 +80,11 @@ Descriptors consist of several types of expressions. The top level expression is
     - The usage of hardened derivation steps requires providing the private key.
 
 (Anywhere a `'` suffix is permitted to denote hardened derivation, the suffix `h` can be used instead.)
+
+`TREE` expressions:
+- `mldsa65(HEX)`: a leaf script that a signature by the ML-DSA-65 public key HEX (1952 bytes) satisfies.
+- `slhdsa128s(HEX)`: a leaf script that a signature by the SLH-DSA-SHA2-128s public key HEX (32 bytes) satisfies.
+- An open brace `{`, a `TREE` expression, a comma `,`, a `TREE` expression, and a closing brace `}`. Swapping the two does not change the output, and they may be swapped in a descriptor that an RPC returns.
 
 `ADDR` expressions are any type of supported address:
 - P2PKH addresses (base58, of the form `X...`). Note that P2PKH addresses in descriptors cannot be used for P2PK outputs (use the `pk` function instead).
