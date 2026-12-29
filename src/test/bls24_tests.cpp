@@ -130,31 +130,40 @@ BOOST_AUTO_TEST_CASE(generators_and_key_derivation_are_the_specified_ones)
 BOOST_AUTO_TEST_CASE(a_key_and_its_proof_of_possession_are_checked_from_bytes)
 {
     // What a registration of a key will check of the bytes it is given: the key and the proof decode, which includes
-    // that they are in their groups, the key is not the point at infinity, and the proof is over this message
-    const auto registers{[](std::span<const uint8_t> pubkey, std::span<const uint8_t> pop, const uint256& m_pop) {
+    // that they are in their groups, the key is not the point at infinity, and the proof is of this key
+    const auto registers{[](std::span<const uint8_t> pubkey, std::span<const uint8_t> pop) {
         bls24::G2 pk;
         bls24::G1 proof;
-        return pk.Decode(pubkey) && !pk.IsInfinity() && proof.Decode(pop) && bls24::VerifyPossession(pk, proof, m_pop);
+        return pk.Decode(pubkey) && !pk.IsInfinity() && proof.Decode(pop) && bls24::VerifyPossession(pk, proof);
     }};
+    // The secret 2 and its proof, "prove_possession" of src/bls24/vectors/signatures.json: the encoding of the public
+    // key under the tag of proofs, as PopProve of the IETF BLS signature draft has it
+    Secret two{};
+    two.back() = 2;
+    BOOST_CHECK_EQUAL(HexStr(Encoded(bls24::ProvePossession(two.data()))),
+                      "91ec18d02fd48ee1827aaac80ce9c044d12c9093b48f952a7717afd98c5025e783380cc58c5df1e079abe5b321047900"
+                      "3728ae1adcd3035f0b62c5d498764eb4");
+
     FastRandomContext rng{uint256{10}};
     const Secret secret{RandomSecret(rng)};
-    const uint256 m_pop{rng.rand256()}, other_m_pop{rng.rand256()};
     const KeyBytes pubkey{Encoded(bls24::PublicKeyOf(secret.data()))};
-    const SigBytes pop{Encoded(bls24::ProvePossession(secret.data(), m_pop))};
+    const SigBytes pop{Encoded(bls24::ProvePossession(secret.data()))};
 
-    BOOST_CHECK(registers(pubkey, pop, m_pop));
-    BOOST_CHECK(!registers(pubkey, pop, other_m_pop));
-    // A signature of the same 32 bytes is under another tag and is no proof
-    const bls24::G1 signature{bls24::Sign(secret.data(), m_pop)};
-    BOOST_CHECK(bls24::Verify(bls24::PublicKeyOf(secret.data()), m_pop, signature));
-    BOOST_CHECK(!registers(pubkey, Encoded(signature), m_pop));
-    BOOST_CHECK(!registers(Encoded(bls24::PublicKeyOf(RandomSecret(rng).data())), pop, m_pop));
+    BOOST_CHECK(registers(pubkey, pop));
+    // A signature is under another tag and is no proof
+    const uint256 hash{rng.rand256()};
+    const bls24::G1 signature{bls24::Sign(secret.data(), hash)};
+    BOOST_CHECK(bls24::Verify(bls24::PublicKeyOf(secret.data()), hash, signature));
+    BOOST_CHECK(!registers(pubkey, Encoded(signature)));
+    const Secret other{RandomSecret(rng)};
+    BOOST_CHECK(!registers(Encoded(bls24::PublicKeyOf(other.data())), pop));
+    BOOST_CHECK(!registers(pubkey, Encoded(bls24::ProvePossession(other.data()))));
     KeyBytes not_a_key{pubkey};
     not_a_key.back() ^= 1;
-    BOOST_CHECK(!registers(not_a_key, pop, m_pop));
-    BOOST_CHECK(!registers(Encoded(bls24::G2{}), Encoded(bls24::G1{}), m_pop));
-    BOOST_CHECK(!registers(std::span{pubkey}.first(pubkey.size() - 1), pop, m_pop));
-    BOOST_CHECK(!registers(pubkey, std::span{pop}.first(pop.size() - 1), m_pop));
+    BOOST_CHECK(!registers(not_a_key, pop));
+    BOOST_CHECK(!registers(Encoded(bls24::G2{}), Encoded(bls24::G1{})));
+    BOOST_CHECK(!registers(std::span{pubkey}.first(pubkey.size() - 1), pop));
+    BOOST_CHECK(!registers(pubkey, std::span{pop}.first(pop.size() - 1)));
 }
 
 BOOST_AUTO_TEST_CASE(the_work_of_the_largest_quorum_runs_on_a_small_stack)

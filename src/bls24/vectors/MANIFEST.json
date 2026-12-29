@@ -1,8 +1,8 @@
 {
   "suite": "bls24-509",
-  "format": 3,
+  "format": 4,
   "generator": "reference/reference.py --vectors",
-  "generator_sha256": "23604e4961f88d4be9e493847e384903e9ae4f3d1462e0a7f4f211c0c4ec4e02",
+  "generator_sha256": "29bbb8c60c753bf520fa5690a8587e9eacd8d4ef0d5ede700ef3984765a9913b",
   "reasons": [
     "wrong_size",
     "not_compressed",
@@ -38,7 +38,7 @@
       "cases": 16
     },
     "signatures.json": {
-      "sha256": "bc92d0c6aba52aa1362d66695fdd4c0d1c013349f64b73d56141c5d5d089486a",
+      "sha256": "e2284935ed1563396b91796cb1978c3843b3d6801fd64aa8430b503e7db41ea9",
       "cases": 38
     },
     "aggregation.json": {
@@ -52,7 +52,7 @@
   },
   "other_files": {
     "bls24_vectors.json": {
-      "sha256": "3a11774636d8b391cd04c1c92b1c0c99bb1ec9bf6920a69301a1b6ef99349e50"
+      "sha256": "bcfe4291a962000949b2a85fe08918b911776cb9d4b20b2ae8037f4a03dfc1cf"
     }
   }
 }

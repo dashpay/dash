@@ -169,9 +169,9 @@ inline constexpr size_t SEED_MIN_SIZE{32};
 [[nodiscard]] G1 HashToG1(std::span<const uint8_t> message, std::string_view dst);
 //! The signature of a 32-byte message hash under SIG_DST
 [[nodiscard]] G1 Sign(const uint8_t* secret, const Bytes32& hash);
-//! The proof of possession of the secret key: the signature of the 32-byte m_pop under POP_DST. m_pop names the key
-//! and what it is registered for (the masternode registration builds it); nothing else is ever hashed under POP_DST.
-[[nodiscard]] G1 ProvePossession(const uint8_t* secret, const Bytes32& m_pop);
+//! PopProve of the IETF BLS signature draft (section 3.3.2): the proof of possession of the secret key, which is the
+//! signature of the encoding of its public key under POP_DST. Nothing else is ever hashed under POP_DST.
+[[nodiscard]] G1 ProvePossession(const uint8_t* secret);
 
 //! e(sig, g2) == e(H(hash), pk). False for a key or signature at infinity.
 [[nodiscard]] bool Verify(const G2& pk, const Bytes32& hash, const G1& sig);
@@ -185,8 +185,9 @@ template <typename Hashes>
     const std::vector<Bytes32> views(std::begin(hashes), std::end(hashes));
     return VerifyAggregated(pks, std::span<const Bytes32>{views}, sig);
 }
-//! e(proof, g2) == e(H_pop(m_pop), pk). False for a key or proof at infinity.
-[[nodiscard]] bool VerifyPossession(const G2& pk, const G1& proof, const Bytes32& m_pop);
+//! PopVerify of the draft (section 3.3.3): e(proof, g2) == e(H_pop(pk), pk), with the key's encoding as the message.
+//! False for a key or proof at infinity.
+[[nodiscard]] bool VerifyPossession(const G2& pk, const G1& proof);
 
 //! The sum of the points, each times its factor, in variable time
 [[nodiscard]] G1 WeightedSum(std::span<const G1* const> points, std::span<const Scalar> factors);

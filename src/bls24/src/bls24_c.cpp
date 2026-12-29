@@ -179,7 +179,7 @@ const char* bls24_status_name(bls24_status status)
     return "unknown";
 }
 
-const char* bls24_version(void) { return "1.0.0"; }
+const char* bls24_version(void) { return "2.0.0"; }
 
 bls24_status bls24_group_order(uint8_t* out)
 {
@@ -280,12 +280,12 @@ bls24_status bls24_secret_key_sign(uint8_t* signature, const uint8_t* secret, co
     });
 }
 
-bls24_status bls24_secret_key_prove_possession(uint8_t* proof, const uint8_t* secret, const uint8_t* m_pop)
+bls24_status bls24_secret_key_prove_possession(uint8_t* proof, const uint8_t* secret)
 {
     return Run([&] {
-        if (!proof || !secret || !m_pop) return BLS24_BAD_ARGUMENT;
+        if (!proof || !secret) return BLS24_BAD_ARGUMENT;
         if (const bls24_status status{CheckSecret(secret)}; status != BLS24_OK) return status;
-        return Encoded(proof, bls24::ProvePossession(secret, Bytes32{m_pop}));
+        return Encoded(proof, bls24::ProvePossession(secret));
     });
 }
 
@@ -357,15 +357,15 @@ bls24_status bls24_verify_aggregated(const uint8_t* public_keys, const uint8_t* 
     });
 }
 
-bls24_status bls24_verify_possession(const uint8_t* public_key, const uint8_t* proof, const uint8_t* m_pop)
+bls24_status bls24_verify_possession(const uint8_t* public_key, const uint8_t* proof)
 {
     return Run([&] {
-        if (!public_key || !proof || !m_pop) return BLS24_BAD_ARGUMENT;
+        if (!public_key || !proof) return BLS24_BAD_ARGUMENT;
         G2 pk;
         G1 pop;
         if (const bls24_status status{Decode(pk, public_key, Infinity::Refused)}; status != BLS24_OK) return status;
         if (const bls24_status status{Decode(pop, proof, Infinity::Refused)}; status != BLS24_OK) return status;
-        return bls24::VerifyPossession(pk, pop, Bytes32{m_pop}) ? BLS24_OK : BLS24_NOT_VERIFIED;
+        return bls24::VerifyPossession(pk, pop) ? BLS24_OK : BLS24_NOT_VERIFIED;
     });
 }
 

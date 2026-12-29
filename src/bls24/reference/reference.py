@@ -15,7 +15,7 @@ every constant from the curve seed and reproduces
   - the 64-byte and 256-byte encodings,
   - what Dash Core derives around them: the number a member id is, a secret share and its
     public key, the members' aggregate of a commitment, the key that encrypts a DKG share and
-    the proof of possession of an operator key for a masternode on a chain.
+    the proof of possession of a key.
 
   - decoding, with every encoding a decoder has to reject,
   - verification, by its own pairing: the ate pairing computed in F_p[w]/(w^24 - 2*w^12 + 2)
@@ -340,36 +340,6 @@ def sign(secret, message_hash):
     return E1.mul(hash_to_g1(message_hash, SIG_DST), secret)
 
 
-# A proof of possession signs a 32-byte m_pop under POP_DST, and nothing else is ever hashed under that tag. How m_pop
-# is made is the masternode registration's (wire-format freeze, 4.3); the functions below build it for the vectors.
-TEST_M_POP = hashlib.sha256(b"dash bls24 test m_pop").digest()
-TEST_CHAIN_ID = bytes(range(0x80, 0xa0))
-TEST_PROTX = bytes(range(0x40, 0x60))
-
-
-def pop_key_id(key_encoding):
-    """keyId of an operator key: SHA256d of its algorithm id 5, its length 256 as a compact size, and its encoding"""
-    assert len(key_encoding) == 256
-    return sha256d(b"\x05\xfd\x00\x01" + key_encoding)
-
-
-def pop_registration_anchor(key_id_owner, pub_key_operator, key_id_voting):
-    """The anchor of type 2, in a ProRegTx, which has no proTxHash before it is complete"""
-    assert len(key_id_owner) == 20 and len(pub_key_operator) == 48 and len(key_id_voting) == 20
-    return sha256d(key_id_owner + pub_key_operator + key_id_voting)
-
-
-def pop_message(chain_id, anchor_type, anchor, key_id):
-    """m_pop: SHA256d of the purpose string as ser_string writes it, the chain, the role 4, the anchor's type and the
-    anchor (1: the proTxHash; 2: pop_registration_anchor) and the keyId"""
-    assert len(chain_id) == 32 and anchor_type in (1, 2) and len(anchor) == 32 and len(key_id) == 32
-    return sha256d(ser_string(b"DashPQMN/pop/v1") + chain_id + b"\x04" + bytes([anchor_type]) + anchor + key_id)
-
-
-def registration_m_pop(secret, chain_id=TEST_CHAIN_ID, anchor=TEST_PROTX):
-    return pop_message(chain_id, 1, anchor, pop_key_id(encode(public_key(secret), 256)))
-
-
 def keygen(seed):
     """KeyGen of the IETF BLS signature draft (draft-irtf-cfrg-bls-signature-07, section 2.3) with SHA-512 as its H
     and this curve's r: HKDF-SHA-512, the salt H("BLS-SIG-KEYGEN-SALT-") that the draft names, L = 77, an empty key_info. The draft's H has to give at least ceil(log2(r))
@@ -395,10 +365,10 @@ def keygen(seed):
     return secret, salt, prk, okm
 
 
-def prove_possession(secret, m_pop):
-    """The 32-byte m_pop, signed under POP_DST"""
-    assert len(m_pop) == 32
-    return E1.mul(hash_to_g1(m_pop, POP_DST), secret)
+def prove_possession(secret):
+    """PopProve of the IETF BLS signature draft (draft-irtf-cfrg-bls-signature-07, section 3.3.2): the encoding of the
+    public key, signed under POP_DST. Nothing else is ever hashed under that tag."""
+    return E1.mul(hash_to_g1(encode(public_key(secret), 256), POP_DST), secret)
 
 
 def id_scalar(member_id):
@@ -440,9 +410,9 @@ def share_encryption_key(secret, public):
     return hashlib.sha256(b"\x09BLS24-IES" + encode(shared, 256)).digest()
 
 
-def verify_possession(public, proof, m_pop):
-    """A proof of possession is a signature of the 32-byte m_pop under POP_DST"""
-    return public is not None and len(m_pop) == 32 and verify(public, m_pop, proof, POP_DST)
+def verify_possession(public, proof):
+    """PopVerify of the draft (section 3.3.3): a proof of possession is a signature of the key's encoding under POP_DST"""
+    return public is not None and verify(public, encode(public, 256), proof, POP_DST)
 
 
 def field_pow(field, a, e):
@@ -814,14 +784,14 @@ def main():
         for dst in (SIG_DST, POP_DST):
             print(msg.hex() or '""', dst.decode(), encode(hash_to_g1(msg, dst), 64).hex())
     print()
-    print("# keys and signatures: secret key, public key, message hash, signature, proof of possession over TEST_M_POP")
+    print("# keys and signatures: secret key, public key, message hash, signature, proof of possession")
     for i, secret in enumerate((1, 2, R - 1, int.from_bytes(hashlib.sha512(b"dash bls24 test secret").digest(), "big") % R)):
         message_hash = hashlib.sha256(b"dash bls24 test message %d" % i).digest()
         print(secret.to_bytes(52, "big").hex())
         print(encode(public_key(secret), 256).hex())
         print(message_hash.hex())
         print(encode(sign(secret, message_hash), 64).hex())
-        print(encode(prove_possession(secret, TEST_M_POP), 64).hex())
+        print(encode(prove_possession(secret), 64).hex())
         print()
     secrets = [1, 2, R - 1, int.from_bytes(hashlib.sha512(b"dash bls24 test secret").digest(), "big") % R]
     print("# member id (32 bytes as serialised), the number it is (52 bytes)")
@@ -851,12 +821,6 @@ def main():
         print(mine.to_bytes(52, "big").hex())
         print(encode(public_key(theirs), 256).hex())
         print(share_encryption_key(mine, public_key(theirs)).hex())
-    print()
-    print("# proof of possession for a registration: secret, m_pop (32 bytes), proof")
-    for secret in (secrets[1], secrets[3]):
-        print(secret.to_bytes(52, "big").hex())
-        print(registration_m_pop(secret).hex())
-        print(encode(prove_possession(secret, registration_m_pop(secret)), 64).hex())
     print()
 
 
@@ -943,7 +907,7 @@ def markdown():
         "",
         "**Keys and signatures.** The message of a signature is the 32 bytes of the sign hash as they are",
         "serialised, which is the reverse of the hex string that RPC shows for a hash; `message` below is those",
-        "bytes. `possession` is the proof of possession over `m_pop = SHA-256(\"dash bls24 test m_pop\")`. The secrets are 1, 2, `r - 1`",
+        "bytes. `possession` is the proof of possession, the signature of the key's 256 bytes under the tag of proofs. The secrets are 1, 2, `r - 1`",
         "and `SHA-512(\"dash bls24 test secret\") mod r`; the message of the secret at position `i` (from 0) is",
         "`SHA-256(\"dash bls24 test message i\")`.",
     ]
@@ -951,7 +915,7 @@ def markdown():
         message_hash = hashlib.sha256(b"dash bls24 test message %d" % i).digest()
         out += ["", *block(f"secret     = {secret_hex(secret)}", f"public key = {g2(public_key(secret))}",
                            f"message    = {message_hash.hex()}", f"signature  = {g1(sign(secret, message_hash))}",
-                           f"possession = {g1(prove_possession(secret, TEST_M_POP))}")]
+                           f"possession = {g1(prove_possession(secret))}")]
     ids = [bytes(range(32)), bytes([0xff] * 32), hashlib.sha256(b"dash bls24 test id").digest()]
     out += ["", "**Member id**: the 32 bytes of a proTxHash as serialised, and the number they are (52 bytes).", ""]
     lines = []
@@ -979,13 +943,6 @@ def markdown():
     for mine, theirs in ((TEST_SECRETS[1], TEST_SECRETS[3]), (TEST_SECRETS[3], TEST_SECRETS[2])):
         lines += [f"secret     = {secret_hex(mine)}", f"public key = {g2(public_key(theirs))}",
                   f"AES key    = {share_encryption_key(mine, public_key(theirs)).hex()}"]
-    out += block(*lines)
-    out += ["", "**Proof of possession for a registration**: the secret, the m_pop (the proTxHash 40..5f, the chain 80..9f, anchor type 1), the",
-            "hash of the genesis block, 32 bytes, each as serialised) and the proof.", ""]
-    lines = []
-    for secret in (TEST_SECRETS[1], TEST_SECRETS[3]):
-        lines += [f"secret  = {secret_hex(secret)}", f"m_pop   = {registration_m_pop(secret).hex()}",
-                  f"proof   = {g1(prove_possession(secret, registration_m_pop(secret)))}"]
     out += block(*lines)
     return "\n".join(out) + "\n" + further_markdown(further_vectors())
 
@@ -1134,40 +1091,36 @@ def further_vectors():
         return a.to_bytes(52, "big").hex()
 
     # Proofs of possession, and what is none
-    m_pop = registration_m_pop(secret)
-    other_m_pop = registration_m_pop(secret, chain_id=hashlib.sha256(b"dash bls24 test chain 2").digest())
-    proof = prove_possession(secret, m_pop)
-    as_signature = sign(secret, m_pop)
+    proof = prove_possession(secret)
     possession = [
-        ("the proof of the key for its m_pop", public, m_pop, proof),
-        ("the same for the m_pop of another chain", public, other_m_pop, proof),
-        ("the proof of the secret 2 over the key's m_pop, offered for the key", public, m_pop, prove_possession(TEST_SECRETS[1], m_pop)),
-        ("the proof over another m_pop, offered for the key's", public, m_pop, prove_possession(secret, TEST_M_POP)),
-        ("a signature of the key over m_pop under the DST of signatures", public, m_pop, as_signature),
-        ("the proof with the other y", public, m_pop, (proof[0], -proof[1] % P)),
-        ("the point at infinity as the key", None, m_pop, proof),
-        ("the point at infinity as the proof", public, m_pop, None),
+        ("the proof of the key", public, proof),
+        ("the proof of the secret 2, offered for the key", public, prove_possession(TEST_SECRETS[1])),
+        ("the encoding of the key signed with the secret 2 under the DST of proofs", public,
+         E1.mul(hash_to_g1(encode(public, 256), POP_DST), TEST_SECRETS[1])),
+        ("a signature of the key's encoding under the DST of signatures", public, sign(secret, encode(public, 256))),
+        ("the proof with the other y", public, (proof[0], -proof[1] % P)),
+        ("the point at infinity as the key", None, proof),
+        ("the point at infinity as the proof", public, None),
     ]
-    out["possession"] = [{"case": case, "public_key": g2(pk), "m_pop": msg.hex(), "proof": g1(pop),
-                          "valid": verify_possession(pk, pop, msg)} for case, pk, msg, pop in possession]
-    assert [v["valid"] for v in out["possession"]] == [True] + [False] * 7
+    out["possession"] = [{"case": case, "public_key": g2(pk), "proof": g1(pop), "valid": verify_possession(pk, pop)}
+                         for case, pk, pop in possession]
+    assert [v["valid"] for v in out["possession"]] == [True] + [False] * 6
 
     # A key and its negative, each with a valid proof: the sum of the two is the point at infinity, and so is the sum
     # of their signatures. No members' signature verifies under it, though e(0, g2) = e(H, 0).
     negative = R - secret
     pair_keys = [public, public_key(negative)]
     assert pair_keys[1] == (public[0], FP4.neg(public[1]))
-    pair_m_pops = [registration_m_pop(k) for k in (secret, negative)]
-    pair_proofs = [prove_possession(k, m) for k, m in zip((secret, negative), pair_m_pops)]
+    pair_proofs = [prove_possession(k) for k in (secret, negative)]
     pair_signatures = [sign(k, aggregate_message) for k in (secret, negative)]
     pair_key, pair_signature = aggregate_members(pair_keys, pair_signatures)
     assert pair_key is None and pair_signature is None
-    assert all(verify_possession(k, pop, m) for k, pop, m in zip(pair_keys, pair_proofs, pair_m_pops))
+    assert all(verify_possession(k, pop) for k, pop in zip(pair_keys, pair_proofs))
     assert not verify(pair_key, aggregate_message, pair_signature)
     with_third = aggregate_members(pair_keys + [keys[1]], pair_signatures + [signatures[1]])
     assert with_third == (keys[1], signatures[1]) and verify(*[with_third[0], aggregate_message, with_third[1]])
     out["aggregate_cancelling"] = {
-        "message": aggregate_message.hex(), "m_pops": [m.hex() for m in pair_m_pops], "secrets": [secret_hex(secret), secret_hex(negative)],
+        "message": aggregate_message.hex(), "secrets": [secret_hex(secret), secret_hex(negative)],
         "public_keys": [g2(k) for k in pair_keys], "proofs": [g1(pop) for pop in pair_proofs],
         "signatures": [g1(sig) for sig in pair_signatures], "aggregate_key": g2(pair_key),
         "aggregate_signature": g1(pair_signature), "valid": False,
@@ -1431,20 +1384,20 @@ def further_markdown(vectors):
     for case in vectors["accepted"]:
         out += ["", *block(f"{case['group']}: {case['case']}", case["encoding"])]
 
-    out += ["", "**Proofs of possession, and what is none.** The key is the fourth above; its m_pop is that of a",
-            "registration as above. A verifier accepts the first and none of the others."]
+    out += ["", "**Proofs of possession, and what is none.** The key is the fourth above. A verifier accepts the",
+            "first and none of the others."]
     for case in vectors["possession"]:
-        out += ["", *block(f"case       = {case['case']}", f"public key = {case['public_key']}", f"m_pop      = {case['m_pop']}",
+        out += ["", *block(f"case       = {case['case']}", f"public key = {case['public_key']}",
                            f"proof      = {case['proof']}", f"accepted   = {'yes' if case['valid'] else 'no'}")]
     cancelling = vectors["aggregate_cancelling"]
     out += ["", "**Keys that sum to nothing.** The fourth secret and its negative `r - secret`: each has a valid proof of",
-            "possession for its own m_pop, and each signs the message of the members' aggregate. The sum of the two keys is",
+            "possession, and each signs the message of the members' aggregate. The sum of the two keys is",
             "the point at infinity and so is the sum of the two signatures. **A verifier refuses a members' signature under",
             "keys that sum to the point at infinity**, though the pairing equation holds for it (`e(0, g2) = e(H, 0)`): an",
             "implementation that leaves the check out accepts a commitment that nobody signed. Beside a third key the two",
             "cancel, and what verifies is the third key's own signature: whoever holds both secrets gains two seats that",
             "count as signers, which they could have signed for.", ""]
-    lines = [f"message = {cancelling['message']}"] + [f"m_pop {index} = {m}" for index, m in enumerate(cancelling["m_pops"])]
+    lines = [f"message = {cancelling['message']}"]
     for index in range(2):
         lines += [f"secret {index}     = {cancelling['secrets'][index]}", f"public key {index} = {cancelling['public_keys'][index]}",
                   f"proof {index}      = {cancelling['proofs'][index]}", f"signature {index}  = {cancelling['signatures'][index]}"]
@@ -1582,7 +1535,7 @@ def message_markdown(messages):
 # no wire object is big-endian hex of the stated width. "reference_only" holds values of this script that an
 # implementation has no call for (the steps inside the message mapping, the number an id is).
 SUITE_NAME = "bls24-509"
-SUITE_FORMAT = 3
+SUITE_FORMAT = 4
 REASONS = ("wrong_size", "not_compressed", "infinity_with_sign", "infinity_not_zero", "coordinate_not_below_p", "not_on_curve",
            "not_in_subgroup", "is_infinity", "secret_zero", "secret_not_below_r", "id_zero", "id_repeated", "message_repeated",
            "not_verified", "seed_too_short")
@@ -1666,9 +1619,8 @@ class Suite:
     def sign(self, secret, message, dst=SIG_DST):
         return E1.mul(self.hashed(message, dst), secret)
 
-    def prove(self, secret, m_pop):
-        assert len(m_pop) == 32
-        return E1.mul(self.hashed(m_pop, POP_DST), secret)
+    def prove(self, secret):
+        return self.sign(secret, encode(self.public_key(secret), 256), POP_DST)
 
 
 def vector_suite():
@@ -1951,78 +1903,47 @@ def vector_suite():
             ("a signature whose compression bit is clear", g2_valid, message, flagged(g1_valid, g1_valid[0] & 0x60))):
         assert not verify_case(add, description, pk, msg, sig)
 
-    # Proofs of possession (wire-format freeze 4.3): the proof signs the 32-byte m_pop. How m_pop is made is given in
-    # reference_only, for an implementation of the registration to check its own construction against
-    other_chain = hashlib.sha256(b"dash bls24 test chain 2").digest()
-    other_protx = bytes(range(0x41, 0x61))
-    owner, operator_381, voting = bytes(range(0x10, 0x24)), bytes(range(0xa0, 0xd0)), bytes(range(0x30, 0x44))
-
-    def pop_case(secret_i, chain_id, anchor_type, anchor_input):
-        key = encode(suite.public_key(secret_i), 256)
-        key_id = pop_key_id(key)
-        if anchor_type == 1:
-            anchor, detail = anchor_input, {}
-        else:
-            anchor = pop_registration_anchor(*anchor_input)
-            detail = {"key_id_owner": anchor_input[0].hex(), "pub_key_operator": anchor_input[1].hex(), "key_id_voting": anchor_input[2].hex()}
-        m_pop = pop_message(chain_id, anchor_type, anchor, key_id)
-        construction = {"public_key": key.hex(), "key_id": key_id.hex(), "chain_id": chain_id.hex(), "anchor_type": anchor_type,
-                        "anchor": anchor.hex(), **detail}
-        return m_pop, construction
-
+    # Proofs of possession (the draft's sections 3.3.2 and 3.3.3): the proof signs the encoding of the public key
     add = suite.group(name, "prove_possession", "secret_key_prove_possession",
-                      "The proof of possession of a secret key: the signature, under the tag of proofs, of the 32-byte m_pop. "
-                      "reference_only has how this m_pop was made (wire-format freeze 4.3): key_id = SHA256d(05 fd 00 01 || key); "
-                      "m_pop = SHA256d(0f 'DashPQMN/pop/v1' || chain_id || 04 || anchor_type || anchor || key_id); the anchor of type "
-                      "1 is the proTxHash, of type 2 SHA256d(key_id_owner || pub_key_operator || key_id_voting)")
-    pops = {}
-    for i in (1, 3):
-        for anchor_type, anchor_input in ((1, TEST_PROTX), (2, (owner, operator_381, voting))):
-            m_pop, construction = pop_case(secrets[i], TEST_CHAIN_ID, anchor_type, anchor_input)
-            pops[(i, anchor_type)] = (m_pop, construction)
-            add(f"the test secret {i}, anchor type {anchor_type}", {"secret": scalar(secrets[i]), "m_pop": m_pop.hex()},
-                output={"proof": g1(suite.prove(secrets[i], m_pop))}, reference_only=construction)
-    add("an m_pop of 31 bytes", {"secret": scalar(secrets[1]), "m_pop": pops[(1, 1)][0][:31].hex()}, reason="wrong_size")
-    add("zero is no secret key", {"secret": scalar(0), "m_pop": pops[(1, 1)][0].hex()}, reason="secret_zero")
+                      "The proof of possession of a secret key: the signature, under the tag of proofs, of the 256-byte encoding of its "
+                      "public key, which reference_only has")
+    for i, secret_i in enumerate(secrets):
+        add(f"the test secret {i}", {"secret": scalar(secret_i)}, output={"proof": g1(suite.prove(secret_i))},
+            reference_only={"public_key": g2(suite.public_key(secret_i))})
+    add("zero is no secret key", {"secret": scalar(0)}, reason="secret_zero")
 
-    add = suite.group(name, "verify_possession", "verify_possession", "A public key, an m_pop and a proof, and whether a verifier accepts")
+    add = suite.group(name, "verify_possession", "verify_possession", "A public key and a proof, and whether a verifier accepts")
 
-    def possession_case(description, pk, m_pop, pop, construction=None):
-        inputs = {"public_key": pk.hex(), "m_pop": m_pop.hex(), "proof": pop.hex()}
+    def possession_case(description, pk, pop):
         reason = refusal(pk, 256) or refusal(pop, 64)
-        if reason is None and len(m_pop) != 32:
-            reason = "wrong_size"
         if reason is None and (decode(pk, 256) is None or decode(pop, 64) is None):
             reason = "is_infinity"
-        if reason is None and not verify_possession(decode(pk, 256), decode(pop, 64), m_pop):
+        if reason is None and not verify_possession(decode(pk, 256), decode(pop, 64)):
             reason = "not_verified"
+        inputs = {"public_key": pk.hex(), "proof": pop.hex()}
         if reason is None:
-            add(description, inputs, output={"verified": True}, reference_only=construction)
+            add(description, inputs, output={"verified": True})
         else:
-            add(description, inputs, reason=reason, reference_only=construction)
+            add(description, inputs, reason=reason)
         return reason is None
 
-    m_pop, construction = pops[(3, 1)]
-    proof = suite.prove(secret, m_pop)
-    assert possession_case("the proof of the key for its m_pop, anchor type 1", g2_valid, m_pop, encode(proof, 64), construction)
-    assert possession_case("the proof of the key for its m_pop, anchor type 2", g2_valid, pops[(3, 2)][0],
-                           encode(suite.prove(secret, pops[(3, 2)][0]), 64), pops[(3, 2)][1])
-    other_chain_m_pop, other_chain_construction = pop_case(secret, other_chain, 1, TEST_PROTX)
-    other_anchor_m_pop, other_anchor_construction = pop_case(secret, TEST_CHAIN_ID, 1, other_protx)
-    old_form = E1.mul(hash_to_g1(g2_valid + bytes(range(0x40, 0x60)) + bytes(range(0x80, 0xa0)), POP_DST), secret)
-    for description, pk, msg, pop, cons in (
-            ("the proof for the m_pop of another chain", g2_valid, other_chain_m_pop, encode(proof, 64), other_chain_construction),
-            ("the proof for the m_pop of another anchor", g2_valid, other_anchor_m_pop, encode(proof, 64), other_anchor_construction),
-            ("the proof of another key over this key's m_pop", g2_valid, m_pop, encode(suite.prove(secrets[1], m_pop), 64), construction),
-            ("the other key's proof for its own m_pop, offered for this key", g2_valid, m_pop, encode(suite.prove(secrets[1], pops[(1, 1)][0]), 64), construction),
-            ("a signature of the key over m_pop under the tag of signatures", g2_valid, m_pop, encode(suite.sign(secret, m_pop), 64), construction),
-            ("a proof of the form before the freeze: the key's encoding and a 64-byte context", g2_valid, m_pop, encode(old_form, 64), construction),
-            ("the proof with the other ordinate", g2_valid, m_pop, encode((proof[0], -proof[1] % P), 64), construction),
-            ("the point at infinity as the key", infinity_g2, m_pop, encode(proof, 64), None),
-            ("the point at infinity as the proof", g2_valid, m_pop, infinity_g1, construction)):
-        assert not possession_case(description, pk, msg, pop, cons)
-    add = suite.group(name, "proof_is_no_signature", "verify", "A proof of possession offered as a signature of its own m_pop")
-    assert not verify_case(add, "the proof over m_pop as a signature over m_pop", g2_valid, m_pop, encode(proof, 64))
+    proof = suite.prove(secret)
+    for i in (1, 3):
+        assert possession_case(f"the proof of the test secret {i}", encode(suite.public_key(secrets[i]), 256), encode(suite.prove(secrets[i]), 64))
+    bound_message = hashlib.sha256(g2_valid).digest()
+    for description, pk, pop in (
+            ("the proof of another key", g2_valid, encode(suite.prove(secrets[1]), 64)),
+            ("the encoding of the key signed with another secret", g2_valid, encode(suite.sign(secrets[1], g2_valid, POP_DST), 64)),
+            ("the proof of the key, offered for its negative", encode(suite.public_key(R - secret), 256), encode(proof, 64)),
+            ("a signature of the key's encoding under the tag of signatures", g2_valid, encode(suite.sign(secret, g2_valid), 64)),
+            ("a 32-byte message under the tag of proofs, here the SHA-256 of the key's encoding", g2_valid, encode(suite.sign(secret, bound_message, POP_DST), 64)),
+            ("the proof with the other ordinate", g2_valid, encode((proof[0], -proof[1] % P), 64)),
+            ("the point at infinity as the key", infinity_g2, encode(proof, 64)),
+            ("the point at infinity as the proof", g2_valid, infinity_g1),
+            ("the point at infinity as both", infinity_g2, infinity_g1),
+            ("a public key outside the group", first_x(E2, 256, "outside"), encode(proof, 64)),
+            ("a proof outside the group", g2_valid, first_x(E1, 64, "outside"))):
+        assert not possession_case(description, pk, pop)
 
     # ---- aggregation.json ----
     name = suite.file("aggregation", "Sums of keys and of signatures. The aggregate of this curve is the plain sum: signatures of one "
