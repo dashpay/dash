@@ -651,39 +651,11 @@ Result Verify(const Json& input)
     return Verified(bls24_verify(key.data(), message.data(), signature.data()));
 }
 
-Bytes Sha256d(const Bytes& in)
-{
-    Bytes once(32), twice(32);
-    md_map_sh256(once.data(), in.data(), in.size());
-    md_map_sh256(twice.data(), once.data(), once.size());
-    return twice;
-}
-
 Bytes Concat(std::initializer_list<Bytes> parts)
 {
     Bytes out;
     for (const Bytes& part : parts) out.insert(out.end(), part.begin(), part.end());
     return out;
-}
-
-//! The m_pop of a case, made again from how reference_only says it was made (wire-format freeze 4.3)
-void CheckPopMessage(const Bytes& m_pop, const Json* construction)
-{
-    if (!construction) return;
-    const Bytes key{FromHex(construction->At("public_key").string)};
-    const Bytes key_id{Sha256d(Concat({Bytes{0x05, 0xfd, 0x00, 0x01}, key}))};
-    if (ToHex(key_id) != construction->At("key_id").string) throw std::runtime_error("reference_only: another key_id");
-    const long long anchor_type{construction->At("anchor_type").number};
-    Bytes anchor{FromHex(construction->At("anchor").string)};
-    if (anchor_type == 2) {
-        const Bytes made{Sha256d(Concat({FromHex(construction->At("key_id_owner").string), FromHex(construction->At("pub_key_operator").string),
-                                         FromHex(construction->At("key_id_voting").string)}))};
-        if (made != anchor) throw std::runtime_error("reference_only: another anchor of type 2");
-    }
-    const std::string purpose{"DashPQMN/pop/v1"};
-    const Bytes made{Sha256d(Concat({Bytes{static_cast<uint8_t>(purpose.size())}, Bytes(purpose.begin(), purpose.end()),
-                                     FromHex(construction->At("chain_id").string), Bytes{0x04, static_cast<uint8_t>(anchor_type)}, anchor, key_id}))};
-    if (made != m_pop) throw std::runtime_error("reference_only: the m_pop is not the one its construction gives");
 }
 
 //! HMAC over SHA-512 with a key of 64 bytes, from RFC 2104 and RELIC's SHA-512
@@ -757,28 +729,25 @@ Result SecretKeyFromSeed(const Json& input, const Json* reference_only)
 
 Result ProvePossession(const Json& input, const Json* reference_only)
 {
-    const Bytes secret{Fixed(input, "secret", BLS24_SECRET_KEY_SIZE)}, m_pop{Fixed(input, "m_pop", BLS24_HASH_SIZE)};
-    CheckPopMessage(m_pop, reference_only);
+    const Bytes secret{Fixed(input, "secret", BLS24_SECRET_KEY_SIZE)};
     if (reference_only) {
         std::array<uint8_t, BLS24_PUBLIC_KEY_SIZE> key;
         if (bls24_secret_key_public_key(key.data(), secret.data()) != BLS24_OK || ToHex(key) != reference_only->At("public_key").string) {
-            throw std::runtime_error("reference_only: the key of the construction is not the secret's");
+            throw std::runtime_error("reference_only: another public key");
         }
     }
     std::array<uint8_t, BLS24_SIGNATURE_SIZE> proof;
-    const bls24_status status{bls24_secret_key_prove_possession(proof.data(), secret.data(), m_pop.data())};
+    const bls24_status status{bls24_secret_key_prove_possession(proof.data(), secret.data())};
     if (status != BLS24_OK) return Refused(status);
     Result result;
     result.output.Set("proof", ToHex(proof));
     return result;
 }
 
-Result VerifyPossession(const Json& input, const Json* reference_only)
+Result VerifyPossession(const Json& input)
 {
-    const Bytes key{Fixed(input, "public_key", BLS24_PUBLIC_KEY_SIZE)}, m_pop{Fixed(input, "m_pop", BLS24_HASH_SIZE)},
-        proof{Fixed(input, "proof", BLS24_SIGNATURE_SIZE)};
-    CheckPopMessage(m_pop, reference_only);
-    return Verified(bls24_verify_possession(key.data(), proof.data(), m_pop.data()));
+    const Bytes key{Fixed(input, "public_key", BLS24_PUBLIC_KEY_SIZE)}, proof{Fixed(input, "proof", BLS24_SIGNATURE_SIZE)};
+    return Verified(bls24_verify_possession(key.data(), proof.data()));
 }
 
 Result AggregatePublicKeys(const Json& input)
@@ -914,7 +883,7 @@ Result Run(const std::string& operation, const Json& input, const Json* referenc
     if (operation == "secret_key_sign") return Sign(input);
     if (operation == "verify") return Verify(input);
     if (operation == "secret_key_prove_possession") return ProvePossession(input, reference_only);
-    if (operation == "verify_possession") return VerifyPossession(input, reference_only);
+    if (operation == "verify_possession") return VerifyPossession(input);
     if (operation == "aggregate_public_keys") return AggregatePublicKeys(input);
     if (operation == "aggregate_signatures") return AggregateSignatures(input);
     if (operation == "verify_aggregated") return VerifyAggregated(input);

@@ -55,16 +55,10 @@ int main(void)
     uint8_t secret[2][BLS24_SECRET_KEY_SIZE], key[2 * BLS24_PUBLIC_KEY_SIZE], sig[2 * BLS24_SIGNATURE_SIZE];
     uint8_t hash[2 * BLS24_HASH_SIZE], proof[BLS24_SIGNATURE_SIZE], point1[BLS24_G1_SIZE], point2[BLS24_G2_SIZE];
     uint8_t aggregate_key[BLS24_PUBLIC_KEY_SIZE], aggregate_sig[BLS24_SIGNATURE_SIZE], sum[BLS24_SECRET_KEY_SIZE];
-    uint8_t m_pop[BLS24_HASH_SIZE], other_m_pop[BLS24_HASH_SIZE];
     static const uint8_t dst[] = "BLS_SIG_BLS24509G1_XMD:SHA-384_SVDW_RO_POP_";
     size_t i;
 
     one[BLS24_SCALAR_SIZE - 1] = 1;
-    for (i = 0; i < BLS24_HASH_SIZE; i++) {
-        m_pop[i] = (uint8_t)(0x40 + i);
-        other_m_pop[i] = (uint8_t)(0x40 + i);
-    }
-    other_m_pop[BLS24_HASH_SIZE - 1] ^= 1;
     for (i = 0; i < sizeof(hash); i++) hash[i] = (uint8_t)(i * 5 + 3);
 
     CHECK(strcmp(bls24_status_name(BLS24_OK), "ok") == 0);
@@ -148,14 +142,15 @@ int main(void)
     CHECK_STATUS(bls24_g1_check(point1), BLS24_NOT_IN_SUBGROUP);
 
     /* Proof of possession */
-    CHECK_STATUS(bls24_secret_key_prove_possession(proof, secret[0], m_pop), BLS24_OK);
-    CHECK_STATUS(bls24_verify_possession(key, proof, m_pop), BLS24_OK);
-    CHECK_STATUS(bls24_verify_possession(key, proof, other_m_pop), BLS24_NOT_VERIFIED);
-    CHECK_STATUS(bls24_verify_possession(key + BLS24_PUBLIC_KEY_SIZE, proof, m_pop), BLS24_NOT_VERIFIED);
-    CHECK_STATUS(bls24_verify(key, m_pop, proof), BLS24_NOT_VERIFIED);
-    CHECK_STATUS(bls24_verify_possession(infinity2, proof, m_pop), BLS24_IS_INFINITY);
-    CHECK_STATUS(bls24_verify_possession(key, proof, NULL), BLS24_BAD_ARGUMENT);
-    CHECK_STATUS(bls24_secret_key_prove_possession(proof, zero, m_pop), BLS24_SECRET_ZERO);
+    CHECK_STATUS(bls24_secret_key_prove_possession(proof, secret[0]), BLS24_OK);
+    CHECK_STATUS(bls24_verify_possession(key, proof), BLS24_OK);
+    CHECK_STATUS(bls24_verify_possession(key + BLS24_PUBLIC_KEY_SIZE, proof), BLS24_NOT_VERIFIED);
+    CHECK_STATUS(bls24_verify(key, hash, proof), BLS24_NOT_VERIFIED);
+    CHECK_STATUS(bls24_verify_possession(infinity2, proof), BLS24_IS_INFINITY);
+    CHECK_STATUS(bls24_verify_possession(key, infinity1), BLS24_IS_INFINITY);
+    CHECK_STATUS(bls24_verify_possession(key, NULL), BLS24_BAD_ARGUMENT);
+    CHECK_STATUS(bls24_secret_key_prove_possession(NULL, secret[0]), BLS24_BAD_ARGUMENT);
+    CHECK_STATUS(bls24_secret_key_prove_possession(proof, zero), BLS24_SECRET_ZERO);
 
     /* The aggregate of one message: the sum of the signatures under the sum of the keys */
     CHECK_STATUS(bls24_aggregate_public_keys(aggregate_key, key, 2), BLS24_OK);

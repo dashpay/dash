@@ -69,7 +69,7 @@ FUZZ_TARGET(bls24_c_verify)
         assert(bls24_aggregate_public_keys(sum.data(), pk.data(), 1) == BLS24_OK && sum == pk);
         assert(bls24_verify_aggregated(pk.data(), hash.data(), 1, sig.data()) == status);
     }
-    (void)bls24_verify_possession(pk.data(), sig.data(), hash.data());
+    (void)bls24_verify_possession(pk.data(), sig.data());
 
     // A key and a signature that verify, then the same with one bit of the three changed: what
     // decodes still is another point or another message, and does not verify
@@ -96,22 +96,24 @@ FUZZ_TARGET(bls24_c_verify)
 
 FUZZ_TARGET(bls24_c_possession)
 {
-    // A proof of possession over an m_pop from the input verifies for that key and that m_pop,
-    // and not for an m_pop that differs in one bit, nor as a signature
+    // The proof of possession of a secret verifies for its key, a signature of the same key is
+    // none, and neither the key nor the proof can differ in one bit
     FuzzedDataProvider provider{buffer.data(), buffer.size()};
     Scalar secret;
     if (!ConsumeSecret(provider, secret)) return;
-    std::array<uint8_t, BLS24_HASH_SIZE> m_pop{Consume<BLS24_HASH_SIZE>(provider)};
+    const std::array<uint8_t, BLS24_HASH_SIZE> hash{Consume<BLS24_HASH_SIZE>(provider)};
     Key pk;
-    Signature proof;
+    Signature proof, sig;
     assert(bls24_secret_key_public_key(pk.data(), secret.data()) == BLS24_OK);
-    assert(bls24_secret_key_prove_possession(proof.data(), secret.data(), m_pop.data()) == BLS24_OK);
-    assert(bls24_verify_possession(pk.data(), proof.data(), m_pop.data()) == BLS24_OK);
-    // Under the tag of signatures the same bytes are another message
-    assert(bls24_verify(pk.data(), m_pop.data(), proof.data()) == BLS24_NOT_VERIFIED);
-    const size_t bit{provider.ConsumeIntegralInRange<size_t>(0, 8 * m_pop.size() - 1)};
-    m_pop[bit / 8] ^= static_cast<uint8_t>(1 << (bit % 8));
-    assert(bls24_verify_possession(pk.data(), proof.data(), m_pop.data()) == BLS24_NOT_VERIFIED);
+    assert(bls24_secret_key_prove_possession(proof.data(), secret.data()) == BLS24_OK);
+    assert(bls24_verify_possession(pk.data(), proof.data()) == BLS24_OK);
+    assert(bls24_secret_key_sign(sig.data(), secret.data(), hash.data()) == BLS24_OK);
+    assert(bls24_verify_possession(pk.data(), sig.data()) == BLS24_NOT_VERIFIED);
+    assert(bls24_verify(pk.data(), hash.data(), proof.data()) == BLS24_NOT_VERIFIED);
+    const size_t bit{provider.ConsumeIntegralInRange<size_t>(0, 8 * (pk.size() + proof.size()) - 1)};
+    uint8_t& byte{bit < 8 * pk.size() ? pk[bit / 8] : proof[bit / 8 - pk.size()]};
+    byte ^= static_cast<uint8_t>(1 << (bit % 8));
+    assert(bls24_verify_possession(pk.data(), proof.data()) != BLS24_OK);
 
     // The rest of the input as a seed: a key from 32 bytes or more, the same twice; fewer are refused
     const std::vector<uint8_t> seed{provider.ConsumeRemainingBytes<uint8_t>()};

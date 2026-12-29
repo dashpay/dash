@@ -18,6 +18,14 @@ or secure", and does not consider side channels unless it says so. The
 operations on secrets in this library are described one by one below; none of
 them is constant time from end to end.
 
+**Place in Dash.** Dash Core vendors this library as a git subtree at `src/bls24`
+(dashpay/dash#8389). It is an interim source: in the long term Dash Core is to
+take BLS24-509 from [dashpay/base-sdk](https://github.com/dashpay/base-sdk),
+which it cannot consume yet. This repository exists so that the code that uses
+the curve can be merged and tested until then. The encodings, the signature
+scheme and the vectors are specified in dashpay/dips#200 and dashpay/dips#201,
+not here.
+
 ## The curve
 
 The name "BLS24-509" is used for more than one curve. This one has the seed
@@ -59,10 +67,12 @@ ciphersuite ID, for signatures, and `BLS_POP_BLS24509G1_XMD:SHA-384_SVDW_RO_POP_
 for proofs of possession. A key whose signatures are summed is used only once
 its proof of possession has been verified, so a sum of signatures of one
 message is verified under the plain sum of the keys (the draft's
-FastAggregateVerify, section 3.3.4). A proof
-of possession signs a 32-byte `m_pop` that names the key and what it is
-registered for (`ProvePossession`), where the draft's PopProve (section 3.3.2)
-signs the encoded public key; nothing else is hashed under the second tag.
+FastAggregateVerify, section 3.3.4). The proof
+of possession of a key is the draft's PopProve (section 3.3.2): the signature of
+the 256-byte encoded public key under the second tag, checked by PopVerify
+(section 3.3.3). It names nothing but the key, so whoever sees a key and its
+proof can present both elsewhere: a protocol that cares binds the key to its
+owner by other means. Nothing else is hashed under the second tag.
 
 ## Layout
 
@@ -183,10 +193,10 @@ conditions it cannot go on without.
 any language. `MANIFEST.json` has the SHA-256 of every file; an implementation
 vendors the directory and checks the hashes.
 
-**The suite is frozen** (format 3, 270 cases). The SHA-256 of `MANIFEST.json` is
+**The suite is frozen** (format 4, 270 cases). The SHA-256 of `MANIFEST.json` is
 
 ```
-c95261dd753a03b5016cc09d2271628536fbd06cef51aae0e2483a019d035e2e
+16d4dca79d9c98ff011e55869c2fd16c827a86c931e7bb2e59800b5336afb3f4
 ```
 
 No byte of any file under `vectors/` changes except by a dated amendment listed
@@ -204,6 +214,7 @@ it is changed on purpose.
 | 2026-12-10 | `1fd8edc9b8adf89273d1d384f3afc1c8d349157bb8b59b89dce529f0cd77c8e8` | Format 2: KeyGen is over SHA-512 (the salt and both steps of HKDF), which gives the `ceil(log2(r))` = 409 bits the IETF BLS signature draft asks of that hash; format 1 had SHA-384. The `keygen` group of `keys.json` changes: every secret key of a seed, its public key, and the salt, PRK and OKM under `reference_only`. Nothing else does |
 | 2026-12-10 | `5274d1ef4b1b8fd74890e957624da2c1819323dd2cb27d6406d4a7b553aa02c7` | Format 2, completed and frozen. The descriptions of the two generators in `curve.json` say which ordinate is the larger one; no value changes, and the other six files are those of the row above |
 | 2026-12-16 | `c95261dd753a03b5016cc09d2271628536fbd06cef51aae0e2483a019d035e2e` | Format 3: signatures are hashed under `BLS_SIG_BLS24509G1_XMD:SHA-384_SVDW_RO_POP_`, the tag of the proof-of-possession scheme, where format 2 had the basic scheme's `BLS_SIG_BLS24509G1_XMD:SHA-384_SVDW_RO_NUL_`. Every signature, sum of signatures, signature share and recovered signature changes, and with them the points of the signature tag in `hash_to_curve.json`, the signature that `encoding.json` takes as its point of G1, the weighted sums of points of G1 in `aggregation.json`, whose points are signatures, the signature that `signatures.json` offers as a proof of possession to be refused, and `bls24_vectors.json`. Keys, sums of keys, proofs of possession and the points of the proof tag do not change (`curve.json` and `keys.json` are the same files). Format 2 ended at `5274d1ef…` |
+| 2026-12-29 | `16d4dca79d9c98ff011e55869c2fd16c827a86c931e7bb2e59800b5336afb3f4` | Format 4: a proof of possession signs the 256-byte encoding of the public key, as PopProve of the IETF BLS signature draft does, where format 3 signed a 32-byte `m_pop` that the caller made of the key, the chain and what the key was registered for. The groups `prove_possession` and `verify_possession` of `signatures.json` have no `m_pop` and other cases, and its group `proof_is_no_signature` is gone; `bls24_vectors.json` changes in the same way. No key and no signature changes, and the other six files of the suite are the same. Format 3 ended at `c95261dd…` |
 
 - **Who writes them.** `reference/reference.py --vectors vectors`, a program in
   plain integers that shares no code with RELIC or with `src/`.
