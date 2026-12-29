@@ -30,15 +30,6 @@ Secret RandomSecret(FastRandomContext& rng)
     return secret;
 }
 
-//! What the reference's known answers prove possession over: SHA-256("dash bls24 test m_pop")
-uint256 TestMPop()
-{
-    static const char text[] = "dash bls24 test m_pop";
-    uint256 out;
-    md_map_sh256(out.data(), reinterpret_cast<const uint8_t*>(text), sizeof(text) - 1);
-    return out;
-}
-
 SigBytes Encoded(const bls24::G1& point)
 {
     SigBytes bytes;
@@ -242,8 +233,8 @@ const KeyVector KEY_VECTORS[]{
         "9f648f5d813a2e9a7b6dc583745e9f3807abda5c244fb5d08f2bc3f01265a62a",
         "a466dc06147861fa3535d1c2282376d7c46185b1163265f784defaee54baa53724ae2c99073ce81e0ecd97357a242708"
         "d0e4aa79a091290619e4854d9130fa82",
-        "aafbf5a3cd2fe32e289f071e79ec3350ae31771f79fae17a2c90e8c89169de6ba2b454d779debd0f617a0fa0b462f2bb"
-        "8bfbd33139341e3006cf3c1d977ea9b6",
+        "aad12f62a98b3c50128aa8ee29f48c0f00f542dc5479d30cd775b49d441ec5026be32f95ba5ee339f39a23d21859b897"
+        "83ba3aaef36d627eae6750230ce1fe78",
     },
     {
         "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
@@ -257,8 +248,8 @@ const KeyVector KEY_VECTORS[]{
         "e7827fb319218c003ecb205296027022034fe43768dd96fb13eca7defa8f44af",
         "b494794089369e18a160bdc1393c64837a90230459d3a3410ad630ed69d91a564c63e961dfd20097242b934e949489a5"
         "ee241ca42f3aa02ff3022525f4ea5618",
-        "90219039ea5eb7f9d184ec7493b8c5018b90135c21054277e0ba61a8225f1ea94fc1e05554478a1286c13d4b477cc285"
-        "f9892e4754536b2a5c220c3d8985e0ee",
+        "91ec18d02fd48ee1827aaac80ce9c044d12c9093b48f952a7717afd98c5025e783380cc58c5df1e079abe5b321047900"
+        "3728ae1adcd3035f0b62c5d498764eb4",
     },
     {
         "0100000ffff870ff91ce195db5b6f3ebd1e08c94c9e193b724ed58b907ff7c311a80d7cabc647746ae3ecb627c943998"
@@ -272,8 +263,8 @@ const KeyVector KEY_VECTORS[]{
         "1d7011af453e61dbdb19bc8561012c1826fa5e1e1213021a34def7a5ad004309",
         "abd5aa2b80e0d86bf2c42cf1a245123017ccd35314acbd13bc4b944a747febf705a016329b698a2dae627b85a5ca6faf"
         "b3b0afba8a82c13d32fce3f0a025d981",
-        "8afbf5a3cd2fe32e289f071e79ec3350ae31771f79fae17a2c90e8c89169de6ba2b454d779debd0f617a0fa0b462f2bb"
-        "8bfbd33139341e3006cf3c1d977ea9b6",
+        "ab1eb039eebbc6361b5d3429c51b26f9e9f0f295011b1d98cdb425a718a29e63ee63921d36cc2d2aff9cd6925752f296"
+        "8a3e82e5dc8dadf4a4be89989543a771",
     },
     {
         "00d4ddd14bee191aecceab6ad208a8fcb31bea4b0b71925a15c7de5d448fc9d22f35c51843171825ca4fa88b88f04328"
@@ -287,8 +278,8 @@ const KeyVector KEY_VECTORS[]{
         "63764a44fe2a5397484cd96d9dc8c1fea0414ff6646068f4a62976798b6a3d27",
         "aa893d8117398f7856653e938f1a5a41d9f6bd6a83b775382bc80af602013e2ac5f3032b8ecef736a4fea13ea1ac5940"
         "e5e3a296d76eb0d2c2f03649d26ad62d",
-        "8d2a454591000af6abc2581ea3c347c364478c3dc34e407494dad0965d2501da50374a5de822f6095e23ee30e6159b15"
-        "4ec33dbcb84c51bba89161f7b0d61720",
+        "b3afa419583bfe955fb29d5ac830e55e9b69b102bad5e998b70c18655930c1000ee607c70ab64ee5f0447120b2232720"
+        "0345584f7400b4208514d23b77ff5323",
     },
 };
 
@@ -376,8 +367,7 @@ BOOST_AUTO_TEST_CASE(reference_vectors)
 
         const bls24::G2 pk{bls24::PublicKeyOf(secret.data())};
         const bls24::G1 sig{bls24::Sign(secret.data(), hash)};
-        // The reference proves possession over m_pop = SHA-256("dash bls24 test m_pop")
-        const bls24::G1 proof{bls24::ProvePossession(secret.data(), TestMPop())};
+        const bls24::G1 proof{bls24::ProvePossession(secret.data())};
         BOOST_CHECK_EQUAL(HexStr(Encoded(pk)), vector.public_key);
         BOOST_CHECK_EQUAL(HexStr(Encoded(sig)), vector.signature);
         BOOST_CHECK_EQUAL(HexStr(Encoded(proof)), vector.possession);
@@ -390,7 +380,7 @@ BOOST_AUTO_TEST_CASE(reference_vectors)
         BOOST_REQUIRE(decoded_proof.Decode(ParseHex(vector.possession)));
         BOOST_CHECK(decoded_pk == pk);
         BOOST_CHECK(bls24::Verify(decoded_pk, hash, decoded_sig));
-        BOOST_CHECK(bls24::VerifyPossession(decoded_pk, decoded_proof, TestMPop()));
+        BOOST_CHECK(bls24::VerifyPossession(decoded_pk, decoded_proof));
     }
 
     // The generators are the public key and, against the generator of G2, the key of secret one
@@ -675,13 +665,11 @@ BOOST_AUTO_TEST_CASE(aggregate_of_one_message)
     bls24::G2 with_rogue{pk_sum};
     with_rogue.Add(rogue);
     BOOST_CHECK(bls24::Verify(with_rogue, hash, bls24::Sign(own.data(), hash)));
-    const uint256 m_pop{rng.rand256()};
-    BOOST_CHECK(
-        bls24::VerifyPossession(bls24::PublicKeyOf(own.data()), bls24::ProvePossession(own.data(), m_pop), m_pop));
-    BOOST_CHECK(!bls24::VerifyPossession(rogue, bls24::ProvePossession(own.data(), m_pop), m_pop));
+    BOOST_CHECK(bls24::VerifyPossession(bls24::PublicKeyOf(own.data()), bls24::ProvePossession(own.data())));
+    BOOST_CHECK(!bls24::VerifyPossession(rogue, bls24::ProvePossession(own.data())));
     // Nor is the proof of another key's owner of any use for it, or a signature a proof
-    BOOST_CHECK(!bls24::VerifyPossession(rogue, bls24::ProvePossession(secrets[0].data(), m_pop), m_pop));
-    BOOST_CHECK(!bls24::VerifyPossession(pks[0], bls24::Sign(secrets[0].data(), m_pop), m_pop));
+    BOOST_CHECK(!bls24::VerifyPossession(rogue, bls24::ProvePossession(secrets[0].data())));
+    BOOST_CHECK(!bls24::VerifyPossession(pks[0], sigs[0]));
 
     // A weighted sum is what the multiplications one by one give
     std::vector<const bls24::G2*> pk_pointers;
@@ -961,25 +949,32 @@ BOOST_AUTO_TEST_CASE(proof_of_possession)
     FastRandomContext rng{uint256{8}};
     const Secret secret{RandomSecret(rng)}, other{RandomSecret(rng)};
     const bls24::G2 pk{bls24::PublicKeyOf(secret.data())};
-    const uint256 m_pop{rng.rand256()};
-    const bls24::G1 proof{bls24::ProvePossession(secret.data(), m_pop)};
-    BOOST_CHECK(bls24::VerifyPossession(pk, proof, m_pop));
-    BOOST_CHECK(!bls24::VerifyPossession(bls24::PublicKeyOf(other.data()), proof, m_pop));
-    BOOST_CHECK(!bls24::VerifyPossession(pk, bls24::ProvePossession(other.data(), m_pop), m_pop));
-    BOOST_CHECK(!bls24::VerifyPossession(bls24::G2{}, bls24::G1{}, m_pop));
+    const bls24::G1 proof{bls24::ProvePossession(secret.data())};
+    BOOST_CHECK(bls24::VerifyPossession(pk, proof));
+    BOOST_CHECK(!bls24::VerifyPossession(bls24::PublicKeyOf(other.data()), proof));
+    BOOST_CHECK(!bls24::VerifyPossession(pk, bls24::ProvePossession(other.data())));
+    BOOST_CHECK(!bls24::VerifyPossession(bls24::G2{}, bls24::G1{}));
+    BOOST_CHECK(!bls24::VerifyPossession(bls24::G2{}, proof));
+    BOOST_CHECK(!bls24::VerifyPossession(pk, bls24::G1{}));
 
-    // A proof is for what it was made for: not for an m_pop that differs in any byte
-    for (size_t i{0}; i < m_pop.size(); i += 7) {
-        uint256 other_m_pop{m_pop};
-        other_m_pop.data()[i] ^= 1;
-        BOOST_CHECK(!bls24::VerifyPossession(pk, proof, other_m_pop));
-    }
-    // and a proof over m_pop is no signature of m_pop, nor a signature a proof
-    BOOST_CHECK(!bls24::Verify(pk, m_pop, proof));
-    BOOST_CHECK(!bls24::VerifyPossession(pk, bls24::Sign(secret.data(), m_pop), m_pop));
-
-    // A proof is no signature of the key's bytes as a message, and the other way round
+    // The proof is the encoding of the key, mapped under the tag of proofs, times the secret, and nothing else
+    const auto times_secret = [](const bls24::G1& point, const Secret& by) {
+        const bls24::G1* const points[]{&point};
+        bls24::Scalar factor;
+        std::copy(by.begin(), by.end(), factor.begin());
+        return bls24::WeightedSum(points, std::span<const bls24::Scalar>{&factor, 1});
+    };
+    const auto encoding{Encoded(pk)};
+    const bls24::G1 mapped{bls24::HashToG1(encoding, bls24::POP_DST)};
+    BOOST_CHECK(times_secret(mapped, secret) == proof);
+    BOOST_CHECK(!bls24::VerifyPossession(pk, times_secret(mapped, other)));
+    BOOST_CHECK(!bls24::VerifyPossession(pk, times_secret(bls24::HashToG1(encoding, bls24::SIG_DST), secret)));
     const uint256 hash{rng.rand256()};
+    BOOST_CHECK(!bls24::VerifyPossession(pk, times_secret(bls24::HashToG1(hash, bls24::POP_DST), secret)));
+
+    // A signature is no proof, and a proof no signature
+    BOOST_CHECK(!bls24::VerifyPossession(pk, bls24::Sign(secret.data(), hash)));
+    BOOST_CHECK(!bls24::Verify(pk, hash, proof));
     BOOST_CHECK(!(bls24::HashToG1(hash, bls24::SIG_DST) == bls24::HashToG1(hash, bls24::POP_DST)));
 }
 

@@ -736,9 +736,16 @@ G1 Sign(const uint8_t* secret, const Bytes32& hash)
     return sig;
 }
 
-G1 ProvePossession(const uint8_t* secret, const Bytes32& m_pop)
+static G1 HashKeyToG1(const G2& pk)
 {
-    G1 proof{HashToG1(std::span<const uint8_t>{m_pop.data(), m_pop.size()}, POP_DST)};
+    std::array<uint8_t, G2_SIZE> encoding;
+    pk.Encode(encoding.data());
+    return HashToG1(encoding, POP_DST);
+}
+
+G1 ProvePossession(const uint8_t* secret)
+{
+    G1 proof{HashKeyToG1(PublicKeyOf(secret))};
     const Number k{secret};
     ep_mul_lwreg(P(proof), P(proof), k.get());
     return proof;
@@ -767,12 +774,11 @@ bool VerifyAggregated(std::span<const G2* const> pks, std::span<const Bytes32> h
     return PairingProductIsOne(g1, g2);
 }
 
-bool VerifyPossession(const G2& pk, const G1& proof, const Bytes32& m_pop)
+bool VerifyPossession(const G2& pk, const G1& proof)
 {
     Enter();
     if (pk.IsInfinity() || proof.IsInfinity()) return false;
-    return PairingProductIsOne({*P(proof), *P(HashToG1(std::span<const uint8_t>{m_pop.data(), m_pop.size()}, POP_DST))},
-                               {*P(pk)});
+    return PairingProductIsOne({*P(proof), *P(HashKeyToG1(pk))}, {*P(pk)});
 }
 
 G1 WeightedSum(std::span<const G1* const> points, std::span<const Scalar> factors)

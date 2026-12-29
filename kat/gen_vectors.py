@@ -49,10 +49,4 @@ for i in range(1, len(shares), 3):
 out.append("};")
 out.append("struct AggregateVector { const char* hash; const char* pk; const char* sig; };")
 out.append('static const AggregateVector AGGREGATE_VECTOR = {"%s", "%s", "%s"};' % tuple(section("members' aggregate")))
-proofs = section("proof of possession for a registration")
-out.append("struct PossessionVector { const char* secret; const char* m_pop; const char* proof; };")
-out.append("static const PossessionVector POSSESSION_VECTORS[] = {")
-for i in range(0, len(proofs), 3):
-    out.append('    {"%s", "%s", "%s"},' % tuple(proofs[i:i + 3]))
-out.append("};")
 print("\n".join(out))

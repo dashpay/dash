@@ -48,10 +48,11 @@ def main(vectors, out):
         bit = (37 * i) % (8 * 352)
         seed("bls24_c_verify", hexes([fields["public_key"], fields["signature"], fields["message"]]), secrets[i % len(secrets)],
              [bit >> 8, bit & 0xff])
-    for case in signatures["prove_possession"]:
+    message = bytes.fromhex(signatures["sign"][0]["input"]["message"])
+    for i, case in enumerate(signatures["prove_possession"]):
         if "output" in case:
-            m_pop = bytes.fromhex(case["input"]["m_pop"])
-            seed("bls24_c_possession", bytes.fromhex(case["input"]["secret"]), m_pop, [len(m_pop)])
+            bit = (997 * i) % (8 * 320)
+            seed("bls24_c_possession", bytes.fromhex(case["input"]["secret"]), message, [bit >> 8, bit & 0xff])
 
     threshold = groups(vectors, "threshold")
     for label in ("three_of_five", "two_of_three"):
