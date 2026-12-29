@@ -45,18 +45,21 @@ class ResendWalletTransactionsTest(BitcoinTestFramework):
         # Add a second peer since txs aren't rebroadcast to the same peer (see m_tx_inventory_known_filter)
         peer_second = node.add_p2p_connection(P2PTxInvStore())
 
+        def submit_delayed_block(base_time):
+            block_time = base_time + 6 * 60
+            node.setmocktime(block_time)
+            block = create_block(int(node.getbestblockhash(), 16), create_coinbase(node.getblockcount() + 1), block_time)
+            block.solve()
+            node.submitblock(block.serialize().hex())
+            # Let the wallet update m_best_block_time before checking rebroadcast.
+            node.syncwithvalidationinterfacequeue()
+            return block_time
+
         self.log.info("Create a block")
         # Create and submit a block without the transaction.
         # Transactions are only rebroadcast if there has been a block at least five minutes
         # after the last time we tried to broadcast. Use mocktime and give an extra minute to be sure.
-        block_time = self.mocktime + 6 * 60
-        node.setmocktime(block_time)
-        block = create_block(int(node.getbestblockhash(), 16), create_coinbase(node.getblockcount() + 1), block_time)
-        block.solve()
-        node.submitblock(block.serialize().hex())
-
-        # Set correct m_best_block_time, which is used in ResubmitWalletTransactions
-        node.syncwithvalidationinterfacequeue()
+        submit_delayed_block(self.mocktime)
 
         # Transaction should not be rebroadcast within first hour
         # Leave 2 mins for buffer
@@ -96,13 +99,7 @@ class ResendWalletTransactionsTest(BitcoinTestFramework):
             node.loadwallet(self.default_wallet_name)
         entry_time = node.getmempoolentry(child_txid)["time"]
 
-        block_time = entry_time + 6 * 60
-        node.setmocktime(block_time)
-        block = create_block(int(node.getbestblockhash(), 16), create_coinbase(node.getblockcount() + 1), block_time)
-        block.solve()
-        node.submitblock(block.serialize().hex())
-        # Set correct m_best_block_time, which is used in ResubmitWalletTransactions
-        node.syncwithvalidationinterfacequeue()
+        block_time = submit_delayed_block(entry_time)
 
         evict_time = block_time + 60 * 60 * DEFAULT_MEMPOOL_EXPIRY_HOURS + 5
         # Flush out currently scheduled resubmit attempt now so that there can't be one right between eviction and check.

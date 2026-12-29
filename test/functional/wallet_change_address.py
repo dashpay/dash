@@ -61,7 +61,6 @@ class WalletChangeAddressTest(BitcoinTestFramework):
         addr2 = [self.nodes[2].getnewaddress() for _ in range(3)]
         addrs = addr1 + addr2
 
-        # Send 1 + 0.5 coin to each address
         [self.nodes[0].sendtoaddress(addr, 10) for addr in addrs]
         [self.nodes[0].sendtoaddress(addr, 5) for addr in addrs]
         self.generate(self.nodes[0], 1)

@@ -5,7 +5,6 @@
 """Test a node with the -disablewallet option.
 
 - Test that validateaddress RPC works when running with -disablewallet
-- Test that it is not possible to mine to an invalid address.
 """
 
 from test_framework.test_framework import BitcoinTestFramework

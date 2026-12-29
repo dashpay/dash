@@ -51,14 +51,10 @@ class ReorgsRestoreTest(BitcoinTestFramework):
         # Disconnect node0 from node2 to broadcast a conflict on their respective chains
         self.disconnect_nodes(0, 2)
         nA = next(tx_out["vout"] for tx_out in self.nodes[0].gettransaction(txid_conflict_from)["details"] if tx_out["amount"] == Decimal("10"))
-        inputs = []
-        inputs.append({"txid": txid_conflict_from, "vout": nA})
-        outputs_1 = {}
-        outputs_2 = {}
-
         # Create a conflicted tx broadcast on node0 chain and conflicting tx broadcast on node1 chain. Both spend from txid_conflict_from
-        outputs_1[self.nodes[0].getnewaddress()] = Decimal("9.99998")
-        outputs_2[self.nodes[0].getnewaddress()] = Decimal("9.99998")
+        inputs = [{"txid": txid_conflict_from, "vout": nA}]
+        outputs_1 = {self.nodes[0].getnewaddress(): Decimal("9.99998")}
+        outputs_2 = {self.nodes[0].getnewaddress(): Decimal("9.99998")}
         conflicted = self.nodes[0].signrawtransactionwithwallet(self.nodes[0].createrawtransaction(inputs, outputs_1))
         conflicting = self.nodes[0].signrawtransactionwithwallet(self.nodes[0].createrawtransaction(inputs, outputs_2))
 

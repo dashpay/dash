@@ -63,7 +63,6 @@ class MultiWalletTest(BitcoinTestFramework):
 
         data_dir = lambda *p: os.path.join(node.chain_path, *p)
         wallet_dir = lambda *p: data_dir('wallets', *p)
-        wallet = lambda name: node.get_wallet_rpc(name)
 
         def wallet_file(name):
             if name == self.default_wallet_name:
@@ -183,7 +182,7 @@ class MultiWalletTest(BitcoinTestFramework):
         self.nodes[0].createwallet("w4")
         self.nodes[0].createwallet("w5")
         assert_equal(set(node.listwallets()), {"w4", "w5"})
-        w5 = wallet("w5")
+        w5 = node.get_wallet_rpc("w5")
         self.generatetoaddress(node, nblocks=1, address=w5.getnewaddress(), sync_fun=self.no_op)
 
         # now if wallets/ exists again, but the rootdir is specified as the walletdir, w4 and w5 should still be loaded
@@ -192,7 +191,7 @@ class MultiWalletTest(BitcoinTestFramework):
         self.nodes[0].loadwallet("w4")
         self.nodes[0].loadwallet("w5")
         assert_equal(set(node.listwallets()), {"w4", "w5"})
-        w5 = wallet("w5")
+        w5 = node.get_wallet_rpc("w5")
         w5_info = w5.getwalletinfo()
         assert_equal(w5_info['immature_balance'], 500)
 
@@ -212,8 +211,8 @@ class MultiWalletTest(BitcoinTestFramework):
 
         assert_equal(sorted(map(lambda w: w['name'], self.nodes[0].listwalletdir()['wallets'])), sorted(in_wallet_dir))
 
-        wallets = [wallet(w) for w in wallet_names]
-        wallet_bad = wallet("bad")
+        wallets = [node.get_wallet_rpc(w) for w in wallet_names]
+        wallet_bad = node.get_wallet_rpc("bad")
 
         # check wallet names and balances
         self.generatetoaddress(node, nblocks=1, address=wallets[0].getnewaddress(), sync_fun=self.no_op)

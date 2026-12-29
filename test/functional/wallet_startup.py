@@ -20,13 +20,10 @@ class WalletStartupTest(BitcoinTestFramework):
         self.setup_clean_chain = True
         self.num_nodes = 1
         self.supports_cli = True
+        self.wallet_names = []
 
     def skip_test_if_missing_module(self):
         self.skip_if_no_wallet()
-
-    def setup_nodes(self):
-        self.add_nodes(self.num_nodes)
-        self.start_nodes()
 
     def run_test(self):
         self.log.info('Should start without any wallets')

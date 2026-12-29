@@ -189,11 +189,8 @@ class AssumeutxoTest(BitcoinTestFramework):
         assert_equal(chainstates[0]['blocks'], START_HEIGHT)
         assert_equal(chainstates[1]["blocks"], PAUSE_HEIGHT)
 
-        # After restart, wallets that existed before cannot be loaded because
-        # the wallet loading code checks if required blocks are available for
-        # rescanning. During assumeutxo background sync, blocks before the
-        # snapshot are not available, so wallet loading fails.
-        # After restart, the required height is SNAPSHOT_BASE_HEIGHT + 1 for all wallets.
+        # Blocks from SNAPSHOT_BASE_HEIGHT + 1 onward are available, but these
+        # wallets need earlier blocks that background sync hasn't downloaded yet.
         assert_raises_rpc_error(-4, loading_error(SNAPSHOT_BASE_HEIGHT + 1), n1.loadwallet, "w")
         assert_raises_rpc_error(-4, loading_error(SNAPSHOT_BASE_HEIGHT + 1), n1.loadwallet, wallet_name)
 

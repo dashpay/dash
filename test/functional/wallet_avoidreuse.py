@@ -100,7 +100,7 @@ class AvoidReuseTest(BitcoinTestFramework):
         # Configure node 1 to use avoid_reuse
         self.nodes[1].setwalletflag('avoid_reuse')
 
-        # Flags should be node1.avoid_reuse=false, node2.avoid_reuse=true
+        # Flags should be node0.avoid_reuse=false, node1.avoid_reuse=true
         assert_equal(self.nodes[0].getwalletinfo()["avoid_reuse"], False)
         assert_equal(self.nodes[1].getwalletinfo()["avoid_reuse"], True)
 
@@ -108,7 +108,7 @@ class AvoidReuseTest(BitcoinTestFramework):
         self.restart_node(1)
         self.connect_nodes(0, 1)
 
-        # Flags should still be node1.avoid_reuse=false, node2.avoid_reuse=true
+        # Flags should still be node0.avoid_reuse=false, node1.avoid_reuse=true
         assert_equal(self.nodes[0].getwalletinfo()["avoid_reuse"], False)
         assert_equal(self.nodes[1].getwalletinfo()["avoid_reuse"], True)
 

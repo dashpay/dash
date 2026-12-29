@@ -126,7 +126,6 @@ class WalletTest(BitcoinTestFramework):
         assert_equal(address_balances, self.nodes[0].listaddressbalances(500))
         assert_equal({}, self.nodes[0].listaddressbalances(501))
 
-        # Send 490 BTC from 0 to 1 and 960 BTC from 1 to 0.
         txs = create_transactions(self.nodes[0], self.nodes[1].getnewaddress(), 490, [Decimal('0.01')])
         self.nodes[0].sendrawtransaction(txs[0]['hex'])
         self.nodes[1].sendrawtransaction(txs[0]['hex'])  # sending on both nodes is faster than waiting for propagation
@@ -142,44 +141,9 @@ class WalletTest(BitcoinTestFramework):
 
         self.log.info("Test balances with unconfirmed inputs")
 
-        # Before `test_balance()`, we have had two nodes with a balance of 50
-        # each and then we:
-        #
-        # 1) Sent 40 from node A to node B with fee 0.01
-        # 2) Sent 60 from node B to node A with fee 0.01
-        #
-        # Then we check the balances:
-        #
-        # 1) As is
-        # 2) With transaction 2 from above with 2x the fee
-        #
-        # Prior to #16766, in this situation, the node would immediately report
-        # a balance of 30 on node B as unconfirmed and trusted.
-        #
-        # After #16766, we show that balance as unconfirmed.
-        #
-        # The balance is indeed "trusted" and "confirmed" insofar as removing
-        # the mempool transactions would return at least that much money. But
-        # the algorithm after #16766 marks it as unconfirmed because the 'taint'
-        # tracking of transaction trust for summing balances doesn't consider
-        # which inputs belong to a user. In this case, the change output in
-        # question could be "destroyed" by replace the 1st transaction above.
-        #
-        # The post #16766 behavior is correct; we shouldn't be treating those
-        # funds as confirmed. If you want to rely on that specific UTXO existing
-        # which has given you that balance, you cannot, as a third party
-        # spending the other input would destroy that unconfirmed.
-        #
-        # For example, if the test transactions were:
-        #
-        # 1) Sent 40 from node A to node B with fee 0.01
-        # 2) Sent 10 from node B to node A with fee 0.01
-        #
-        # Then our node would report a confirmed balance of 40 + 50 - 10 = 80
-        # BTC, which is more than would be available if transaction 1 were
-        # replaced.
-
-
+        # Node 1 spends its own 500 DASH and the unconfirmed 490 DASH from node 0
+        # to send 960 DASH back. A conflict with node 0's payment would invalidate
+        # node 1's spend, so its 29.99 DASH change stays untrusted.
         def test_balances(*, fee_node_1=0):
             # getbalances
             expected_balances_0 = {'mine':      {'coinjoin':          Decimal('0E-8'),
@@ -221,19 +185,15 @@ class WalletTest(BitcoinTestFramework):
 
         test_balances(fee_node_1=Decimal('0.01'))
 
-        # Node 1 bumps the transaction fee and resends
-        # self.nodes[1].sendrawtransaction(txs[1]['hex']) # disabled, no RBF in Dash
-        #self.nodes[0].sendrawtransaction(txs[1]['hex'])  # sending on both nodes is faster than waiting for propagation # disabled, no RBF in Dash
         self.sync_all()
 
-        self.log.info("Test getbalance and getbalances.mine.untrusted_pending with conflicted unconfirmed inputs")
-        # test_balances(fee_node_1=Decimal('0.02')) # disabled, no RBF in Dash
+        self.log.info("Check trusted balances after confirming both transactions")
 
         self.generatetoaddress(self.nodes[1], 1, ADDRESS_WATCHONLY)
 
         # balances are correct after the transactions are confirmed
         balance_node0 = Decimal('969.99')  # node 1's send plus change from node 0's send
-        balance_node1 = Decimal('29.99')  # change from node 0's send
+        balance_node1 = Decimal('29.99')  # change from node 1's send
         assert_equal(self.nodes[0].getbalances()['mine']['trusted'], balance_node0)
         assert_equal(self.nodes[1].getbalances()['mine']['trusted'], balance_node1)
         assert_equal(self.nodes[0].getbalance(), balance_node0)

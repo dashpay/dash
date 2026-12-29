@@ -30,7 +30,6 @@ class OrphanedBlockRewardTest(BitcoinTestFramework):
 
         # Get a block reward with node 1 and remember the block so we can orphan
         # it later.
-        self.sync_blocks()
         blk = self.generate(self.nodes[1], 1)[0]
 
         # Let the block reward mature and send coins including both

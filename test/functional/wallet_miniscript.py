@@ -150,7 +150,6 @@ class WalletMiniscriptTest(BitcoinTestFramework):
 
     def skip_test_if_missing_module(self):
         self.skip_if_no_wallet()
-        self.skip_if_no_sqlite()
 
     def watchonly_test(self, ms):
         self.log.info(f"Importing Miniscript '{ms}'")
@@ -185,7 +184,7 @@ class WalletMiniscriptTest(BitcoinTestFramework):
         assert utxo["txid"] == txid and utxo["solvable"]
 
     def signing_test(
-        self, ms, sequence, locktime, sigs_count, stack_size, sha256_preimages
+        self, ms, sequence, locktime, sigs_count, stack_size, sha256_preimages=None
     ):
         self.log.info(f"Importing private Miniscript '{ms}'")
         desc = descsum_create(f"sh({ms})")
@@ -297,14 +296,7 @@ class WalletMiniscriptTest(BitcoinTestFramework):
 
         # Test we can sign for any Miniscript.
         for ms in MINISCRIPTS_PRIV:
-            self.signing_test(
-                ms["ms"],
-                ms["sequence"],
-                ms["locktime"],
-                ms["sigs_count"],
-                ms["stack_size"],
-                ms.get("sha256_preimages"),
-            )
+            self.signing_test(**ms)
 
 
 if __name__ == "__main__":
