@@ -23,16 +23,11 @@
 
 void AddInputs(CMutableTransaction& rawTx, const UniValue& inputs_in)
 {
-    UniValue inputs;
-    if (inputs_in.isNull()) {
-        inputs = UniValue::VARR;
-    } else {
-        inputs = inputs_in.get_array();
-    }
+    if (inputs_in.isNull()) return;
 
+    const UniValue& inputs = inputs_in.get_array();
     for (unsigned int idx = 0; idx < inputs.size(); idx++) {
-        const UniValue& input = inputs[idx];
-        const UniValue& o = input.get_obj();
+        const UniValue& o = inputs[idx].get_obj();
 
         Txid txid = Txid::FromUint256(ParseHashO(o, "txid"));
 
@@ -43,12 +38,7 @@ void AddInputs(CMutableTransaction& rawTx, const UniValue& inputs_in)
         if (nOutput < 0)
             throw JSONRPCError(RPC_INVALID_PARAMETER, "Invalid parameter, vout cannot be negative");
 
-        uint32_t nSequence;
-        if (rawTx.nLockTime) {
-            nSequence = CTxIn::MAX_SEQUENCE_NONFINAL; /* CTxIn::SEQUENCE_FINAL - 1 */
-        } else {
-            nSequence = CTxIn::SEQUENCE_FINAL;
-        }
+        uint32_t nSequence = rawTx.nLockTime ? CTxIn::MAX_SEQUENCE_NONFINAL : CTxIn::SEQUENCE_FINAL;
 
         // set the sequence number if passed in the parameters object
         const UniValue& sequenceObj = o.find_value("sequence");
@@ -61,9 +51,7 @@ void AddInputs(CMutableTransaction& rawTx, const UniValue& inputs_in)
             }
         }
 
-        CTxIn in(COutPoint(txid, nOutput), CScript(), nSequence);
-
-        rawTx.vin.push_back(in);
+        rawTx.vin.emplace_back(txid, nOutput, CScript{}, nSequence);
     }
 }
 
@@ -128,15 +116,8 @@ std::vector<std::pair<CTxDestination, CAmount>> ParseOutputs(const UniValue& out
 
 void AddOutputs(CMutableTransaction& rawTx, const UniValue& outputs_in)
 {
-    UniValue outputs(UniValue::VOBJ);
-    outputs = NormalizeOutputs(outputs_in);
-
-    std::vector<std::pair<CTxDestination, CAmount>> parsed_outputs = ParseOutputs(outputs);
-    for (const auto& [destination, nAmount] : parsed_outputs) {
-        CScript scriptPubKey = GetScriptForDestination(destination);
-
-        CTxOut out(nAmount, scriptPubKey);
-        rawTx.vout.push_back(out);
+    for (const auto& [destination, nAmount] : ParseOutputs(NormalizeOutputs(outputs_in))) {
+        rawTx.vout.emplace_back(nAmount, GetScriptForDestination(destination));
     }
 }
 
@@ -224,28 +205,13 @@ void ParsePrevouts(const UniValue& prevTxsUnival, FillableSigningProvider* keyst
                 {
                     {"redeemScript", UniValueType(UniValue::VSTR)},
                 });
-                const UniValue& rs{prevOut.find_value("redeemScript")};
-                if (rs.isNull()) {
-                    throw JSONRPCError(RPC_INVALID_PARAMETER, "Missing redeemScript");
-                }
-
-                std::vector<unsigned char> scriptData(ParseHexV(rs, "redeemScript"));
+                std::vector<unsigned char> scriptData(ParseHexO(prevOut, "redeemScript"));
                 CScript script(scriptData.begin(), scriptData.end());
                 keystore->AddCScript(script);
 
-                if (is_p2sh) {
-                    const CTxDestination p2sh{ScriptHash(script)};
-                    if (scriptPubKey == GetScriptForDestination(p2sh)) {
-                        // traditional p2sh; arguably an error if
-                        // we got here with rs.IsNull(), because
-                        // that means the p2sh script was specified
-                        // via witnessScript param, but for now
-                        // we'll just quietly accept it
-                    } else {
-                        // otherwise, can't generate scriptPubKey from
-                        // either script, so we got unusable parameters
-                        throw JSONRPCError(RPC_INVALID_PARAMETER, "redeemScript does not match scriptPubKey");
-                    }
+                const CTxDestination p2sh{ScriptHash(script)};
+                if (scriptPubKey != GetScriptForDestination(p2sh)) {
+                    throw JSONRPCError(RPC_INVALID_PARAMETER, "redeemScript does not match scriptPubKey");
                 }
             }
         }

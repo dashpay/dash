@@ -17,6 +17,8 @@
 #include <util/strencodings.h>
 #include <validation.h>
 
+#include <algorithm>
+
 using node::GetTransaction;
 
 static RPCHelpMan gettxoutproof()
@@ -71,7 +73,6 @@ static RPCHelpMan gettxoutproof()
                 LOCK(cs_main);
                 Chainstate& active_chainstate = chainman.ActiveChainstate();
 
-                // Loop through txids and try to find which block they're in. Exit loop once a block is found.
                 for (const auto& tx : setTxids) {
                     const Coin& coin{AccessByTxid(active_chainstate.CoinsTip(), tx)};
                     if (!coin.IsSpent()) {
@@ -103,21 +104,16 @@ static RPCHelpMan gettxoutproof()
                 throw JSONRPCError(RPC_INTERNAL_ERROR, "Can't read block from disk");
             }
 
-            unsigned int ntxFound = 0;
-            for (const auto& tx : block.vtx) {
-                if (setTxids.count(tx->GetHash())) {
-                    ntxFound++;
-                }
-            }
+            const size_t ntxFound{static_cast<size_t>(std::ranges::count_if(block.vtx, [&setTxids](const auto& tx) {
+                return setTxids.count(tx->GetHash()) != 0;
+            }))};
             if (ntxFound != setTxids.size()) {
                 throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Not all transactions found in specified or retrieved block");
             }
 
             DataStream ssMB{};
-            CMerkleBlock mb(block, setTxids);
-            ssMB << mb;
-            std::string strHex = HexStr(ssMB);
-            return strHex;
+            ssMB << CMerkleBlock(block, setTxids);
+            return HexStr(ssMB);
         },
     };
 }
@@ -161,7 +157,6 @@ static RPCHelpMan verifytxoutproof()
                 throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Block not found in chain");
             }
 
-            // Check if proof is valid, only add results if so
             if (pindex->nTx == merkleBlock.txn.GetNumTransactions()) {
                 for (const uint256& hash : vMatch) {
                     res.push_back(hash.GetHex());

@@ -61,6 +61,7 @@
 #include <llmq/commitment.h>
 #include <util/helpers.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <numeric>
 
@@ -76,7 +77,6 @@ void TxToJSON(const CTransaction& tx, const uint256 hashBlock, const CTxMemPool&
     CHECK_NONFATAL(verbosity >= TxVerbosity::SHOW_DETAILS);
 
     uint256 txid = tx.GetHash();
-    CSpentIndexTxInfo *txSpentInfoPtr{nullptr};
 
     // Add spent information if spentindex is enabled
     CSpentIndexTxInfo txSpentInfo;
@@ -84,7 +84,6 @@ void TxToJSON(const CTransaction& tx, const uint256 hashBlock, const CTxMemPool&
         // Sync once before all queries to ensure consistent snapshot
         spent_index->BlockUntilSyncedToCurrentChain();
 
-        txSpentInfo = CSpentIndexTxInfo{};
         // Collect spent info for inputs
         for (const auto& txin : tx.vin) {
             if (!tx.IsCoinBase()) {
@@ -129,8 +128,6 @@ void TxToJSON(const CTransaction& tx, const uint256 hashBlock, const CTxMemPool&
                 }
             }
         }
-
-        txSpentInfoPtr = &txSpentInfo;
     }
 
     LOCK(::cs_main);
@@ -139,7 +136,8 @@ void TxToJSON(const CTransaction& tx, const uint256 hashBlock, const CTxMemPool&
     // Blockchain contextual information (confirmations and blocktime) is not
     // available to code in bitcoin-common, so we query them here and push the
     // data into the returned UniValue.
-    TxToUniv(tx, /*block_hash=*/uint256(), entry, /*include_hex=*/true, /*serialize_flags=*/0, /*txundo=*/txundo, verbosity, txSpentInfoPtr);
+    TxToUniv(tx, /*block_hash=*/uint256(), entry, /*include_hex=*/true, /*serialize_flags=*/0, /*txundo=*/txundo,
+             verbosity, spent_index ? &txSpentInfo : nullptr);
 
     bool chainLock = false;
     if (!hashBlock.IsNull()) {
@@ -269,16 +267,59 @@ static std::vector<RPCArg> CreateTxDoc()
     };
 }
 
-// Update PSBT with information from the mempool, the UTXO set, the txindex, and the provided descriptors.
-// Optionally, sign the inputs that we can using information from the descriptors.
-PartiallySignedTransaction ProcessPSBT(const std::string& psbt_string, const CoreContext& context, const HidingSigningProvider& provider, int sighash_type, bool finalize)
+static PartiallySignedTransaction DecodePSBT(const std::string& psbt_string)
 {
-    // Unserialize the transactions
     PartiallySignedTransaction psbtx;
     std::string error;
     if (!DecodeBase64PSBT(psbtx, psbt_string, error)) {
         throw JSONRPCError(RPC_DESERIALIZATION_ERROR, strprintf("TX decode failed %s", error));
     }
+    return psbtx;
+}
+
+static UniValue PSBTProprietaryToUniv(const std::set<PSBTProprietary>& proprietary)
+{
+    UniValue result(UniValue::VARR);
+    for (const auto& entry : proprietary) {
+        UniValue this_prop(UniValue::VOBJ);
+        this_prop.pushKV("identifier", HexStr(entry.identifier));
+        this_prop.pushKV("subtype", entry.subtype);
+        this_prop.pushKV("key", HexStr(entry.key));
+        this_prop.pushKV("value", HexStr(entry.value));
+        result.push_back(std::move(this_prop));
+    }
+    return result;
+}
+
+static void PushPSBTScriptAndKeypaths(const CScript& redeem_script, const std::map<CPubKey, KeyOriginInfo>& hd_keypaths,
+                                      UniValue& result)
+{
+    if (!redeem_script.empty()) {
+        UniValue script(UniValue::VOBJ);
+        ScriptToUniv(redeem_script, /*out=*/script);
+        result.pushKV("redeem_script", std::move(script));
+    }
+
+    if (!hd_keypaths.empty()) {
+        UniValue keypaths(UniValue::VARR);
+        for (const auto& entry : hd_keypaths) {
+            UniValue keypath(UniValue::VOBJ);
+            keypath.pushKV("pubkey", HexStr(entry.first));
+            keypath.pushKV("master_fingerprint", strprintf("%08x", ReadBE32(entry.second.fingerprint)));
+            keypath.pushKV("path", WriteHDKeypath(entry.second.path));
+            keypaths.push_back(std::move(keypath));
+        }
+        result.pushKV("bip32_derivs", std::move(keypaths));
+    }
+}
+
+// Update PSBT with information from the mempool, the UTXO set, the txindex, and the provided descriptors.
+// Optionally, sign the inputs that we can using information from the descriptors.
+PartiallySignedTransaction ProcessPSBT(const std::string& psbt_string, const CoreContext& context,
+                                       const HidingSigningProvider& provider, int sighash_type, bool finalize)
+{
+    // Unserialize the transactions
+    PartiallySignedTransaction psbtx = DecodePSBT(psbt_string);
 
     if (g_txindex) g_txindex->BlockUntilSyncedToCurrentChain();
     const NodeContext& node = EnsureAnyNodeContext(context);
@@ -334,6 +375,20 @@ PartiallySignedTransaction ProcessPSBT(const std::string& psbt_string, const Cor
     RemoveUnnecessaryTransactions(psbtx, /*sighash_type=*/1);
 
     return psbtx;
+}
+
+static std::string EncodePSBT(const PartiallySignedTransaction& psbt)
+{
+    DataStream ssTx{};
+    ssTx << psbt;
+    return EncodeBase64(ssTx);
+}
+
+static int ParseVerbosity(const UniValue& value)
+{
+    if (value.isNull()) return 0;
+    if (value.isBool()) return value.get_bool();
+    return value.getInt<int>();
 }
 
 static RPCHelpMan getrawtransaction()
@@ -420,14 +475,7 @@ static RPCHelpMan getrawtransaction()
     }
 
     // Accept either a bool (true) or a num (>=0) to indicate verbosity.
-    int verbosity{0};
-    if (!request.params[1].isNull()) {
-        if (request.params[1].isBool()) {
-            verbosity = request.params[1].get_bool();
-        } else {
-            verbosity = request.params[1].getInt<int>();
-        }
-    }
+    const int verbosity{ParseVerbosity(request.params[1])};
 
     if (!request.params[2].isNull()) {
         LOCK(cs_main);
@@ -476,21 +524,18 @@ static RPCHelpMan getrawtransaction()
     if (blockindex) {
         LOCK(cs_main);
         result.pushKV("in_active_chain", chainman.ActiveChain().Contains(blockindex));
-    }
-    // If request is verbosity >= 1 but no blockhash was given, then look up the blockindex
-    if (request.params[2].isNull()) {
+    } else if (verbosity > 1 && !hash_block.IsNull() && !tx->IsCoinBase()) {
+        // Mempool transactions have no block hash or undo data.
         LOCK(cs_main);
-        blockindex = chainman.m_blockman.LookupBlockIndex(hash_block); // May be nullptr for mempool transactions
-    }
-    if (verbosity == 1) {
-        TxToJSON(*tx, hash_block, mempool, chainman.ActiveChainstate(), *node.chainlocks, isman, node.spent_index.get(), result);
-        return result;
+        blockindex = chainman.m_blockman.LookupBlockIndex(hash_block);
     }
 
     CBlockUndo blockUndo;
     CBlock block;
-    if (tx->IsCoinBase() || !blockindex || WITH_LOCK(::cs_main, return chainman.m_blockman.IsBlockPruned(*blockindex)) ||
-        !(chainman.m_blockman.UndoReadFromDisk(blockUndo, *blockindex) && chainman.m_blockman.ReadBlockFromDisk(block, *blockindex))) {
+    if (verbosity == 1 || tx->IsCoinBase() || !blockindex ||
+        WITH_LOCK(::cs_main, return chainman.m_blockman.IsBlockPruned(*blockindex)) ||
+        !(chainman.m_blockman.UndoReadFromDisk(blockUndo, *blockindex) &&
+          chainman.m_blockman.ReadBlockFromDisk(block, *blockindex))) {
         TxToJSON(*tx, hash_block, mempool, chainman.ActiveChainstate(), *node.chainlocks, isman, node.spent_index.get(), result);
         return result;
     }
@@ -550,14 +595,7 @@ static RPCHelpMan getrawtransactionmulti() {
     // Parse arguments
     UniValue transactions{request.params[0].get_obj()};
     // Accept either a bool (true) or a num (>=0) to indicate verbosity.
-    int verbosity{0};
-    if (!request.params[1].isNull()) {
-        if (request.params[1].isBool()) {
-            verbosity = request.params[1].get_bool();
-        } else {
-            verbosity = request.params[1].getInt<int>();
-        }
-    }
+    const int verbosity{ParseVerbosity(request.params[1])};
 
     const NodeContext& node{EnsureAnyNodeContext(request.context)};
     const ChainstateManager& chainman{EnsureChainman(node)};
@@ -862,18 +900,13 @@ static RPCHelpMan getassetunlockstatuses()
             return nullptr;
         }();
 
-        // We need in 2 credit pools: at tip of chain and on best CL to know if tx is mined or chainlocked
-        // Sometimes that's two different blocks, sometimes not and we need to initialize 2nd creditPoolManager
-        poolCL = pBlockIndexBestCL ?
-                 std::make_optional(cpoolman.GetCreditPool(pBlockIndexBestCL)) :
-                 std::nullopt;
-
-        poolOnTip = [&]() -> std::optional<CCreditPool> {
-            if (pTipBlockIndex != pBlockIndexBestCL) {
-                return std::make_optional(cpoolman.GetCreditPool(pTipBlockIndex));
-            }
-            return std::nullopt;
-        }();
+        // Compare the tip and best ChainLock to distinguish mined transactions from chainlocked ones.
+        if (pBlockIndexBestCL) {
+            poolCL = cpoolman.GetCreditPool(pBlockIndexBestCL);
+        }
+        if (pTipBlockIndex != pBlockIndexBestCL) {
+            poolOnTip = cpoolman.GetCreditPool(pTipBlockIndex);
+        }
     }
 
     for (const auto i : util::irange(str_indexes.size())) {
@@ -987,11 +1020,10 @@ static RPCHelpMan decodescript()
 {
     UniValue r(UniValue::VOBJ);
     CScript script;
+    // Empty scripts are valid
     if (request.params[0].get_str().size() > 0){
         std::vector<unsigned char> scriptData(ParseHexV(request.params[0], "argument"));
         script = CScript(scriptData.begin(), scriptData.end());
-    } else {
-        // Empty scripts are valid
     }
     ScriptToUniv(script, /*out=*/r, /*include_hex=*/false, /*include_address=*/true);
 
@@ -1067,9 +1099,6 @@ static RPCHelpMan combinerawtransaction()
         view.SetBackend(viewDummy); // switch back to avoid locking mempool for too long
     }
 
-    // Use CTransaction for the constant parts of the
-    // transaction to avoid rehashing.
-    const CTransaction txConst(mergedTx);
     // Sign what we can:
     for (unsigned int i = 0; i < mergedTx.vin.size(); i++) {
         CTxIn& txin = mergedTx.vin[i];
@@ -1164,8 +1193,7 @@ static RPCHelpMan signrawtransactionwithkey()
     FillableSigningProvider keystore;
     const UniValue& keys = request.params[1].get_array();
     for (unsigned int idx = 0; idx < keys.size(); ++idx) {
-        UniValue k = keys[idx];
-        CKey key = DecodeSecret(k.get_str());
+        CKey key = DecodeSecret(keys[idx].get_str());
         if (!key.IsValid()) {
             throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Invalid private key");
         }
@@ -1190,6 +1218,25 @@ static RPCHelpMan signrawtransactionwithkey()
     };
 }
 
+const RPCResult decodepsbt_redeem_script{
+    RPCResult::Type::OBJ, "redeem_script", /*optional=*/true, "",
+    {
+        {RPCResult::Type::STR, "asm", "Disassembly of the redeem script"},
+        {RPCResult::Type::STR_HEX, "hex", "The raw redeem script bytes, hex-encoded"},
+        {RPCResult::Type::STR, "type", "The type, eg 'pubkeyhash'"},
+    },
+};
+
+const RPCResult decodepsbt_proprietary_entry{
+    RPCResult::Type::OBJ, "", "",
+    {
+        {RPCResult::Type::STR_HEX, "identifier", "The hex string for the proprietary identifier"},
+        {RPCResult::Type::NUM, "subtype", "The number for the subtype"},
+        {RPCResult::Type::STR_HEX, "key", "The hex for the key"},
+        {RPCResult::Type::STR_HEX, "value", "The hex for the value"},
+    },
+};
+
 const RPCResult decodepsbt_inputs{
     RPCResult::Type::ARR, "inputs", "",
     {
@@ -1204,12 +1251,7 @@ const RPCResult decodepsbt_inputs{
                 {RPCResult::Type::STR, "pubkey", "The public key and signature that corresponds to it."},
             }},
             {RPCResult::Type::STR, "sighash", /*optional=*/true, "The sighash type to be used"},
-            {RPCResult::Type::OBJ, "redeem_script", /*optional=*/true, "",
-            {
-                {RPCResult::Type::STR, "asm", "Disassembly of the redeem script"},
-                {RPCResult::Type::STR_HEX, "hex", "The raw redeem script bytes, hex-encoded"},
-                {RPCResult::Type::STR, "type", "The type, eg 'pubkeyhash'"},
-            }},
+            decodepsbt_redeem_script,
             {RPCResult::Type::ARR, "bip32_derivs", /*optional=*/true, "",
             {
                 {RPCResult::Type::OBJ, "", "",
@@ -1246,13 +1288,7 @@ const RPCResult decodepsbt_inputs{
             }},
             {RPCResult::Type::ARR, "proprietary", /*optional=*/true, "The input proprietary map",
             {
-                {RPCResult::Type::OBJ, "", "",
-                {
-                    {RPCResult::Type::STR_HEX, "identifier", "The hex string for the proprietary identifier"},
-                    {RPCResult::Type::NUM, "subtype", "The number for the subtype"},
-                    {RPCResult::Type::STR_HEX, "key", "The hex for the key"},
-                    {RPCResult::Type::STR_HEX, "value", "The hex for the value"},
-                }},
+                decodepsbt_proprietary_entry,
             }},
         }},
     }
@@ -1263,12 +1299,7 @@ const RPCResult decodepsbt_outputs{
     {
         {RPCResult::Type::OBJ, "", "",
         {
-            {RPCResult::Type::OBJ, "redeem_script", /*optional=*/true, "",
-            {
-                {RPCResult::Type::STR, "asm", "Disassembly of the redeem script"},
-                {RPCResult::Type::STR_HEX, "hex", "The raw redeem script bytes, hex-encoded"},
-                {RPCResult::Type::STR, "type", "The type, eg 'pubkeyhash'"},
-            }},
+            decodepsbt_redeem_script,
             {RPCResult::Type::ARR, "bip32_derivs", /*optional=*/true, "",
             {
                 {RPCResult::Type::OBJ, "", "",
@@ -1284,13 +1315,7 @@ const RPCResult decodepsbt_outputs{
             }},
             {RPCResult::Type::ARR, "proprietary", /*optional=*/true, "The output proprietary map",
             {
-                {RPCResult::Type::OBJ, "", "",
-                {
-                    {RPCResult::Type::STR_HEX, "identifier", "The hex string for the proprietary identifier"},
-                    {RPCResult::Type::NUM, "subtype", "The number for the subtype"},
-                    {RPCResult::Type::STR_HEX, "key", "The hex for the key"},
-                    {RPCResult::Type::STR_HEX, "value", "The hex for the value"},
-                }},
+                decodepsbt_proprietary_entry,
             }},
         }},
     }
@@ -1323,13 +1348,7 @@ static RPCHelpMan decodepsbt()
                         {RPCResult::Type::NUM, "psbt_version", "The PSBT version number. Not to be confused with the unsigned transaction version"},
                         {RPCResult::Type::ARR, "proprietary", "The global proprietary map",
                         {
-                            {RPCResult::Type::OBJ, "", "",
-                            {
-                                {RPCResult::Type::STR_HEX, "identifier", "The hex string for the proprietary identifier"},
-                                {RPCResult::Type::NUM, "subtype", "The number for the subtype"},
-                                {RPCResult::Type::STR_HEX, "key", "The hex for the key"},
-                                {RPCResult::Type::STR_HEX, "value", "The hex for the value"},
-                            }},
+                            decodepsbt_proprietary_entry,
                         }},
                         {RPCResult::Type::OBJ_DYN, "unknown", "The unknown global fields",
                         {
@@ -1346,11 +1365,7 @@ static RPCHelpMan decodepsbt()
         [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue
 {
     // Unserialize the transactions
-    PartiallySignedTransaction psbtx;
-    std::string error;
-    if (!DecodeBase64PSBT(psbtx, request.params[0].get_str(), error)) {
-        throw JSONRPCError(RPC_DESERIALIZATION_ERROR, strprintf("TX decode failed %s", error));
-    }
+    const PartiallySignedTransaction psbtx = DecodePSBT(request.params[0].get_str());
 
     UniValue result(UniValue::VOBJ);
 
@@ -1380,16 +1395,7 @@ static RPCHelpMan decodepsbt()
     result.pushKV("psbt_version", static_cast<uint64_t>(psbtx.GetVersion()));
 
     // Proprietary
-    UniValue proprietary(UniValue::VARR);
-    for (const auto& entry : psbtx.m_proprietary) {
-        UniValue this_prop(UniValue::VOBJ);
-        this_prop.pushKV("identifier", HexStr(entry.identifier));
-        this_prop.pushKV("subtype", entry.subtype);
-        this_prop.pushKV("key", HexStr(entry.key));
-        this_prop.pushKV("value", HexStr(entry.value));
-        proprietary.push_back(std::move(this_prop));
-    }
-    result.pushKV("proprietary", std::move(proprietary));
+    result.pushKV("proprietary", PSBTProprietaryToUniv(psbtx.m_proprietary));
 
     // Unknown data
     UniValue unknowns(UniValue::VOBJ);
@@ -1406,18 +1412,13 @@ static RPCHelpMan decodepsbt()
         const PSBTInput& input = psbtx.inputs[i];
         UniValue in(UniValue::VOBJ);
         // UTXOs
-        bool have_a_utxo = false;
-        CTxOut txout;
         if (input.non_witness_utxo) {
-            txout = input.non_witness_utxo->vout[psbtx.tx->vin[i].prevout.n];
+            const CTxOut& txout{input.non_witness_utxo->vout[psbtx.tx->vin[i].prevout.n]};
 
             UniValue non_wit(UniValue::VOBJ);
             TxToUniv(*input.non_witness_utxo, /*block_hash=*/uint256(), /*entry=*/non_wit, /*include_hex=*/false);
             in.pushKV("non_witness_utxo", std::move(non_wit));
 
-            have_a_utxo = true;
-        }
-        if (have_a_utxo) {
             if (MoneyRange(txout.nValue) && MoneyRange(total_in + txout.nValue)) {
                 total_in += txout.nValue;
             } else {
@@ -1442,26 +1443,7 @@ static RPCHelpMan decodepsbt()
             in.pushKV("sighash", SighashToStr((unsigned char)*input.sighash_type));
         }
 
-        // Redeem script
-        if (!input.redeem_script.empty()) {
-            UniValue r(UniValue::VOBJ);
-            ScriptToUniv(input.redeem_script, /*out=*/r);
-            in.pushKV("redeem_script", std::move(r));
-        }
-
-        // keypaths
-        if (!input.hd_keypaths.empty()) {
-            UniValue keypaths(UniValue::VARR);
-            for (auto entry : input.hd_keypaths) {
-                UniValue keypath(UniValue::VOBJ);
-                keypath.pushKV("pubkey", HexStr(entry.first));
-
-                keypath.pushKV("master_fingerprint", strprintf("%08x", ReadBE32(entry.second.fingerprint)));
-                keypath.pushKV("path", WriteHDKeypath(entry.second.path));
-                keypaths.push_back(std::move(keypath));
-            }
-            in.pushKV("bip32_derivs", std::move(keypaths));
-        }
+        PushPSBTScriptAndKeypaths(input.redeem_script, input.hd_keypaths, in);
 
         // Final scriptSig
         if (!input.final_script_sig.empty()) {
@@ -1509,16 +1491,7 @@ static RPCHelpMan decodepsbt()
 
         // Proprietary
         if (!input.m_proprietary.empty()) {
-            UniValue proprietary(UniValue::VARR);
-            for (const auto& entry : input.m_proprietary) {
-                UniValue this_prop(UniValue::VOBJ);
-                this_prop.pushKV("identifier", HexStr(entry.identifier));
-                this_prop.pushKV("subtype", entry.subtype);
-                this_prop.pushKV("key", HexStr(entry.key));
-                this_prop.pushKV("value", HexStr(entry.value));
-                proprietary.push_back(std::move(this_prop));
-            }
-            in.pushKV("proprietary", std::move(proprietary));
+            in.pushKV("proprietary", PSBTProprietaryToUniv(input.m_proprietary));
         }
 
         // Unknown data
@@ -1540,38 +1513,11 @@ static RPCHelpMan decodepsbt()
     for (unsigned int i = 0; i < psbtx.outputs.size(); ++i) {
         const PSBTOutput& output = psbtx.outputs[i];
         UniValue out(UniValue::VOBJ);
-        // Redeem script
-        if (!output.redeem_script.empty()) {
-            UniValue r(UniValue::VOBJ);
-            ScriptToUniv(output.redeem_script, /*out=*/r);
-            out.pushKV("redeem_script", std::move(r));
-        }
-
-        // keypaths
-        if (!output.hd_keypaths.empty()) {
-            UniValue keypaths(UniValue::VARR);
-            for (auto entry : output.hd_keypaths) {
-                UniValue keypath(UniValue::VOBJ);
-                keypath.pushKV("pubkey", HexStr(entry.first));
-                keypath.pushKV("master_fingerprint", strprintf("%08x", ReadBE32(entry.second.fingerprint)));
-                keypath.pushKV("path", WriteHDKeypath(entry.second.path));
-                keypaths.push_back(std::move(keypath));
-            }
-            out.pushKV("bip32_derivs", std::move(keypaths));
-        }
+        PushPSBTScriptAndKeypaths(output.redeem_script, output.hd_keypaths, out);
 
         // Proprietary
         if (!output.m_proprietary.empty()) {
-            UniValue proprietary(UniValue::VARR);
-            for (const auto& entry : output.m_proprietary) {
-                UniValue this_prop(UniValue::VOBJ);
-                this_prop.pushKV("identifier", HexStr(entry.identifier));
-                this_prop.pushKV("subtype", entry.subtype);
-                this_prop.pushKV("key", HexStr(entry.key));
-                this_prop.pushKV("value", HexStr(entry.value));
-                proprietary.push_back(std::move(this_prop));
-            }
-            out.pushKV("proprietary", std::move(proprietary));
+            out.pushKV("proprietary", PSBTProprietaryToUniv(output.m_proprietary));
         }
 
         // Unknown data
@@ -1630,12 +1576,7 @@ static RPCHelpMan combinepsbt()
         throw JSONRPCError(RPC_INVALID_PARAMETER, "Parameter 'txs' cannot be empty");
     }
     for (unsigned int i = 0; i < txs.size(); ++i) {
-        PartiallySignedTransaction psbtx;
-        std::string error;
-        if (!DecodeBase64PSBT(psbtx, txs[i].get_str(), error)) {
-            throw JSONRPCError(RPC_DESERIALIZATION_ERROR, strprintf("TX decode failed %s", error));
-        }
-        psbtxs.push_back(psbtx);
+        psbtxs.push_back(DecodePSBT(txs[i].get_str()));
     }
 
     PartiallySignedTransaction merged_psbt;
@@ -1644,9 +1585,7 @@ static RPCHelpMan combinepsbt()
         throw JSONRPCTransactionError(error);
     }
 
-    DataStream ssTx{};
-    ssTx << merged_psbt;
-    return EncodeBase64(ssTx);
+    return EncodePSBT(merged_psbt);
 },
     };
 }
@@ -1677,11 +1616,7 @@ static RPCHelpMan finalizepsbt()
         [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue
 {
     // Unserialize the transactions
-    PartiallySignedTransaction psbtx;
-    std::string error;
-    if (!DecodeBase64PSBT(psbtx, request.params[0].get_str(), error)) {
-        throw JSONRPCError(RPC_DESERIALIZATION_ERROR, strprintf("TX decode failed %s", error));
-    }
+    PartiallySignedTransaction psbtx = DecodePSBT(request.params[0].get_str());
 
     bool extract = request.params[1].isNull() || (!request.params[1].isNull() && request.params[1].get_bool());
 
@@ -1689,17 +1624,12 @@ static RPCHelpMan finalizepsbt()
     bool complete = FinalizeAndExtractPSBT(psbtx, mtx);
 
     UniValue result(UniValue::VOBJ);
-    DataStream ssTx{};
-    std::string result_str;
-
     if (complete && extract) {
+        DataStream ssTx{};
         ssTx << TX_NO_WITNESS(mtx);
-        result_str = HexStr(ssTx);
-        result.pushKV("hex", result_str);
+        result.pushKV("hex", HexStr(ssTx));
     } else {
-        ssTx << psbtx;
-        result_str = EncodeBase64(ssTx.str());
-        result.pushKV("psbt", result_str);
+        result.pushKV("psbt", EncodePSBT(psbtx));
     }
     result.pushKV("complete", complete);
 
@@ -1726,20 +1656,9 @@ static RPCHelpMan createpsbt()
     CMutableTransaction rawTx = ConstructTransaction(request.params[0], request.params[1], request.params[2]);
 
     // Make a blank psbt
-    PartiallySignedTransaction psbtx;
-    psbtx.tx = rawTx;
-    for (unsigned int i = 0; i < rawTx.vin.size(); ++i) {
-        psbtx.inputs.emplace_back();
-    }
-    for (unsigned int i = 0; i < rawTx.vout.size(); ++i) {
-        psbtx.outputs.emplace_back();
-    }
+    PartiallySignedTransaction psbtx(rawTx);
 
-    // Serialize the PSBT
-    DataStream ssTx{};
-    ssTx << psbtx;
-
-    return EncodeBase64(ssTx);
+    return EncodePSBT(psbtx);
 },
     };
 }
@@ -1781,20 +1700,9 @@ static RPCHelpMan converttopsbt()
     }
 
     // Make a blank psbt
-    PartiallySignedTransaction psbtx;
-    psbtx.tx = tx;
-    for (unsigned int i = 0; i < tx.vin.size(); ++i) {
-        psbtx.inputs.emplace_back();
-    }
-    for (unsigned int i = 0; i < tx.vout.size(); ++i) {
-        psbtx.outputs.emplace_back();
-    }
+    PartiallySignedTransaction psbtx(tx);
 
-    // Serialize the PSBT
-    DataStream ssTx{};
-    ssTx << psbtx;
-
-    return EncodeBase64(ssTx);
+    return EncodePSBT(psbtx);
 },
     };
 }
@@ -1838,9 +1746,7 @@ static RPCHelpMan utxoupdatepsbt()
         /*sighash_type=*/SIGHASH_ALL,
         /*finalize=*/false);
 
-    DataStream ssTx{};
-    ssTx << psbtx;
-    return EncodeBase64(ssTx);
+    return EncodePSBT(psbtx);
 },
     };
 }
@@ -1875,20 +1781,11 @@ static RPCHelpMan joinpsbts()
     uint16_t best_version = 1;
     uint32_t best_locktime = 0xffffffff;
     for (unsigned int i = 0; i < txs.size(); ++i) {
-        PartiallySignedTransaction psbtx;
-        std::string error;
-        if (!DecodeBase64PSBT(psbtx, txs[i].get_str(), error)) {
-            throw JSONRPCError(RPC_DESERIALIZATION_ERROR, strprintf("TX decode failed %s", error));
-        }
-        psbtxs.push_back(psbtx);
+        const auto& psbtx = psbtxs.emplace_back(DecodePSBT(txs[i].get_str()));
         // Choose the highest version number
-        if (static_cast<uint16_t>(psbtx.tx->nVersion) > best_version) {
-            best_version = static_cast<uint16_t>(psbtx.tx->nVersion);
-        }
+        best_version = std::max(best_version, static_cast<uint16_t>(psbtx.tx->nVersion));
         // Choose the lowest lock time
-        if (psbtx.tx->nLockTime < best_locktime) {
-            best_locktime = psbtx.tx->nLockTime;
-        }
+        best_locktime = std::min(best_locktime, psbtx.tx->nLockTime);
     }
 
     // Create a blank psbt where everything will be added
@@ -1908,18 +1805,12 @@ static RPCHelpMan joinpsbts()
             merged_psbt.AddOutput(psbt.tx->vout[i], psbt.outputs[i]);
         }
         for (auto& xpub_pair : psbt.m_xpubs) {
-            if (merged_psbt.m_xpubs.count(xpub_pair.first) == 0) {
-                merged_psbt.m_xpubs[xpub_pair.first] = xpub_pair.second;
-            } else {
-                merged_psbt.m_xpubs[xpub_pair.first].insert(xpub_pair.second.begin(), xpub_pair.second.end());
-            }
+            merged_psbt.m_xpubs[xpub_pair.first].insert(xpub_pair.second.begin(), xpub_pair.second.end());
         }
         merged_psbt.unknown.insert(psbt.unknown.begin(), psbt.unknown.end());
     }
 
-    DataStream ssTx{};
-    ssTx << merged_psbt;
-    return EncodeBase64(ssTx);
+    return EncodePSBT(merged_psbt);
 },
     };
 }
@@ -1968,13 +1859,7 @@ static RPCHelpMan analyzepsbt()
         [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue
 {
     // Unserialize the transaction
-    PartiallySignedTransaction psbtx;
-    std::string error;
-    if (!DecodeBase64PSBT(psbtx, request.params[0].get_str(), error)) {
-        throw JSONRPCError(RPC_DESERIALIZATION_ERROR, strprintf("TX decode failed %s", error));
-    }
-
-    PSBTAnalysis psbta = AnalyzePSBT(psbtx);
+    PSBTAnalysis psbta = AnalyzePSBT(DecodePSBT(request.params[0].get_str()));
 
     UniValue result(UniValue::VOBJ);
     UniValue inputs_result(UniValue::VARR);
@@ -2079,7 +1964,7 @@ RPCHelpMan descriptorprocesspsbt()
     bool bip32derivs = request.params[3].isNull() ? true : request.params[3].get_bool();
     bool finalize = request.params[4].isNull() ? true : request.params[4].get_bool();
 
-    const PartiallySignedTransaction& psbtx = ProcessPSBT(
+    PartiallySignedTransaction psbtx = ProcessPSBT(
         request.params[0].get_str(),
         request.context,
         HidingSigningProvider(&provider, /*hide_secret=*/false, !bip32derivs),
@@ -2087,22 +1972,15 @@ RPCHelpMan descriptorprocesspsbt()
         finalize);
 
     // Check whether or not all of the inputs are now signed
-    bool complete = true;
-    for (const auto& input : psbtx.inputs) {
-        complete &= PSBTInputSigned(input);
-    }
-
-    DataStream ssTx{};
-    ssTx << psbtx;
+    const bool complete{std::ranges::all_of(psbtx.inputs, PSBTInputSigned)};
 
     UniValue result(UniValue::VOBJ);
 
-    result.pushKV("psbt", EncodeBase64(ssTx));
+    result.pushKV("psbt", EncodePSBT(psbtx));
     result.pushKV("complete", complete);
     if (complete) {
         CMutableTransaction mtx;
-        PartiallySignedTransaction psbtx_copy = psbtx;
-        CHECK_NONFATAL(FinalizeAndExtractPSBT(psbtx_copy, mtx));
+        CHECK_NONFATAL(FinalizeAndExtractPSBT(psbtx, mtx));
         DataStream ssTx_final;
         ssTx_final << TX_NO_WITNESS(mtx);
         result.pushKV("hex", HexStr(ssTx_final));
