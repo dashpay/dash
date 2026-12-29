@@ -55,7 +55,6 @@ def parse_next_link(link_header: str) -> Optional[str]:
 
 def request_json(url: str, token: str) -> Tuple[Dict, Dict[str, str]]:
     attempts = [True, False] if token else [False]
-    last_error = None
 
     for use_auth in attempts:
         headers = {
@@ -74,13 +73,10 @@ def request_json(url: str, token: str) -> Tuple[Dict, Dict[str, str]]:
                 payload = json.load(response)
                 return payload, dict(response.headers.items())
         except urllib.error.HTTPError as exc:
-            last_error = exc
             if use_auth and exc.code in (401, 403, 404):
                 continue
             raise
 
-    if last_error is not None:
-        raise last_error
     raise RuntimeError("Request failed for {}".format(url))
 
 
