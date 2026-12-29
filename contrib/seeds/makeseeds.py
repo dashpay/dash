@@ -22,8 +22,6 @@ from asmap import ASMap, net_to_prefix  # noqa: E402
 
 NSEEDS=512
 
-MAX_SEEDS_PER_ASN=4
-
 MAX_SEEDS_PER_ASN = {
     'ipv4': 4,
     'ipv6': 10,

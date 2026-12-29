@@ -26,7 +26,6 @@ fi
 
 if [ "$DOWNLOAD_PREVIOUS_RELEASES" = "true" ]; then
   echo "Downloading previous releases..."
-  # shellcheck disable=SC2086
   ./test/get_previous_releases.py --target-dir "$PREVIOUS_RELEASES_DIR"
 fi
 
