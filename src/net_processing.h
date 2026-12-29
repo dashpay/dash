@@ -195,7 +195,7 @@ public:
                                              CJWalletManager* cj_walletman,
                                              llmq::CInstantSendManager& isman,
                                              llmq::CSigningManager& sigman, Options opts);
-    virtual ~PeerManager() { }
+    virtual ~PeerManager() = default;
 
     /**
      * Attempt to manually fetch block from a given peer. We must already have the header.
