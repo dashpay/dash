@@ -68,7 +68,7 @@ class HelpTest(BitcoinTestFramework):
         assert not missing_datadir.exists()
 
         # Test that arguments not in the help results in an error
-        self.log.info("Start dashdd with -fakearg to make sure it does not start")
+        self.log.info("Start dashd with -fakearg to make sure it does not start")
         self.nodes[0].start(extra_args=['-fakearg'])
         # Node should exit immediately and output an error to stderr
         _, output = self.get_node_output(ret_code_expected=1)

@@ -205,7 +205,6 @@ class UpgradeWalletTest(BitcoinTestFramework):
         # Upgrade to HD
         self.test_upgradewallet(wallet, previous_version=61000, requested_version=120200)
         # Check that there is now a hd chain and it is version 1, no internal chain counter
-        new_kvs = dump_bdb_kv(node_master_wallet)
         wallet.upgradetohd()
         new_kvs = dump_bdb_kv(node_master_wallet)
         assert b'\x07hdchain' in new_kvs

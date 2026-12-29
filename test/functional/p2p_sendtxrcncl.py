@@ -20,7 +20,7 @@ from test_framework.test_framework import BitcoinTestFramework
 from test_framework.util import assert_equal
 
 class PeerNoVerack(P2PInterface):
-    def __init__(self,):
+    def __init__(self):
         super().__init__()
 
     def on_version(self, message):

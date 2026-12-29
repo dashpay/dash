@@ -1189,7 +1189,7 @@ private:
         LOCKS_EXCLUDED(::cs_main);
 
     /** Process a new block. Perform any post-processing housekeeping */
-    void ProcessBlock(CNode& from, const std::shared_ptr<const CBlock>& pblock, bool force_processing, const uint256* known_hash = nullptr);
+    void ProcessBlock(CNode& node, const std::shared_ptr<const CBlock>& block, bool force_processing, const uint256* known_hash = nullptr);
 
     /** The protocol version this node reports and speaks: -pushversion on a test chain, PROTOCOL_VERSION otherwise */
     int ReportedProtocolVersion() const;

@@ -174,7 +174,7 @@ def download_binary(tag, args) -> int:
     filename = tag[1:-2] if tag[1:3] == "0." else tag[1:]
     ret = subprocess.run(['tar', '-zxf', tarball, '-C', tag,
                           '--strip-components=1',
-                          'dashcore-{tag}'.format(tag=filename, platform=args.platform)]).returncode
+                          'dashcore-{tag}'.format(tag=filename)]).returncode
     if ret != 0:
         print(f"Failed to extract the {tag} tarball")
         return ret

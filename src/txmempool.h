@@ -203,7 +203,7 @@ class CDeterministicMNManager;
 
 namespace llmq {
 class CInstantSendManager;
-};
+} // namespace llmq
 
 /**
  * Information about a mempool transaction.
@@ -941,8 +941,9 @@ public:
         return m_epoch.visited(it->m_epoch_marker);
     }
 
-    bool visited(std::optional<txiter> it) const EXCLUSIVE_LOCKS_REQUIRED(cs, m_epoch) {
-        assert(m_epoch.guarded());
+    bool visited(std::optional<txiter> it) const EXCLUSIVE_LOCKS_REQUIRED(cs, m_epoch)
+    {
+        assert(m_epoch.guarded()); // verify guard even when it==nullopt
         return !it || visited(*it);
     }
 };

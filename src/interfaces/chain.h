@@ -48,8 +48,8 @@ typedef std::shared_ptr<const CTransaction> CTransactionRef;
 
 namespace interfaces {
 
-class Wallet;
 class Handler;
+class Wallet;
 namespace CoinJoin {
 class Loader;
 } // namespace CoinJoin

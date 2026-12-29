@@ -125,7 +125,7 @@ def calculate_input_weight(scriptsig_hex):
 class TestFrameworkWalletUtil(unittest.TestCase):
     def test_calculate_input_weight(self):
         SKELETON_BYTES = 32 + 4 + 4  # prevout-txid, prevout-index, sequence
-        SMALL_LEN_BYTES = 1  # bytes needed for encoding scriptSig lenghts < 253
+        SMALL_LEN_BYTES = 1  # bytes needed for encoding scriptSig lengths < 253
         LARGE_LEN_BYTES = 3  # bytes needed for encoding scriptSig lengths >= 253
 
         # empty scriptSig

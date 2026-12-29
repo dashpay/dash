@@ -3115,7 +3115,7 @@ static RPCHelpMan getblockfilter()
                 },
         [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue
 {
-    uint256 block_hash(ParseHashV(request.params[0], "blockhash"));
+    uint256 block_hash = ParseHashV(request.params[0], "blockhash");
     std::string filtertype_name = BlockFilterTypeName(BlockFilterType::BASIC_FILTER);
     if (!request.params[1].isNull()) {
         filtertype_name = request.params[1].get_str();

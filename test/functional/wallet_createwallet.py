@@ -161,7 +161,7 @@ class CreateWalletTest(BitcoinTestFramework):
             w6.keypoolrefill(1)
             # There should only be 1 key for legacy, 1 for descriptors (dash has only one type of addresses)
             walletinfo = w6.getwalletinfo()
-            keys = 1 if self.options.descriptors else 1
+            keys = 1
             assert_equal(walletinfo['keypoolsize'], keys)
             # hd_internals are not refilled by default for descriptor wallets atm
             assert_equal(walletinfo['keypoolsize_hd_internal'], keys)

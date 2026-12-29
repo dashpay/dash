@@ -23,6 +23,7 @@ class CBlockIndex;
 class CChain;
 class Chainstate;
 class CCoinsView;
+class UniValue;
 namespace chainlock { class Chainlocks; }
 namespace kernel {
 enum class CoinStatsHashType : uint8_t;
@@ -34,8 +35,6 @@ namespace node {
 class BlockManager;
 struct NodeContext;
 } // namespace node
-
-class UniValue;
 
 static constexpr int NUM_GETBLOCKSTATS_PERCENTILES = 5;
 

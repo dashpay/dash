@@ -90,7 +90,7 @@ RPCHelpMan sendrawtransaction()
 
             CTransactionRef tx(MakeTransactionRef(std::move(mtx)));
 
-            const CFeeRate max_raw_tx_fee_rate{ParseFeeRate(self.Arg<UniValue>(1))};
+            const CFeeRate max_raw_tx_fee_rate{ParseFeeRate(self.Arg<UniValue>("maxfeerate"))};
 
             int64_t virtual_size = GetVirtualTransactionSize(*tx);
             CAmount max_raw_tx_fee = max_raw_tx_fee_rate.GetFee(virtual_size);
@@ -171,7 +171,7 @@ static RPCHelpMan testmempoolaccept()
                                    "Array must contain between 1 and " + ToString(MAX_PACKAGE_COUNT) + " transactions.");
             }
 
-            const CFeeRate max_raw_tx_fee_rate{ParseFeeRate(self.Arg<UniValue>(1))};
+            const CFeeRate max_raw_tx_fee_rate{ParseFeeRate(self.Arg<UniValue>("maxfeerate"))};
 
             std::vector<CTransactionRef> txns;
             txns.reserve(raw_transactions.size());
@@ -448,7 +448,7 @@ static RPCHelpMan getmempoolancestors()
     if (!request.params[1].isNull())
         fVerbose = request.params[1].get_bool();
 
-    uint256 hash(ParseHashV(request.params[0], "parameter 1"));
+    uint256 hash = ParseHashV(request.params[0], "parameter 1");
 
     const NodeContext& node = EnsureAnyNodeContext(request.context);
 
@@ -512,7 +512,7 @@ static RPCHelpMan getmempooldescendants()
     if (!request.params[1].isNull())
         fVerbose = request.params[1].get_bool();
 
-    uint256 hash(ParseHashV(request.params[0], "parameter 1"));
+    uint256 hash = ParseHashV(request.params[0], "parameter 1");
 
     const NodeContext& node = EnsureAnyNodeContext(request.context);
 
@@ -568,7 +568,7 @@ static RPCHelpMan getmempoolentry()
         [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue
 {
 
-    uint256 hash(ParseHashV(request.params[0], "parameter 1"));
+    uint256 hash = ParseHashV(request.params[0], "parameter 1");
 
     const NodeContext& node = EnsureAnyNodeContext(request.context);
 

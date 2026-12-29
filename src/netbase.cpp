@@ -465,25 +465,23 @@ bool Socks5(const std::string& strDest, uint16_t port, const ProxyCredentials* a
             return false;
         }
         uint8_t pchRet3[256];
-        switch (pchRet2[3])
-        {
-            case SOCKS5Atyp::IPV4: recvr = InterruptibleRecv(pchRet3, 4, g_socks5_recv_timeout, sock); break;
-            case SOCKS5Atyp::IPV6: recvr = InterruptibleRecv(pchRet3, 16, g_socks5_recv_timeout, sock); break;
-            case SOCKS5Atyp::DOMAINNAME:
-            {
-                recvr = InterruptibleRecv(pchRet3, 1, g_socks5_recv_timeout, sock);
-                if (recvr != IntrRecvError::OK) {
-                    LogError("Error reading from proxy\n");
-                    return false;
-                }
-                int nRecv = pchRet3[0];
-                recvr = InterruptibleRecv(pchRet3, nRecv, g_socks5_recv_timeout, sock);
-                break;
-            }
-            default: {
-                LogError("Error: malformed proxy response\n");
+        switch (pchRet2[3]) {
+        case SOCKS5Atyp::IPV4: recvr = InterruptibleRecv(pchRet3, 4, g_socks5_recv_timeout, sock); break;
+        case SOCKS5Atyp::IPV6: recvr = InterruptibleRecv(pchRet3, 16, g_socks5_recv_timeout, sock); break;
+        case SOCKS5Atyp::DOMAINNAME: {
+            recvr = InterruptibleRecv(pchRet3, 1, g_socks5_recv_timeout, sock);
+            if (recvr != IntrRecvError::OK) {
+                LogError("Error reading from proxy\n");
                 return false;
             }
+            int nRecv = pchRet3[0];
+            recvr = InterruptibleRecv(pchRet3, nRecv, g_socks5_recv_timeout, sock);
+            break;
+        }
+        default: {
+            LogError("Error: malformed proxy response\n");
+            return false;
+        }
         }
         if (recvr != IntrRecvError::OK) {
             LogError("Error reading from proxy\n");

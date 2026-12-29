@@ -152,7 +152,7 @@ static void UpdateWalletSetting(interfaces::Chain& chain,
                                 std::optional<bool> load_on_startup,
                                 std::vector<bilingual_str>& warnings)
 {
-    if (load_on_startup == std::nullopt) return;
+    if (!load_on_startup) return;
     if (load_on_startup.value() && !AddWalletSetting(chain, wallet_name)) {
         warnings.emplace_back(Untranslated("Wallet load on startup setting could not be updated, so wallet may not be loaded next node startup."));
     } else if (!load_on_startup.value() && !RemoveWalletSetting(chain, wallet_name)) {
@@ -2685,15 +2685,15 @@ util::Result<void> CWallet::CommitTransaction(CTransactionRef tx, mapValue_t map
     }
 
     // Notify that old coins are spent
-    std::set<uint256> updated_hahes;
-    for (const CTxIn& txin : tx->vin){
+    std::set<uint256> updated_hashes;
+    for (const CTxIn& txin : tx->vin) {
         // notify only once
-        if(updated_hahes.find(txin.prevout.hash) != updated_hahes.end()) continue;
+        if(updated_hashes.find(txin.prevout.hash) != updated_hashes.end()) continue;
 
         CWalletTx &coin = mapWallet.at(txin.prevout.hash);
         coin.MarkDirty();
         NotifyTransactionChanged(txin.prevout.hash, CT_UPDATED);
-        updated_hahes.insert(txin.prevout.hash);
+        updated_hashes.insert(txin.prevout.hash);
     }
 
     if (!fBroadcastTransactions) {
@@ -3801,9 +3801,10 @@ std::shared_ptr<CWallet> CWallet::Create(WalletContext& context, const std::stri
         }
     }
 
-    if (chain && chain->relayMinFee().GetFeePerK() > HIGH_TX_FEE_PER_KB)
+    if (chain && chain->relayMinFee().GetFeePerK() > HIGH_TX_FEE_PER_KB) {
         warnings.push_back(AmountHighWarn("-minrelaytxfee") + Untranslated(" ") +
-                    _("The wallet will avoid paying less than the minimum relay fee."));
+                           _("The wallet will avoid paying less than the minimum relay fee."));
+    }
 
     walletInstance->m_confirm_target = args.GetIntArg("-txconfirmtarget", DEFAULT_TX_CONFIRM_TARGET);
     walletInstance->m_spend_zero_conf_change = args.GetBoolArg("-spendzeroconfchange", DEFAULT_SPEND_ZEROCONF_CHANGE);

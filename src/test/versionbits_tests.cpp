@@ -439,7 +439,7 @@ BOOST_AUTO_TEST_CASE(versionbits_computeblockversion)
 
     // check that any deployment on any chain can conceivably reach both
     // ACTIVE and FAILED states in roughly the way we expect
-    for (const auto& chain_name : {ChainType::MAIN, ChainType::TESTNET, /*ChainType::DEVNET,=*/ChainType::DEVNET, ChainType::REGTEST}) {
+    for (const auto& chain_name : {ChainType::MAIN, ChainType::TESTNET, ChainType::DEVNET, ChainType::REGTEST}) {
         const auto chainParams = CreateChainParams(*m_node.args, chain_name);
 
         uint32_t chain_all_vbits{0};

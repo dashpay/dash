@@ -110,7 +110,7 @@ public Q_SLOTS:
     /** Show wallet mnemonic/recovery phrase */
     void showMnemonic();
     /** Ask for passphrase to unlock wallet temporarily */
-    void unlockWallet(bool fAnonymizeOnly=false);
+    void unlockWallet(bool fForMixingOnly=false);
     /** Lock wallet */
     void lockWallet();
 

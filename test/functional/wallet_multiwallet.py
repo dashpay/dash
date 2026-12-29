@@ -6,8 +6,8 @@
 
 Verify that a dashd node can load multiple wallet files
 """
-from threading import Thread
 from decimal import Decimal
+from threading import Thread
 import os
 import platform
 import shutil
