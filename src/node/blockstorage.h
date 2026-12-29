@@ -139,6 +139,17 @@ struct BlockfileCursor {
 std::ostream& operator<<(std::ostream& os, const BlockfileCursor& cursor);
 
 
+/** What is read of the record of a block's witnesses */
+struct StoredWitnesses {
+    size_t tx_count{0};
+    //! The transactions that have a witness, and their wtxids
+    std::vector<uint32_t> witnessed;
+    std::vector<uint256> wtxids;
+    //! The transactions whose entries were read, and the entries, serialized one after another
+    std::vector<uint32_t> indexes;
+    std::vector<std::byte> entries;
+};
+
 /**
  * Maintains a tree of blocks (stored in `m_block_index`) which is consulted
  * to determine where the most-work tip is.
@@ -349,19 +360,20 @@ public:
     bool WriteUndoDataForBlock(const CBlockUndo& blockundo, BlockValidationState& state, CBlockIndex& block)
         EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
 
-    /** Store the witnesses of a stored block, which passed the check of a set, apart from it: one record
+    /** Store the witnesses of the transactions of a stored block, which passed the check of a set, apart from it: one record
      *  (SerializeWitnessRecord()) in the witness file (wit?????.dat) of the block's file number, synced
      *  before the block index names it. A block keeps the record it has. A record that cannot be written
      *  is a fatal error, as for block and undo data. */
-    bool WriteWitnesses(CBlockIndex& block, const std::vector<TxWitnessEntry>& entries, BlockValidationState& state)
+    bool WriteWitnesses(CBlockIndex& block, const std::vector<CTransactionRef>& txs, BlockValidationState& state)
         EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
-    /** The entries of the transactions first to first + count - 1 of a block, as many of them as it has
-     *  and as max_bytes hold (one at least), from its record at pos (CBlockIndex::GetWitnessPos()). Only
-     *  the header of the record and the parts that hold these entries are read. nullopt where they cannot
-     *  be read or a checksum or the block hash does not match: damage, which the caller drops. */
-    std::optional<std::vector<TxWitnessEntry>> ReadWitnesses(const FlatFilePos& pos, const uint256& block_hash, size_t first = 0,
-                                                            size_t count = std::numeric_limits<size_t>::max(),
-                                                            uint64_t max_bytes = std::numeric_limits<uint64_t>::max()) const;
+    /** The witnesses of the transactions `indexes` of a block, in ascending order, or of all its transactions, as many
+     *  as max_bytes hold and one at least, from its record at pos (CBlockIndex::GetWitnessPos()). Only the header of
+     *  the record and these entries are read. nullopt where they cannot be read or a checksum or the block hash does
+     *  not match: damage, which the caller drops. */
+    std::optional<StoredWitnesses> ReadWitnessRecord(const FlatFilePos& pos, const uint256& block_hash, const std::vector<uint32_t>* indexes = nullptr,
+                                                     uint64_t max_bytes = std::numeric_limits<uint64_t>::max()) const;
+    /** An entry for each transaction of a block, from its record */
+    std::optional<std::vector<TxWitnessEntry>> ReadWitnesses(const FlatFilePos& pos, const uint256& block_hash) const;
     /** Forget the stored witnesses of a block, whose record is damaged */
     void DropWitnesses(CBlockIndex& block) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
     /** Find the witness record of each stored block by its hash in the witness files, after -reindex:
@@ -472,15 +484,12 @@ public:
     void CleanupBlockRevFiles() const;
 };
 
-/** The most bytes of entries a part of a witness record holds, as many as a witnesses message carries */
-static constexpr uint64_t MAX_WITNESS_PART_BYTES{4'000'000};
 /** The record of the witnesses of a block in a witness file: the network magic and the size of what follows;
- *  the block hash and a table of the parts, each with its number of entries, its size and its checksum;
- *  the checksum of the hash and the table; then the parts, one after another. A part holds the entries of
- *  a run of the block's transactions, as a witnesses message carries them, as many as fit in
- *  MAX_WITNESS_PART_BYTES and one at least. */
+ *  the block hash and a row for each transaction, with the size of its entry (a zero byte and no more where it
+ *  has no witness), its wtxid and a checksum of the entry; the checksum of the hash and the rows; then the
+ *  entries of the transactions that have a witness. */
 std::vector<std::byte> SerializeWitnessRecord(const MessageStartChars& magic, const uint256& block_hash,
-                                              const std::vector<TxWitnessEntry>& entries);
+                                              const std::vector<CTransactionRef>& txs);
 
 /** Position of the 8-byte header of the record whose payload starts at pos, null when pos leaves no room for one */
 FlatFilePos RecordHeaderPos(const FlatFilePos& pos);
