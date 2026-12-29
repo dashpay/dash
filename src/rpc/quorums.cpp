@@ -1618,18 +1618,17 @@ static RPCHelpMan getquorumproofchain()
                 std::vector<llmq::ProofProjection> records;
                 if (!quorumText.empty()) {
                     const auto hash = uint256S(quorumText);
-                    const auto commitments = builder.ActiveCommitments(target);
-                    std::vector<uint256> leaves;
-                    leaves.reserve(commitments.size());
-                    for (const auto& commitment : commitments)
-                        leaves.push_back(SerializeHash(commitment));
+                    const auto active = builder.ActiveCommitments(target);
+                    const auto& commitments = active->commitments;
                     bool found = false;
                     for (size_t i = 0; i < commitments.size(); ++i) {
                         const auto& commitment = commitments[i];
                         if (commitment.quorumHash != hash || static_cast<int>(commitment.llmqType) != type) continue;
                         DataStream raw{};
                         raw << commitment;
-                        records.push_back({0, {UCharCast(raw.data()), UCharCast(raw.data()) + raw.size()}, llmq::ProofMerklePath::Build(leaves, i)});
+                        records.push_back({0,
+                                           {UCharCast(raw.data()), UCharCast(raw.data()) + raw.size()},
+                                           llmq::ProofMerklePath::Build(active->leaves, i)});
                         found = true;
                         break;
                     }

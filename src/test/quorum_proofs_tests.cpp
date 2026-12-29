@@ -334,7 +334,7 @@ struct QuorumProofGenerationSetup : TestingSetup {
         }
     }
 
-    UniValue Generate(int minimum)
+    UniValue Generate(int minimum, const llmq::CFinalCommitment* requested = nullptr)
     {
         JSONRPCRequest request;
         request.context = CoreContext{m_node};
@@ -343,6 +343,10 @@ struct QuorumProofGenerationSetup : TestingSetup {
         request.params.push_back(
             WITH_LOCK(cs_main, return m_node.chainman->ActiveChain()[checkpoint_height]->GetBlockHash().ToString()));
         request.params.push_back(minimum);
+        if (requested) {
+            request.params.push_back(requested->quorumHash.ToString());
+            request.params.push_back(static_cast<int>(requested->llmqType));
+        }
         if (RPCIsInWarmup(nullptr)) SetRPCWarmupFinished();
         return tableRPC.execute(request);
     }
@@ -524,26 +528,31 @@ BOOST_FIXTURE_TEST_CASE(consensus_valid_envelopes_are_provable, QuorumProofGener
     // hash to the block's own quorum root.
     const auto active = builder.ActiveCommitments(checkpoint);
     std::vector<uint256> active_leaves;
-    active_leaves.reserve(active.size());
-    for (const auto& commitment : active)
+    active_leaves.reserve(active->commitments.size());
+    for (const auto& commitment : active->commitments)
         active_leaves.push_back(::SerializeHash(commitment));
+    BOOST_CHECK(active_leaves == active->leaves);
     BOOST_CHECK(std::is_sorted(active_leaves.begin(), active_leaves.end()));
     BOOST_CHECK(ComputeMerkleRoot(active_leaves) == llmq::QuorumProofBuilder::StateAt(m_node.chainman->m_blockman, checkpoint).quorumRoot);
 
     // Encoding with the caller's verified state is byte-identical to verifying again,
     // and a state that is not the proof's own target is refused.
     const auto target_set = builder.ActiveCommitments(chain[state.height]);
-    BOOST_REQUIRE(!target_set.empty());
+    BOOST_REQUIRE(!target_set->commitments.empty());
     std::vector<uint256> leaves;
-    leaves.reserve(target_set.size());
-    for (const auto& commitment : target_set)
+    leaves.reserve(target_set->commitments.size());
+    for (const auto& commitment : target_set->commitments)
         leaves.push_back(::SerializeHash(commitment));
+    const auto& requested = target_set->commitments.front();
     DataStream raw{};
-    raw << target_set.front();
+    raw << requested;
     const llmq::ProofProjection record{0,
                                        {UCharCast(raw.data()), UCharCast(raw.data()) + raw.size()},
                                        llmq::ProofMerklePath::Build(leaves, 0)};
-    BOOST_CHECK(llmq::EncodeBootstrap(*proof, {record}) == llmq::EncodeBootstrap(*proof, state, {record}));
+    const auto bootstrap = llmq::EncodeBootstrap(*proof, {record});
+    BOOST_CHECK(bootstrap == llmq::EncodeBootstrap(*proof, state, {record}));
+    BOOST_CHECK_EQUAL(Generate(entry->height, &requested)["bootstrap_hex"].get_str(), HexStr(bootstrap));
+    BOOST_CHECK_THROW(Generate(entry->height, &commitments.front()), UniValue);
     auto wrong = state;
     wrong.quorumRoot = uint256::ONE;
     BOOST_CHECK_THROW(llmq::EncodeBootstrap(*proof, wrong, {record}), std::runtime_error);
