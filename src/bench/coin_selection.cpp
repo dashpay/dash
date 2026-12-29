@@ -96,7 +96,6 @@ static void add_coin(const CAmount& nValue, int nInput, std::vector<OutputGroup>
 // Copied from src/wallet/test/coinselector_tests.cpp
 static CAmount make_hard_case(int utxos, std::vector<OutputGroup>& utxo_pool)
 {
-    utxo_pool.clear();
     CAmount target = 0;
     for (int i = 0; i < utxos; ++i) {
         target += CAmount{1} << (utxos+i);
@@ -108,15 +107,12 @@ static CAmount make_hard_case(int utxos, std::vector<OutputGroup>& utxo_pool)
 
 static void BnBExhaustion(benchmark::Bench& bench)
 {
-    // Setup
     std::vector<OutputGroup> utxo_pool;
 
     bench.run([&] {
-        // Benchmark
         CAmount target = make_hard_case(17, utxo_pool);
         SelectCoinsBnB(utxo_pool, target, 0, MAX_STANDARD_TX_SIZE); // Should exhaust
 
-        // Cleanup
         utxo_pool.clear();
     });
 }

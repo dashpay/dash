@@ -34,7 +34,6 @@ static void BenchLockedPool(benchmark::Bench& bench)
     });
     for (void *ptr: addr)
         b.free(ptr);
-    addr.clear();
 }
 
 BENCHMARK(BenchLockedPool, benchmark::PriorityLevel::HIGH);

@@ -31,7 +31,6 @@ namespace {
 void GenerateTemplateResults(const std::vector<ankerl::nanobench::Result>& benchmarkResults, const fs::path& file, const char* tpl)
 {
     if (benchmarkResults.empty() || file.empty()) {
-        // nothing to write, bail out
         return;
     }
     std::ofstream fout{file};
@@ -83,7 +82,6 @@ BenchRunner::BenchRunner(std::string name, BenchFunction func, PriorityLevel lev
 void BenchRunner::RunAll(const Args& args)
 {
     std::regex reFilter(args.regex_filter);
-    std::smatch baseMatch;
 
     if (args.sanity_check) {
         std::cout << "Running with -sanity-check option, output is being suppressed as benchmark results will be useless." << std::endl;
@@ -97,7 +95,7 @@ void BenchRunner::RunAll(const Args& args)
             continue;
         }
 
-        if (!std::regex_match(name, baseMatch, reFilter)) {
+        if (!std::regex_match(name, reFilter)) {
             continue;
         }
 

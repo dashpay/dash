@@ -10,32 +10,25 @@
 #include <vector>
 
 
+static constexpr std::array<unsigned char, 32> BASE58_BUFF = {
+    17, 79, 8, 99, 150, 189, 208, 162, 22, 23, 203, 163, 36, 58, 147,
+    227, 139, 2, 215, 100, 91, 38, 11, 141, 253, 40, 117, 21, 16, 90,
+    200, 24
+};
+
+
 static void Base58Encode(benchmark::Bench& bench)
 {
-    static const std::array<unsigned char, 32> buff = {
-        {
-            17, 79, 8, 99, 150, 189, 208, 162, 22, 23, 203, 163, 36, 58, 147,
-            227, 139, 2, 215, 100, 91, 38, 11, 141, 253, 40, 117, 21, 16, 90,
-            200, 24
-        }
-    };
-    bench.batch(buff.size()).unit("byte").run([&] {
-        EncodeBase58(buff);
+    bench.batch(BASE58_BUFF.size()).unit("byte").run([&] {
+        EncodeBase58(BASE58_BUFF);
     });
 }
 
 
 static void Base58CheckEncode(benchmark::Bench& bench)
 {
-    static const std::array<unsigned char, 32> buff = {
-        {
-            17, 79, 8, 99, 150, 189, 208, 162, 22, 23, 203, 163, 36, 58, 147,
-            227, 139, 2, 215, 100, 91, 38, 11, 141, 253, 40, 117, 21, 16, 90,
-            200, 24
-        }
-    };
-    bench.batch(buff.size()).unit("byte").run([&] {
-        EncodeBase58Check(buff);
+    bench.batch(BASE58_BUFF.size()).unit("byte").run([&] {
+        EncodeBase58Check(BASE58_BUFF);
     });
 }
 

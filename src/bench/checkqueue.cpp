@@ -5,9 +5,7 @@
 #include <bench/bench.h>
 #include <checkqueue.h>
 #include <common/system.h>
-#include <key.h>
 #include <prevector.h>
-#include <pubkey.h>
 #include <random.h>
 
 #include <vector>
@@ -24,8 +22,6 @@ static void CCheckQueueSpeedPrevectorJob(benchmark::Bench& bench)
 {
     // We shouldn't ever be running with the checkqueue on a single core machine.
     if (GetNumCores() <= 1) return;
-
-    ECC_Context ecc_context{};
 
     struct PrevectorJob {
         prevector<PREVECTOR_SIZE, uint8_t> p;
@@ -53,7 +49,6 @@ static void CCheckQueueSpeedPrevectorJob(benchmark::Bench& bench)
     }
 
     bench.minEpochIterations(10).batch(BATCH_SIZE * BATCHES).unit("job").run([&] {
-        // Make insecure_rand here so that each iteration is identical.
         CCheckQueueControl<PrevectorJob> control(&queue);
         for (auto vChecks : vBatches) {
             control.Add(std::move(vChecks));

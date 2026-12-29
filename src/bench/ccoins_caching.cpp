@@ -41,7 +41,6 @@ static void CCoinsCaching(benchmark::Bench& bench)
     t1.vout[0].nValue = 90 * COIN;
     t1.vout[0].scriptPubKey << OP_1;
 
-    // Benchmark.
     const CTransaction tx_1(t1);
     bench.run([&] {
         bool success{AreInputsStandard(tx_1, coins)};
