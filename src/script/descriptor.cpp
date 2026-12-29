@@ -959,7 +959,9 @@ protected:
             builder.Add(m_depths[pos], scripts[pos], PQ_LEAF_VERSION);
         }
         if (!builder.IsComplete()) return {};
-        return Vector(GetScriptForDestination(builder.GetOutput()));
+        PQMerkleRoot output = builder.GetOutput();
+        out.tr_trees[output] = builder;
+        return Vector(GetScriptForDestination(output));
     }
     bool ToStringSubScriptHelper(const SigningProvider* arg, std::string& ret, const StringType type, const DescriptorCache* cache = nullptr) const override
     {
