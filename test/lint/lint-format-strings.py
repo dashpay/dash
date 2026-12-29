@@ -53,53 +53,36 @@ def check_doctest():
     except subprocess.CalledProcessError:
         sys.exit(1)
 
-def get_matching_files(function_name):
-    command = [
-        'git',
-        'grep',
-        '--full-name',
-        '-l',
-        function_name,
-        '--',
-        '*.c',
-        '*.cpp',
-        '*.h',
-    ]
+def get_matching_files(function_names):
+    command = ['git', 'grep', '--full-name', '-l']
+    for function_name in function_names:
+        command.extend(['-e', function_name])
+    command.extend(['--', '*.c', '*.cpp', '*.h'])
     try:
-        return subprocess.check_output(command, stderr = subprocess.STDOUT).decode('utf-8').splitlines()
+        return subprocess.check_output(command, stderr=subprocess.STDOUT).decode('utf-8').splitlines()
     except subprocess.CalledProcessError as e:
-        if e.returncode > 1: # return code is 1 when match is empty
-            print(e.output.decode('utf-8'), end='')
-            sys.exit(1)
-        return []
+        if e.returncode == 1:
+            return []
+        print(e.output.decode('utf-8'), end='')
+        sys.exit(1)
 
 def main():
-    exit_code = 0
     check_doctest()
-    for s in FUNCTION_NAMES_AND_NUMBER_OF_LEADING_ARGUMENTS:
-        function_name, skip_arguments = s.split(',')
-        matching_files = get_matching_files(function_name)
-
-        matching_files_filtered = []
-        for matching_file in matching_files:
-            if not re.search('^src/(blst|bls24|leveldb|secp256k1|minisketch|mldsa-native|slhdsa-c|tinyformat|test/fuzz/strprintf.cpp|clientversion.cpp)|contrib/devtools/bitcoin-tidy/example_logprintf.cpp', matching_file):
-                matching_files_filtered.append(matching_file)
-        matching_files_filtered.sort()
-
-        run_lint_args = [
-                    RUN_LINT_FILE,
-                    '--skip-arguments',
-                    skip_arguments,
-                    function_name,
-        ]
-        run_lint_args.extend(matching_files_filtered)
-
-        try:
-            subprocess.run(run_lint_args, check = True)
-        except subprocess.CalledProcessError:
-            exit_code = 1
-
-    sys.exit(exit_code)
+    matching_files = [
+        matching_file for matching_file in get_matching_files([s.split(',')[0] for s in FUNCTION_NAMES_AND_NUMBER_OF_LEADING_ARGUMENTS])
+        if not re.search('^src/(blst|bls24|leveldb|secp256k1|minisketch|mldsa-native|slhdsa-c|tinyformat|test/fuzz/strprintf.cpp|clientversion.cpp)|contrib/devtools/bitcoin-tidy/example_logprintf.cpp', matching_file)
+    ]
+    matching_files.sort()
+    try:
+        subprocess.run([
+            sys.executable,
+            RUN_LINT_FILE,
+            *sum((["--function", spec] for spec in FUNCTION_NAMES_AND_NUMBER_OF_LEADING_ARGUMENTS), []),
+            '--files',
+            *matching_files,
+        ], check=True)
+    except subprocess.CalledProcessError:
+        sys.exit(1)
 
 if __name__ == '__main__':
     main()
