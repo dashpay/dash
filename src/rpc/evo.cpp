@@ -2120,6 +2120,9 @@ static UniValue evodb_verify_or_repair_impl(const JSONRPCRequest& request, bool 
 
     // Call the dmnman method to do the work
     auto recalc_result = dmnman.RecalculateAndRepairDiffs(chainman.m_blockman, start_index, stop_index, build_list_func, repair);
+    if (recalc_result.interrupted) {
+        throw JSONRPCError(RPC_CLIENT_NOT_CONNECTED, "Shutting down");
+    }
 
     // Convert result to UniValue
     UniValue result(UniValue::VOBJ);

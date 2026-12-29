@@ -38,6 +38,7 @@
 #include <uint256.h>
 #include <util/check.h>
 #include <util/helpers.h>
+#include <util/signalinterrupt.h>
 
 #include <gsl/pointers.h>
 #include <immer/algorithm.hpp>
@@ -1499,6 +1500,11 @@ CDeterministicMNManager::RecalcDiffsResult CDeterministicMNManager::RecalculateA
 
     // Process each pair of consecutive snapshots
     for (size_t i = 0; i < snapshot_blocks.size() - 1; ++i) {
+        if (blockman.m_interrupt) {
+            result.interrupted = true;
+            return result;
+        }
+
         const CBlockIndex* from_index = snapshot_blocks[i];
         const CBlockIndex* to_index = snapshot_blocks[i + 1];
 

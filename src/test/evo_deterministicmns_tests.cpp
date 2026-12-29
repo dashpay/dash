@@ -5168,7 +5168,7 @@ BOOST_AUTO_TEST_CASE(test_sml_cache_basic)
 
 // Startup repair marks evodb as repaired unless repair_errors is set, so a snapshot missing from disk
 // must land there in repair mode, while "evodb verify" keeps reporting it as a verification error.
-BOOST_AUTO_TEST_CASE(evodb_repair_missing_snapshot_is_repair_error)
+BOOST_AUTO_TEST_CASE(evodb_repair_results)
 {
     TestChainDIP3Setup setup;
     auto& chainman = *Assert(setup.m_node.chainman);
@@ -5199,7 +5199,44 @@ BOOST_AUTO_TEST_CASE(evodb_repair_missing_snapshot_is_repair_error)
     auto result = dmnman.RecalculateAndRepairDiffs(chainman.m_blockman, dip3_index, second_index, build_list_func, /*repair=*/true);
     BOOST_CHECK(result.verification_errors.empty());
     BOOST_CHECK(result.repair_errors.empty());
+    BOOST_CHECK(!result.interrupted);
     BOOST_CHECK_EQUAL(result.snapshots_verified, 2);
+
+    // Interrupted while the first of two pairs is repaired: nothing is written, the next run repairs it
+    // DB_LIST_DIFF
+    const auto diff_key{
+        std::make_pair(std::string{"dmn_D4"}, second_index->GetAncestor(snapshot_period - 1)->GetBlockHash())};
+    {
+        LOCK(::cs_main);
+        auto db_tx = evodb.BeginTransaction();
+        evodb.Erase(diff_key);
+        db_tx->Commit();
+        BOOST_REQUIRE(evodb.CommitRootTransaction());
+    }
+    bool request_shutdown{true};
+    const auto rebuild_list_func = [&](const CBlock&, gsl::not_null<const CBlockIndex*> prev_index,
+                                       const CDeterministicMNList& prev_list, const CCoinsViewCache&, bool,
+                                       BlockValidationState&, CDeterministicMNList& list) {
+        if (std::exchange(request_shutdown, false)) BOOST_REQUIRE(setup.m_interrupt());
+        CDeterministicMNList new_list{prev_list};
+        new_list.SetHeight(prev_index->nHeight + 1);
+        list = new_list;
+        return true;
+    };
+    result = dmnman.RecalculateAndRepairDiffs(chainman.m_blockman, dip3_index, second_index, rebuild_list_func,
+                                              /*repair=*/true);
+    BOOST_CHECK(result.interrupted);
+    BOOST_CHECK(result.repair_errors.empty());
+    BOOST_CHECK_EQUAL(result.snapshots_verified, 0);
+    BOOST_CHECK(!evodb.Exists(diff_key));
+
+    BOOST_REQUIRE(setup.m_interrupt.reset());
+    result = dmnman.RecalculateAndRepairDiffs(chainman.m_blockman, dip3_index, second_index, rebuild_list_func,
+                                              /*repair=*/true);
+    BOOST_CHECK(!result.interrupted);
+    BOOST_CHECK(result.repair_errors.empty());
+    BOOST_CHECK_EQUAL(result.snapshots_verified, 1);
+    BOOST_CHECK(evodb.Exists(diff_key));
 
     {
         LOCK(::cs_main);
