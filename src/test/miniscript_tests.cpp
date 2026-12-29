@@ -25,18 +25,11 @@ namespace {
 
 /** TestData groups various kinds of precomputed data necessary in this test. */
 struct TestData {
-    //! The only public keys used in this test.
-    std::vector<CPubKey> pubkeys;
     //! A map from the public keys to their CKeyIDs (faster than hashing every time).
     std::map<CPubKey, CKeyID> pkhashes;
     std::map<CKeyID, CPubKey> pkmap;
     std::map<CPubKey, std::vector<unsigned char>> signatures;
 
-    // Various precomputed hashes
-    std::vector<std::vector<unsigned char>> sha256;
-    std::vector<std::vector<unsigned char>> ripemd160;
-    std::vector<std::vector<unsigned char>> hash256;
-    std::vector<std::vector<unsigned char>> hash160;
     std::map<std::vector<unsigned char>, std::vector<unsigned char>> sha256_preimages;
     std::map<std::vector<unsigned char>, std::vector<unsigned char>> ripemd160_preimages;
     std::map<std::vector<unsigned char>, std::vector<unsigned char>> hash256_preimages;
@@ -57,7 +50,6 @@ struct TestData {
             key.Set(keydata, keydata + 32, true);
             CPubKey pubkey = key.GetPubKey();
             CKeyID keyid = pubkey.GetID();
-            pubkeys.push_back(pubkey);
             pkhashes.emplace(pubkey, keyid);
             pkmap.emplace(keyid, pubkey);
 
@@ -71,17 +63,13 @@ struct TestData {
             std::vector<unsigned char> hash;
             hash.resize(32);
             CSHA256().Write(keydata, 32).Finalize(hash.data());
-            sha256.push_back(hash);
             sha256_preimages[hash] = std::vector<unsigned char>(keydata, keydata + 32);
             CHash256().Write(keydata).Finalize(hash);
-            hash256.push_back(hash);
             hash256_preimages[hash] = std::vector<unsigned char>(keydata, keydata + 32);
             hash.resize(20);
             CRIPEMD160().Write(keydata, 32).Finalize(hash.data());
-            ripemd160.push_back(hash);
             ripemd160_preimages[hash] = std::vector<unsigned char>(keydata, keydata + 32);
             CHash160().Write(keydata).Finalize(hash);
-            hash160.push_back(hash);
             hash160_preimages[hash] = std::vector<unsigned char>(keydata, keydata + 32);
         }
     }

@@ -149,10 +149,6 @@ CMutableTransaction NoWitness()
     return tx;
 }
 
-int64_t VirtualSize(const CTransaction& tx)
-{
-    return (GetTransactionWeight(tx) + WITNESS_SCALE_FACTOR - 1) / WITNESS_SCALE_FACTOR;
-}
 } // namespace
 
 BOOST_FIXTURE_TEST_SUITE(witness_tests, BasicTestingSetup)
@@ -204,7 +200,7 @@ BOOST_AUTO_TEST_CASE(extended_serialization_matches_the_dip_vectors)
         unsigned int base_size;
         unsigned int total_size;
         int32_t weight;
-        int64_t vsize;
+        uint64_t vsize;
     };
     const Vector vectors[]{
         {LegacyAndWitnessInput(), "7c33fd164fb4fff5aee5c48cb4eeb778e85a85e429432bbde3641ca4bfbc3477",
@@ -269,7 +265,7 @@ BOOST_AUTO_TEST_CASE(extended_serialization_matches_the_dip_vectors)
         BOOST_CHECK_EQUAL(extended.size(), v.total_size);
         BOOST_CHECK_EQUAL(tx.GetTotalSize(), v.total_size);
         BOOST_CHECK_EQUAL(GetTransactionWeight(tx), v.weight);
-        BOOST_CHECK_EQUAL(VirtualSize(tx), v.vsize);
+        BOOST_CHECK_EQUAL(WeightToVirtualSize(GetTransactionWeight(tx)), v.vsize);
 
         {
             DataStream ss{extended};
