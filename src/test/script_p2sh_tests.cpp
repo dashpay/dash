@@ -17,7 +17,6 @@
 
 #include <boost/test/unit_test.hpp>
 
-// Helpers:
 static bool IsStandardTx(const CTransaction& tx, bool permit_bare_multisig, std::string& reason)
 {
     return IsStandardTx(tx, std::nullopt, permit_bare_multisig, CFeeRate{DUST_RELAY_TX_FEE}, reason);
@@ -27,12 +26,6 @@ static bool IsStandardTx(const CTransaction& tx, std::string& reason)
 {
     return IsStandardTx(tx, std::nullopt, /*permit_bare_multisig=*/true, CFeeRate{DUST_RELAY_TX_FEE}, reason) &&
            IsStandardTx(tx, std::nullopt, /*permit_bare_multisig=*/false, CFeeRate{DUST_RELAY_TX_FEE}, reason);
-}
-
-static std::vector<unsigned char> Serialize(const CScript& s)
-{
-    std::vector<unsigned char> sSerialized(s.begin(), s.end());
-    return sSerialized;
 }
 
 static bool Verify(const CScript& scriptSig, const CScript& scriptPubKey, bool fStrict, ScriptError& err)
@@ -62,7 +55,7 @@ BOOST_AUTO_TEST_CASE(sign)
     // scriptSig:    <sig> <sig...> <serialized_script>
     // scriptPubKey: HASH160 <hash> EQUAL
 
-    // Test SignSignature() (and therefore the version of Solver() that signs transactions)
+    // Exercise Solver through SignSignature for both bare and P2SH scripts.
     FillableSigningProvider keystore;
     CKey key[4];
     for (int i = 0; i < 4; i++)
@@ -88,32 +81,24 @@ BOOST_AUTO_TEST_CASE(sign)
     CMutableTransaction txFrom;  // Funding transaction:
     std::string reason;
     txFrom.vout.resize(8);
-    for (int i = 0; i < 4; i++)
-    {
-        txFrom.vout[i].scriptPubKey = evalScripts[i];
-        txFrom.vout[i].nValue = COIN;
-        txFrom.vout[i+4].scriptPubKey = standardScripts[i];
-        txFrom.vout[i+4].nValue = COIN;
+    for (int i = 0; i < 4; ++i) {
+        txFrom.vout[i] = CTxOut{COIN, evalScripts[i]};
+        txFrom.vout[i + 4] = CTxOut{COIN, standardScripts[i]};
     }
     BOOST_CHECK(!IsStandardTx(CTransaction(txFrom), reason));
     BOOST_CHECK_EQUAL(reason, "p2pk");
 
     CMutableTransaction txTo[8]; // Spending transactions
-    for (int i = 0; i < 8; i++)
-    {
-        txTo[i].vin.resize(1);
-        txTo[i].vout.resize(1);
-        txTo[i].vin[0].prevout.n = i;
-        txTo[i].vin[0].prevout.hash = txFrom.GetHash();
-        txTo[i].vout[0].nValue = 1;
+    for (unsigned int i = 0; i < 8; ++i) {
+        txTo[i].vin.emplace_back(txFrom.GetHash(), i);
+        txTo[i].vout.emplace_back(1, CScript{});
     }
     for (int i = 0; i < 8; i++)
     {
         SignatureData empty;
         BOOST_CHECK_MESSAGE(SignSignature(keystore, CTransaction(txFrom), txTo[i], 0, SIGHASH_ALL, empty), strprintf("SignSignature %d", i));
     }
-    // All of the above should be OK, and the txTos have valid signatures
-    // Check to make sure signature verification fails if we use the wrong ScriptSig:
+    // Only the signature from the matching spending transaction should verify.
     for (int i = 0; i < 8; i++) {
         PrecomputedTransactionData txdata(txTo[i]);
         for (int j = 0; j < 8; j++)
@@ -121,10 +106,7 @@ BOOST_AUTO_TEST_CASE(sign)
             CScript sigSave = txTo[i].vin[0].scriptSig;
             txTo[i].vin[0].scriptSig = txTo[j].vin[0].scriptSig;
             bool sigOK = CScriptCheck(txFrom.vout[txTo[i].vin[0].prevout.n], CTransaction(txTo[i]), 0, SCRIPT_VERIFY_P2SH | SCRIPT_VERIFY_STRICTENC, false, &txdata)();
-            if (i == j)
-                BOOST_CHECK_MESSAGE(sigOK, strprintf("VerifySignature %d %d", i, j));
-            else
-                BOOST_CHECK_MESSAGE(!sigOK, strprintf("VerifySignature %d %d", i, j));
+            BOOST_CHECK_MESSAGE(sigOK == (i == j), strprintf("VerifySignature %d %d", i, j));
             txTo[i].vin[0].scriptSig = sigSave;
         }
     }
@@ -141,7 +123,7 @@ BOOST_AUTO_TEST_CASE(norecurse)
     CScript p2sh = GetScriptForDestination(ScriptHash(invalidAsScript));
 
     CScript scriptSig;
-    scriptSig << Serialize(invalidAsScript);
+    scriptSig << ToByteVector(invalidAsScript);
 
     // Should not verify, because it will try to execute OP_INVALIDOPCODE
     BOOST_CHECK(!Verify(scriptSig, p2sh, true, err));
@@ -151,7 +133,7 @@ BOOST_AUTO_TEST_CASE(norecurse)
     // the inner HASH160 <> EQUAL should only check the hash:
     CScript p2sh2 = GetScriptForDestination(ScriptHash(p2sh));
     CScript scriptSig2;
-    scriptSig2 << Serialize(invalidAsScript) << Serialize(p2sh);
+    scriptSig2 << ToByteVector(invalidAsScript) << ToByteVector(p2sh);
 
     BOOST_CHECK(Verify(scriptSig2, p2sh2, true, err));
     BOOST_CHECK_MESSAGE(err == SCRIPT_ERR_OK, ScriptErrorString(err));
@@ -159,7 +141,6 @@ BOOST_AUTO_TEST_CASE(norecurse)
 
 BOOST_AUTO_TEST_CASE(set)
 {
-    // Test the CScript::Set* methods
     FillableSigningProvider keystore;
     CKey key[4];
     std::vector<CPubKey> keys;
@@ -186,23 +167,15 @@ BOOST_AUTO_TEST_CASE(set)
 
     CMutableTransaction txFrom;  // Funding transaction:
     std::string reason;
-    txFrom.vout.resize(4);
-    for (int i = 0; i < 4; i++)
-    {
-        txFrom.vout[i].scriptPubKey = outer[i];
-        txFrom.vout[i].nValue = CENT;
+    for (const auto& script : outer) {
+        txFrom.vout.emplace_back(CENT, script);
     }
     BOOST_CHECK(IsStandardTx(CTransaction(txFrom), reason));
 
     CMutableTransaction txTo[4]; // Spending transactions
-    for (int i = 0; i < 4; i++)
-    {
-        txTo[i].vin.resize(1);
-        txTo[i].vout.resize(1);
-        txTo[i].vin[0].prevout.n = i;
-        txTo[i].vin[0].prevout.hash = txFrom.GetHash();
-        txTo[i].vout[0].nValue = 1*CENT;
-        txTo[i].vout[0].scriptPubKey = inner[i];
+    for (unsigned int i = 0; i < 4; ++i) {
+        txTo[i].vin.emplace_back(txFrom.GetHash(), i);
+        txTo[i].vout.emplace_back(CENT, inner[i]);
     }
     for (int i = 0; i < 4; i++)
     {
@@ -216,7 +189,6 @@ BOOST_AUTO_TEST_CASE(set)
 
 BOOST_AUTO_TEST_CASE(is)
 {
-    // Test CScript::IsPayToScriptHash()
     uint160 dummy;
     CScript p2sh;
     p2sh << OP_HASH160 << ToByteVector(dummy) << OP_EQUAL;
@@ -228,18 +200,15 @@ BOOST_AUTO_TEST_CASE(is)
     BOOST_CHECK(CScript(direct.begin(), direct.end()).IsPayToScriptHash());
 
     // Not considered pay-to-script-hash if using one of the OP_PUSHDATA opcodes:
-    std::vector<unsigned char> pushdata1 = {OP_HASH160, OP_PUSHDATA1, 20};
-    pushdata1.insert(pushdata1.end(), 20, 0);
-    pushdata1.push_back(OP_EQUAL);
-    BOOST_CHECK(!CScript(pushdata1.begin(), pushdata1.end()).IsPayToScriptHash());
-    std::vector<unsigned char> pushdata2 = {OP_HASH160, OP_PUSHDATA2, 20, 0};
-    pushdata2.insert(pushdata2.end(), 20, 0);
-    pushdata2.push_back(OP_EQUAL);
-    BOOST_CHECK(!CScript(pushdata2.begin(), pushdata2.end()).IsPayToScriptHash());
-    std::vector<unsigned char> pushdata4 = {OP_HASH160, OP_PUSHDATA4, 20, 0, 0, 0};
-    pushdata4.insert(pushdata4.end(), 20, 0);
-    pushdata4.push_back(OP_EQUAL);
-    BOOST_CHECK(!CScript(pushdata4.begin(), pushdata4.end()).IsPayToScriptHash());
+    const auto check_pushdata = [](std::vector<unsigned char> bytes) {
+        BOOST_TEST_INFO_SCOPE(GetOpName(static_cast<opcodetype>(bytes[1])));
+        bytes.insert(bytes.end(), 20, 0);
+        bytes.push_back(OP_EQUAL);
+        BOOST_CHECK(!CScript(bytes.begin(), bytes.end()).IsPayToScriptHash());
+    };
+    check_pushdata({OP_HASH160, OP_PUSHDATA1, 20});
+    check_pushdata({OP_HASH160, OP_PUSHDATA2, 20, 0});
+    check_pushdata({OP_HASH160, OP_PUSHDATA4, 20, 0, 0, 0});
 
     CScript not_p2sh;
     BOOST_CHECK(!not_p2sh.IsPayToScriptHash());
@@ -256,20 +225,17 @@ BOOST_AUTO_TEST_CASE(is)
 
 BOOST_AUTO_TEST_CASE(switchover)
 {
-    // Test switch over code
     CScript notValid;
     ScriptError err;
     notValid << OP_11 << OP_12 << OP_EQUALVERIFY;
     CScript scriptSig;
-    scriptSig << Serialize(notValid);
+    scriptSig << ToByteVector(notValid);
 
     CScript fund = GetScriptForDestination(ScriptHash(notValid));
 
-
-    // Validation should succeed under old rules (hash is correct):
+    // Before P2SH only the hash had to match. P2SH also executes the failing redeem script.
     BOOST_CHECK(Verify(scriptSig, fund, false, err));
     BOOST_CHECK_MESSAGE(err == SCRIPT_ERR_OK, ScriptErrorString(err));
-    // Fail under new:
     BOOST_CHECK(!Verify(scriptSig, fund, true, err));
     BOOST_CHECK_MESSAGE(err == SCRIPT_ERR_EQUALVERIFY, ScriptErrorString(err));
 }
@@ -347,12 +313,11 @@ BOOST_AUTO_TEST_CASE(AreInputsStandard)
         txTo.vin[i].prevout.n = i;
         txTo.vin[i].prevout.hash = txFrom.GetHash();
     }
-    SignatureData empty;
-    BOOST_CHECK(SignSignature(keystore, CTransaction(txFrom), txTo, 0, SIGHASH_ALL, empty));
-    SignatureData empty_b;
-    BOOST_CHECK(SignSignature(keystore, CTransaction(txFrom), txTo, 1, SIGHASH_ALL, empty_b));
-    SignatureData empty_c;
-    BOOST_CHECK(SignSignature(keystore, CTransaction(txFrom), txTo, 2, SIGHASH_ALL, empty_c));
+    for (unsigned int i = 0; i < 3; ++i) {
+        BOOST_TEST_INFO("input " << i);
+        SignatureData empty;
+        BOOST_CHECK(SignSignature(keystore, CTransaction(txFrom), txTo, i, SIGHASH_ALL, empty));
+    }
     // SignSignature doesn't know how to sign these. We're
     // not testing validating signatures, so just create
     // dummy signatures that DO include the correct P2SH scripts:
@@ -363,29 +328,16 @@ BOOST_AUTO_TEST_CASE(AreInputsStandard)
     // 22 P2SH sigops for all inputs (1 for vin[0], 6 for vin[3], 15 for vin[4]
     BOOST_CHECK_EQUAL(GetP2SHSigOpCount(CTransaction(txTo), coins), 22U);
 
-    CMutableTransaction txToNonStd1;
-    txToNonStd1.vout.resize(1);
-    txToNonStd1.vout[0].scriptPubKey = GetScriptForDestination(PKHash(key[1].GetPubKey()));
-    txToNonStd1.vout[0].nValue = 1000;
-    txToNonStd1.vin.resize(1);
-    txToNonStd1.vin[0].prevout.n = 5;
-    txToNonStd1.vin[0].prevout.hash = txFrom.GetHash();
-    txToNonStd1.vin[0].scriptSig << std::vector<unsigned char>(sixteenSigops.begin(), sixteenSigops.end());
-
-    BOOST_CHECK(!::AreInputsStandard(CTransaction(txToNonStd1), coins));
-    BOOST_CHECK_EQUAL(GetP2SHSigOpCount(CTransaction(txToNonStd1), coins), 16U);
-
-    CMutableTransaction txToNonStd2;
-    txToNonStd2.vout.resize(1);
-    txToNonStd2.vout[0].scriptPubKey = GetScriptForDestination(PKHash(key[1].GetPubKey()));
-    txToNonStd2.vout[0].nValue = 1000;
-    txToNonStd2.vin.resize(1);
-    txToNonStd2.vin[0].prevout.n = 6;
-    txToNonStd2.vin[0].prevout.hash = txFrom.GetHash();
-    txToNonStd2.vin[0].scriptSig << std::vector<unsigned char>(twentySigops.begin(), twentySigops.end());
-
-    BOOST_CHECK(!::AreInputsStandard(CTransaction(txToNonStd2), coins));
-    BOOST_CHECK_EQUAL(GetP2SHSigOpCount(CTransaction(txToNonStd2), coins), 20U);
+    const auto checkNonStandard = [&](unsigned int prevout, const CScript& redeem_script, unsigned int sigops) {
+        BOOST_TEST_INFO_SCOPE("prevout = " << prevout);
+        CMutableTransaction tx;
+        tx.vout.emplace_back(1000, GetScriptForDestination(PKHash(key[1].GetPubKey())));
+        tx.vin.emplace_back(COutPoint{txFrom.GetHash(), prevout}, CScript{} << ToByteVector(redeem_script));
+        BOOST_CHECK(!::AreInputsStandard(CTransaction(tx), coins));
+        BOOST_CHECK_EQUAL(GetP2SHSigOpCount(CTransaction(tx), coins), sigops);
+    };
+    checkNonStandard(5, sixteenSigops, 16);
+    checkNonStandard(6, twentySigops, 20);
 
     // An input that spends a post-quantum output is not standard
     CMutableTransaction txFromRoot;

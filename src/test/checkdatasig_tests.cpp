@@ -81,9 +81,6 @@ static void CheckPass(uint32_t flags, const stacktype& original_stack,
     });
 }
 
-/**
- * General utility functions to check for script passing/failing.
- */
 static void CheckTestResultForAllFlags(const stacktype& original_stack,
                                        const CScript& script,
                                        const stacktype& expected)
@@ -101,27 +98,27 @@ static void CheckErrorForAllFlags(const stacktype& original_stack,
     }
 }
 
+static uint256 MessageHash(const valtype& message)
+{
+    uint256 hash;
+    CSHA256().Write(message.data(), message.size()).Finalize(hash.begin());
+    return hash;
+}
+
 BOOST_AUTO_TEST_CASE(checkdatasig_test)
 {
-    // Empty stack.
-    CheckErrorForAllFlags({}, CScript() << OP_CHECKDATASIG,
-                          ScriptError::SCRIPT_ERR_INVALID_STACK_OPERATION);
-    CheckErrorForAllFlags({{0x00}}, CScript() << OP_CHECKDATASIG,
-                          ScriptError::SCRIPT_ERR_INVALID_STACK_OPERATION);
-    CheckErrorForAllFlags({{0x00}, {0x00}}, CScript() << OP_CHECKDATASIG,
-                          ScriptError::SCRIPT_ERR_INVALID_STACK_OPERATION);
-    CheckErrorForAllFlags({}, CScript() << OP_CHECKDATASIGVERIFY,
-                          ScriptError::SCRIPT_ERR_INVALID_STACK_OPERATION);
-    CheckErrorForAllFlags({{0x00}}, CScript() << OP_CHECKDATASIGVERIFY,
-                          ScriptError::SCRIPT_ERR_INVALID_STACK_OPERATION);
-    CheckErrorForAllFlags({{0x00}, {0x00}}, CScript() << OP_CHECKDATASIGVERIFY,
-                          ScriptError::SCRIPT_ERR_INVALID_STACK_OPERATION);
+    for (const opcodetype opcode : {OP_CHECKDATASIG, OP_CHECKDATASIGVERIFY}) {
+        for (size_t depth = 0; depth <= 2; ++depth) {
+            stacktype stack(depth, valtype{0x00});
+            BOOST_TEST_CONTEXT("opcode " << opcode << " depth " << depth)
+            {
+                CheckErrorForAllFlags(stack, CScript() << opcode, ScriptError::SCRIPT_ERR_INVALID_STACK_OPERATION);
+            }
+        }
+    }
 
     // Check various pubkey encoding.
     const valtype message{};
-    valtype vchHash(32);
-    CSHA256().Write(message.data(), message.size()).Finalize(vchHash.data());
-    uint256 messageHash(vchHash);
 
     KeyData kd;
     valtype pubkey = ToByteVector(kd.pubkey);
@@ -145,7 +142,7 @@ BOOST_AUTO_TEST_CASE(checkdatasig_test)
 
     // Check valid signatures (as in the signature format is valid).
     valtype validsig;
-    kd.privkey.Sign(messageHash, validsig);
+    kd.privkey.Sign(MessageHash(message), validsig);
     validsig.push_back(static_cast<unsigned char>(1));
 
     CheckTestResultForAllFlags({validsig, message, pubkey},
@@ -250,13 +247,6 @@ BOOST_AUTO_TEST_CASE(checkdatasig_test)
                        ScriptError::SCRIPT_ERR_CHECKDATASIGVERIFY);
         }
     }
-}
-
-static uint256 MessageHash(const valtype& message)
-{
-    uint256 hash;
-    CSHA256().Write(message.data(), message.size()).Finalize(hash.begin());
-    return hash;
 }
 
 // A cached valid data signature must not validate a different message, key or signature.

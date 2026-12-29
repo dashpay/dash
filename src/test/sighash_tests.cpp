@@ -131,10 +131,10 @@ BOOST_AUTO_TEST_CASE(sighash_test)
         RandomScript(scriptCode);
         int nIn = InsecureRandRange(txTo.vin.size());
 
-        uint256 sh, sho;
-        sho = SignatureHashOld(scriptCode, CTransaction(txTo), nIn, nHashType);
-        sh = SignatureHash(scriptCode, txTo, nIn, nHashType, 0, SigVersion::BASE);
-        #if defined(PRINT_SIGHASH_JSON)
+        const uint256 sho = SignatureHashOld(scriptCode, CTransaction(txTo), nIn, nHashType);
+        const uint256 sh = SignatureHash(scriptCode, txTo, nIn, nHashType, 0, SigVersion::BASE);
+
+#if defined(PRINT_SIGHASH_JSON)
         DataStream ss;
         ss << TX_NO_WITNESS(txTo);
 
@@ -148,7 +148,7 @@ BOOST_AUTO_TEST_CASE(sighash_test)
           std::cout << ",";
         }
         std::cout << "\n";
-        #endif
+#endif
         BOOST_CHECK(sh == sho);
     }
     #if defined(PRINT_SIGHASH_JSON)
@@ -156,7 +156,7 @@ BOOST_AUTO_TEST_CASE(sighash_test)
     #endif
 }
 
-// Goal: check that SignatureHash generates correct hash
+// Check SignatureHash against reference data.
 BOOST_AUTO_TEST_CASE(sighash_from_data)
 {
     UniValue tests = read_json(json_tests::sighash);
@@ -173,12 +173,10 @@ BOOST_AUTO_TEST_CASE(sighash_from_data)
 
         std::string raw_tx, raw_script, sigHashHex;
         int nIn, nHashType;
-        uint256 sh;
         CTransactionRef tx;
         CScript scriptCode = CScript();
 
         try {
-          // deserialize test data
           raw_tx = test[0].get_str();
           raw_script = test[1].get_str();
           nIn = test[2].getInt<int>();
@@ -199,7 +197,7 @@ BOOST_AUTO_TEST_CASE(sighash_from_data)
           continue;
         }
 
-        sh = SignatureHash(scriptCode, *tx, nIn, nHashType, 0, SigVersion::BASE);
+        const uint256 sh = SignatureHash(scriptCode, *tx, nIn, nHashType, 0, SigVersion::BASE);
         BOOST_CHECK_MESSAGE(sh.GetHex() == sigHashHex, strTest);
     }
 }

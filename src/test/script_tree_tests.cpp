@@ -26,17 +26,12 @@ namespace {
 using valtype = std::vector<unsigned char>;
 
 //! The keys and leaves of the test vectors of dashpay/dips#202
-valtype SlhDsaKey()
+valtype KeyBytes(size_t size)
 {
-    valtype key(32);
-    for (size_t i = 0; i < key.size(); ++i) key[i] = static_cast<unsigned char>(i + 1);
-    return key;
-}
-
-valtype MlDsaKey()
-{
-    valtype key(1952);
-    for (size_t i = 0; i < key.size(); ++i) key[i] = static_cast<unsigned char>((i + 1) % 256);
+    valtype key(size);
+    for (size_t i = 0; i < key.size(); ++i) {
+        key[i] = static_cast<unsigned char>((i + 1) % 256);
+    }
     return key;
 }
 
@@ -46,8 +41,8 @@ valtype Leaf(const valtype& key, opcodetype opcode)
     return {script.begin(), script.end()};
 }
 
-valtype LeafA() { return Leaf(SlhDsaKey(), OP_CHECKSLHDSA128SSIG); }
-valtype LeafB() { return Leaf(MlDsaKey(), OP_CHECKMLDSA65SIG); }
+valtype LeafA() { return Leaf(KeyBytes(32), OP_CHECKSLHDSA128SSIG); }
+valtype LeafB() { return Leaf(KeyBytes(1952), OP_CHECKMLDSA65SIG); }
 valtype LeafC() { return Leaf(ParseHex("0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"), OP_CHECKSIG); }
 
 std::string Sha256Hex(Span<const unsigned char> data)
@@ -71,8 +66,7 @@ valtype Control(const uint256& sibling)
 
 Txid TxidStartingWith(unsigned char first)
 {
-    uint256 txid;
-    *txid.begin() = first;
+    uint256 txid{first};
     return Txid::FromUint256(txid);
 }
 

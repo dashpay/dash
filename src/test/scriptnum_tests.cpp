@@ -54,10 +54,6 @@ static void CheckAdd(const int64_t& num1, const int64_t& num2)
     const CScriptNum10 bignum2(num2);
     const CScriptNum scriptnum1(num1);
     const CScriptNum scriptnum2(num2);
-    CScriptNum10 bignum3(num1);
-    CScriptNum10 bignum4(num1);
-    CScriptNum scriptnum3(num1);
-    CScriptNum scriptnum4(num1);
 
     // int64_t overflow is undefined.
     bool invalid = (((num2 > 0) && (num1 > (std::numeric_limits<int64_t>::max() - num2))) ||
@@ -88,21 +84,18 @@ static void CheckSubtract(const int64_t& num1, const int64_t& num2)
     const CScriptNum scriptnum2(num2);
 
     // int64_t overflow is undefined.
-    bool invalid = ((num2 > 0 && num1 < std::numeric_limits<int64_t>::min() + num2) ||
-                    (num2 < 0 && num1 > std::numeric_limits<int64_t>::max() + num2));
-    if (!invalid)
-    {
-        BOOST_CHECK(verify(bignum1 - bignum2, scriptnum1 - scriptnum2));
-        BOOST_CHECK(verify(bignum1 - bignum2, scriptnum1 - num2));
-    }
-
-    invalid = ((num1 > 0 && num2 < std::numeric_limits<int64_t>::min() + num1) ||
-               (num1 < 0 && num2 > std::numeric_limits<int64_t>::max() + num1));
-    if (!invalid)
-    {
-        BOOST_CHECK(verify(bignum2 - bignum1, scriptnum2 - scriptnum1));
-        BOOST_CHECK(verify(bignum2 - bignum1, scriptnum2 - num1));
-    }
+    const auto check_subtract = [](int64_t lhs, int64_t rhs, const CScriptNum10& ref_lhs, const CScriptNum10& ref_rhs,
+                                   const CScriptNum& script_lhs, const CScriptNum& script_rhs) {
+        if ((rhs > 0 && lhs < std::numeric_limits<int64_t>::min() + rhs) ||
+            (rhs < 0 && lhs > std::numeric_limits<int64_t>::max() + rhs)) {
+            return;
+        }
+        BOOST_TEST_INFO_SCOPE(lhs << " - " << rhs);
+        BOOST_CHECK(verify(ref_lhs - ref_rhs, script_lhs - script_rhs));
+        BOOST_CHECK(verify(ref_lhs - ref_rhs, script_lhs - rhs));
+    };
+    check_subtract(num1, num2, bignum1, bignum2, scriptnum1, scriptnum2);
+    check_subtract(num2, num1, bignum2, bignum1, scriptnum2, scriptnum1);
 }
 
 static void CheckCompare(const int64_t& num1, const int64_t& num2)
@@ -112,33 +105,19 @@ static void CheckCompare(const int64_t& num1, const int64_t& num2)
     const CScriptNum scriptnum1(num1);
     const CScriptNum scriptnum2(num2);
 
-    BOOST_CHECK((bignum1 == bignum1) == (scriptnum1 == scriptnum1));
-    BOOST_CHECK((bignum1 != bignum1) ==  (scriptnum1 != scriptnum1));
-    BOOST_CHECK((bignum1 < bignum1) ==  (scriptnum1 < scriptnum1));
-    BOOST_CHECK((bignum1 > bignum1) ==  (scriptnum1 > scriptnum1));
-    BOOST_CHECK((bignum1 >= bignum1) ==  (scriptnum1 >= scriptnum1));
-    BOOST_CHECK((bignum1 <= bignum1) ==  (scriptnum1 <= scriptnum1));
-
-    BOOST_CHECK((bignum1 == bignum1) == (scriptnum1 == num1));
-    BOOST_CHECK((bignum1 != bignum1) ==  (scriptnum1 != num1));
-    BOOST_CHECK((bignum1 < bignum1) ==  (scriptnum1 < num1));
-    BOOST_CHECK((bignum1 > bignum1) ==  (scriptnum1 > num1));
-    BOOST_CHECK((bignum1 >= bignum1) ==  (scriptnum1 >= num1));
-    BOOST_CHECK((bignum1 <= bignum1) ==  (scriptnum1 <= num1));
-
-    BOOST_CHECK((bignum1 == bignum2) ==  (scriptnum1 == scriptnum2));
-    BOOST_CHECK((bignum1 != bignum2) ==  (scriptnum1 != scriptnum2));
-    BOOST_CHECK((bignum1 < bignum2) ==  (scriptnum1 < scriptnum2));
-    BOOST_CHECK((bignum1 > bignum2) ==  (scriptnum1 > scriptnum2));
-    BOOST_CHECK((bignum1 >= bignum2) ==  (scriptnum1 >= scriptnum2));
-    BOOST_CHECK((bignum1 <= bignum2) ==  (scriptnum1 <= scriptnum2));
-
-    BOOST_CHECK((bignum1 == bignum2) ==  (scriptnum1 == num2));
-    BOOST_CHECK((bignum1 != bignum2) ==  (scriptnum1 != num2));
-    BOOST_CHECK((bignum1 < bignum2) ==  (scriptnum1 < num2));
-    BOOST_CHECK((bignum1 > bignum2) ==  (scriptnum1 > num2));
-    BOOST_CHECK((bignum1 >= bignum2) ==  (scriptnum1 >= num2));
-    BOOST_CHECK((bignum1 <= bignum2) ==  (scriptnum1 <= num2));
+    const auto compare = [&](const char* label, const CScriptNum10& reference, const auto& rhs) {
+        BOOST_TEST_INFO_SCOPE(label << " (" << num1 << ", " << num2 << ")");
+        BOOST_CHECK((bignum1 == reference) == (scriptnum1 == rhs));
+        BOOST_CHECK((bignum1 != reference) == (scriptnum1 != rhs));
+        BOOST_CHECK((bignum1 < reference) == (scriptnum1 < rhs));
+        BOOST_CHECK((bignum1 > reference) == (scriptnum1 > rhs));
+        BOOST_CHECK((bignum1 >= reference) == (scriptnum1 >= rhs));
+        BOOST_CHECK((bignum1 <= reference) == (scriptnum1 <= rhs));
+    };
+    compare("self, script number", bignum1, scriptnum1);
+    compare("self, integer", bignum1, num1);
+    compare("other, script number", bignum2, scriptnum2);
+    compare("other, integer", bignum2, num2);
 }
 
 static void RunCreate(const int64_t& num)

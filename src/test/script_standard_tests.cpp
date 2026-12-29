@@ -22,18 +22,15 @@ BOOST_AUTO_TEST_CASE(dest_default_is_no_dest)
 
 BOOST_AUTO_TEST_CASE(script_standard_Solver_success)
 {
-    CKey keys[3];
     CPubKey pubkeys[3];
-    for (int i = 0; i < 3; i++) {
-        keys[i].MakeNewKey(true);
-        pubkeys[i] = keys[i].GetPubKey();
+    for (CPubKey& pubkey : pubkeys) {
+        pubkey = GenerateRandomKey().GetPubKey();
     }
 
     CScript s;
     std::vector<std::vector<unsigned char> > solutions;
 
     // TxoutType::PUBKEY
-    s.clear();
     s << ToByteVector(pubkeys[0]) << OP_CHECKSIG;
     BOOST_CHECK_EQUAL(Solver(s, solutions), TxoutType::PUBKEY);
     BOOST_CHECK_EQUAL(solutions.size(), 1U);
@@ -112,7 +109,6 @@ BOOST_AUTO_TEST_CASE(script_standard_Solver_failure)
     std::vector<std::vector<unsigned char> > solutions;
 
     // TxoutType::PUBKEY with incorrectly sized pubkey
-    s.clear();
     s << std::vector<unsigned char>(30, 0x01) << OP_CHECKSIG;
     BOOST_CHECK_EQUAL(Solver(s, solutions), TxoutType::NONSTANDARD);
 
@@ -171,7 +167,6 @@ BOOST_AUTO_TEST_CASE(script_standard_ExtractDestination)
     CTxDestination address;
 
     // TxoutType::PUBKEY
-    s.clear();
     s << ToByteVector(pubkey) << OP_CHECKSIG;
     BOOST_CHECK(!ExtractDestination(s, address));
     BOOST_CHECK(std::get<PubKeyDestination>(address) == PubKeyDestination(pubkey));
@@ -210,17 +205,14 @@ BOOST_AUTO_TEST_CASE(script_standard_ExtractDestination)
 
 BOOST_AUTO_TEST_CASE(script_standard_GetScriptFor_)
 {
-    CKey keys[3];
     CPubKey pubkeys[3];
-    for (int i = 0; i < 3; i++) {
-        keys[i].MakeNewKey(true);
-        pubkeys[i] = keys[i].GetPubKey();
+    for (CPubKey& pubkey : pubkeys) {
+        pubkey = GenerateRandomKey().GetPubKey();
     }
 
     CScript expected, result;
 
     // PKHash
-    expected.clear();
     expected << OP_DUP << OP_HASH160 << ToByteVector(PKHash(pubkeys[0])) << OP_EQUALVERIFY << OP_CHECKSIG;
     result = GetScriptForDestination(PKHash(pubkeys[0]));
     BOOST_CHECK(result == expected);
@@ -244,7 +236,6 @@ BOOST_AUTO_TEST_CASE(script_standard_GetScriptFor_)
     BOOST_CHECK(result == expected);
 
     // GetScriptForRawPubKey
-    expected.clear();
     expected << ToByteVector(pubkeys[0]) << OP_CHECKSIG;
     result = GetScriptForRawPubKey(pubkeys[0]);
     BOOST_CHECK(result == expected);

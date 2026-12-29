@@ -17,6 +17,7 @@
 #include <script/sign.h>
 #include <script/signingprovider.h>
 #include <script/solver.h>
+#include <span.h>
 #include <streams.h>
 #include <test/util/json.h>
 #include <test/util/random.h>
@@ -207,14 +208,14 @@ struct KeyData
     CKey key0, key0C, key1, key1C, key2, key2C;
     CPubKey pubkey0, pubkey0C, pubkey0H;
     CPubKey pubkey1, pubkey1C;
-    CPubKey pubkey2, pubkey2C;
+    CPubKey pubkey2C;
 
     KeyData()
     {
         key0.Set(vchKey0, vchKey0 + 32, false);
         key0C.Set(vchKey0, vchKey0 + 32, true);
         pubkey0 = key0.GetPubKey();
-        pubkey0H = key0.GetPubKey();
+        pubkey0H = pubkey0;
         pubkey0C = key0C.GetPubKey();
         *const_cast<unsigned char*>(pubkey0H.data()) = 0x06 | (pubkey0H[64] & 1);
 
@@ -225,7 +226,6 @@ struct KeyData
 
         key2.Set(vchKey2, vchKey2 + 32, false);
         key2C.Set(vchKey2, vchKey2 + 32, true);
-        pubkey2 = key2.GetPubKey();
         pubkey2C = key2C.GetPubKey();
     }
 };
@@ -286,24 +286,6 @@ public:
     {
         DoPush();
         spendTx.vin[0].scriptSig << num;
-        return *this;
-    }
-
-    [[maybe_unused]] TestBuilder& Push(const std::string& hex)
-    {
-        DoPush(ParseHex(hex));
-        return *this;
-    }
-
-    [[maybe_unused]] TestBuilder& Push(const uint256& hash)
-    {
-        DoPush(ToByteVector(hash));
-        return *this;
-    }
-
-    [[maybe_unused]] TestBuilder& Push(const CScript& script)
-    {
-         DoPush(std::vector<unsigned char>(script.begin(), script.end()));
         return *this;
     }
 
@@ -402,18 +384,6 @@ public:
         return comment;
     }
 };
-
-std::string JSONPrettyPrint(const UniValue& univalue)
-{
-    std::string ret = univalue.write(4);
-    // Workaround for libunivalue pretty printer, which puts a space between commas and newlines
-    size_t pos = 0;
-    while ((pos = ret.find(" \n", pos)) != std::string::npos) {
-        ret.replace(pos, 2, "\n");
-        pos++;
-    }
-    return ret;
-}
 } // namespace
 
 BOOST_AUTO_TEST_CASE(script_build)
@@ -861,9 +831,8 @@ BOOST_AUTO_TEST_CASE(script_build)
     {
         UniValue json_tests = read_json(json_tests::script_tests);
 
-        for (unsigned int idx = 0; idx < json_tests.size(); idx++) {
-            const UniValue& tv = json_tests[idx];
-            tests_set.insert(JSONPrettyPrint(tv.get_array()));
+        for (const UniValue& tv : json_tests.getValues()) {
+            tests_set.insert(tv.get_array().write(4));
         }
     }
 
@@ -872,7 +841,7 @@ BOOST_AUTO_TEST_CASE(script_build)
 #endif
     for (TestBuilder& test : tests) {
         test.Test();
-        std::string str = JSONPrettyPrint(test.GetJSON());
+        const std::string str = test.GetJSON().write(4);
 #ifdef UPDATE_JSON_TESTS
         strGen += str + ",\n";
 #else
@@ -908,10 +877,8 @@ BOOST_AUTO_TEST_CASE(script_json_test)
             }
             continue;
         }
-        std::string scriptSigString = test[0].get_str();
-        CScript scriptSig = ParseScript(scriptSigString);
-        std::string scriptPubKeyString = test[1].get_str();
-        CScript scriptPubKey = ParseScript(scriptPubKeyString);
+        CScript scriptSig = ParseScript(test[0].get_str());
+        CScript scriptPubKey = ParseScript(test[1].get_str());
         unsigned int scriptflags = ParseScriptFlags(test[2].get_str());
         int scriptError = ParseScriptError(test[3].get_str());
 
@@ -933,32 +900,26 @@ BOOST_AUTO_TEST_CASE(script_PushData)
     BOOST_CHECK(EvalScript(directStack, CScript(direct, direct + sizeof(direct)), SCRIPT_VERIFY_P2SH, BaseSignatureChecker(), SigVersion::BASE, &err));
     BOOST_CHECK_MESSAGE(err == SCRIPT_ERR_OK, ScriptErrorString(err));
 
-    std::vector<std::vector<unsigned char> > pushdata1Stack;
-    BOOST_CHECK(EvalScript(pushdata1Stack, CScript(pushdata1, pushdata1 + sizeof(pushdata1)), SCRIPT_VERIFY_P2SH, BaseSignatureChecker(), SigVersion::BASE, &err));
-    BOOST_CHECK(pushdata1Stack == directStack);
-    BOOST_CHECK_MESSAGE(err == SCRIPT_ERR_OK, ScriptErrorString(err));
-
-    std::vector<std::vector<unsigned char> > pushdata2Stack;
-    BOOST_CHECK(EvalScript(pushdata2Stack, CScript(pushdata2, pushdata2 + sizeof(pushdata2)), SCRIPT_VERIFY_P2SH, BaseSignatureChecker(), SigVersion::BASE, &err));
-    BOOST_CHECK(pushdata2Stack == directStack);
-    BOOST_CHECK_MESSAGE(err == SCRIPT_ERR_OK, ScriptErrorString(err));
-
-    std::vector<std::vector<unsigned char> > pushdata4Stack;
-    BOOST_CHECK(EvalScript(pushdata4Stack, CScript(pushdata4, pushdata4 + sizeof(pushdata4)), SCRIPT_VERIFY_P2SH, BaseSignatureChecker(), SigVersion::BASE, &err));
-    BOOST_CHECK(pushdata4Stack == directStack);
-    BOOST_CHECK_MESSAGE(err == SCRIPT_ERR_OK, ScriptErrorString(err));
+    for (const auto bytes : {Span{pushdata1}, Span{pushdata2}, Span{pushdata4}}) {
+        BOOST_TEST_INFO_SCOPE(GetOpName(static_cast<opcodetype>(bytes.front())));
+        std::vector<std::vector<unsigned char>> stack;
+        BOOST_CHECK(EvalScript(stack, CScript(bytes.begin(), bytes.end()), SCRIPT_VERIFY_P2SH, BaseSignatureChecker(),
+                               SigVersion::BASE, &err));
+        BOOST_CHECK(stack == directStack);
+        BOOST_CHECK_MESSAGE(err == SCRIPT_ERR_OK, ScriptErrorString(err));
+    }
 
     const std::vector<unsigned char> pushdata1_trunc{OP_PUSHDATA1, 1};
     const std::vector<unsigned char> pushdata2_trunc{OP_PUSHDATA2, 1, 0};
     const std::vector<unsigned char> pushdata4_trunc{OP_PUSHDATA4, 1, 0, 0, 0};
 
     std::vector<std::vector<unsigned char>> stack_ignore;
-    BOOST_CHECK(!EvalScript(stack_ignore, CScript(pushdata1_trunc.begin(), pushdata1_trunc.end()), SCRIPT_VERIFY_P2SH, BaseSignatureChecker(), SigVersion::BASE, &err));
-    BOOST_CHECK_EQUAL(err, SCRIPT_ERR_BAD_OPCODE);
-    BOOST_CHECK(!EvalScript(stack_ignore, CScript(pushdata2_trunc.begin(), pushdata2_trunc.end()), SCRIPT_VERIFY_P2SH, BaseSignatureChecker(), SigVersion::BASE, &err));
-    BOOST_CHECK_EQUAL(err, SCRIPT_ERR_BAD_OPCODE);
-    BOOST_CHECK(!EvalScript(stack_ignore, CScript(pushdata4_trunc.begin(), pushdata4_trunc.end()), SCRIPT_VERIFY_P2SH, BaseSignatureChecker(), SigVersion::BASE, &err));
-    BOOST_CHECK_EQUAL(err, SCRIPT_ERR_BAD_OPCODE);
+    for (const auto bytes : {Span{pushdata1_trunc}, Span{pushdata2_trunc}, Span{pushdata4_trunc}}) {
+        BOOST_TEST_INFO_SCOPE(GetOpName(static_cast<opcodetype>(bytes.front())));
+        BOOST_CHECK(!EvalScript(stack_ignore, CScript(bytes.begin(), bytes.end()), SCRIPT_VERIFY_P2SH,
+                                BaseSignatureChecker(), SigVersion::BASE, &err));
+        BOOST_CHECK_EQUAL(err, SCRIPT_ERR_BAD_OPCODE);
+    }
 }
 
 BOOST_AUTO_TEST_CASE(script_cltv_truncated)
@@ -995,14 +956,6 @@ sign_multisig(const CScript& scriptPubKey, const std::vector<CKey>& keys, const 
     }
     return result;
 }
-static CScript
-sign_multisig(const CScript& scriptPubKey, const CKey& key, const CTransaction& transaction)
-{
-    std::vector<CKey> keys;
-    keys.push_back(key);
-    return sign_multisig(scriptPubKey, keys, transaction);
-}
-
 BOOST_AUTO_TEST_CASE(script_CHECKMULTISIG12)
 {
     ScriptError err;
@@ -1016,18 +969,18 @@ BOOST_AUTO_TEST_CASE(script_CHECKMULTISIG12)
     const CTransaction txFrom12{BuildCreditingTransaction(scriptPubKey12)};
     CMutableTransaction txTo12 = BuildSpendingTransaction(CScript(), txFrom12);
 
-    CScript goodsig1 = sign_multisig(scriptPubKey12, key1, CTransaction(txTo12));
+    CScript goodsig1 = sign_multisig(scriptPubKey12, std::vector<CKey>{key1}, CTransaction(txTo12));
     BOOST_CHECK(VerifyScript(goodsig1, scriptPubKey12, gFlags, MutableTransactionSignatureChecker(&txTo12, 0, txFrom12.vout[0].nValue, MissingDataBehavior::ASSERT_FAIL), &err));
     BOOST_CHECK_MESSAGE(err == SCRIPT_ERR_OK, ScriptErrorString(err));
     txTo12.vout[0].nValue = 2;
     BOOST_CHECK(!VerifyScript(goodsig1, scriptPubKey12, gFlags, MutableTransactionSignatureChecker(&txTo12, 0, txFrom12.vout[0].nValue, MissingDataBehavior::ASSERT_FAIL), &err));
     BOOST_CHECK_MESSAGE(err == SCRIPT_ERR_EVAL_FALSE, ScriptErrorString(err));
 
-    CScript goodsig2 = sign_multisig(scriptPubKey12, key2, CTransaction(txTo12));
+    CScript goodsig2 = sign_multisig(scriptPubKey12, std::vector<CKey>{key2}, CTransaction(txTo12));
     BOOST_CHECK(VerifyScript(goodsig2, scriptPubKey12, gFlags, MutableTransactionSignatureChecker(&txTo12, 0, txFrom12.vout[0].nValue, MissingDataBehavior::ASSERT_FAIL), &err));
     BOOST_CHECK_MESSAGE(err == SCRIPT_ERR_OK, ScriptErrorString(err));
 
-    CScript badsig1 = sign_multisig(scriptPubKey12, key3, CTransaction(txTo12));
+    CScript badsig1 = sign_multisig(scriptPubKey12, std::vector<CKey>{key3}, CTransaction(txTo12));
     BOOST_CHECK(!VerifyScript(badsig1, scriptPubKey12, gFlags, MutableTransactionSignatureChecker(&txTo12, 0, txFrom12.vout[0].nValue, MissingDataBehavior::ASSERT_FAIL), &err));
     BOOST_CHECK_MESSAGE(err == SCRIPT_ERR_EVAL_FALSE, ScriptErrorString(err));
 }
@@ -1046,58 +999,25 @@ BOOST_AUTO_TEST_CASE(script_CHECKMULTISIG23)
     const CTransaction txFrom23{BuildCreditingTransaction(scriptPubKey23)};
     CMutableTransaction txTo23 = BuildSpendingTransaction(CScript(), txFrom23);
 
-    std::vector<CKey> keys;
-    keys.push_back(key1); keys.push_back(key2);
-    CScript goodsig1 = sign_multisig(scriptPubKey23, keys, CTransaction(txTo23));
-    BOOST_CHECK(VerifyScript(goodsig1, scriptPubKey23, gFlags, MutableTransactionSignatureChecker(&txTo23, 0, txFrom23.vout[0].nValue, MissingDataBehavior::ASSERT_FAIL), &err));
-    BOOST_CHECK_MESSAGE(err == SCRIPT_ERR_OK, ScriptErrorString(err));
+    const auto check = [&](const char* label, const std::vector<CKey>& keys, bool expected, ScriptError expected_error) {
+        BOOST_TEST_INFO_SCOPE(label);
+        const CScript sig = sign_multisig(scriptPubKey23, keys, CTransaction(txTo23));
+        BOOST_CHECK(VerifyScript(sig, scriptPubKey23, gFlags,
+                                 MutableTransactionSignatureChecker(&txTo23, 0, txFrom23.vout[0].nValue,
+                                                                    MissingDataBehavior::ASSERT_FAIL),
+                                 &err) == expected);
+        BOOST_CHECK_MESSAGE(err == expected_error, ScriptErrorString(err));
+    };
 
-    keys.clear();
-    keys.push_back(key1); keys.push_back(key3);
-    CScript goodsig2 = sign_multisig(scriptPubKey23, keys, CTransaction(txTo23));
-    BOOST_CHECK(VerifyScript(goodsig2, scriptPubKey23, gFlags, MutableTransactionSignatureChecker(&txTo23, 0, txFrom23.vout[0].nValue, MissingDataBehavior::ASSERT_FAIL), &err));
-    BOOST_CHECK_MESSAGE(err == SCRIPT_ERR_OK, ScriptErrorString(err));
-
-    keys.clear();
-    keys.push_back(key2); keys.push_back(key3);
-    CScript goodsig3 = sign_multisig(scriptPubKey23, keys, CTransaction(txTo23));
-    BOOST_CHECK(VerifyScript(goodsig3, scriptPubKey23, gFlags, MutableTransactionSignatureChecker(&txTo23, 0, txFrom23.vout[0].nValue, MissingDataBehavior::ASSERT_FAIL), &err));
-    BOOST_CHECK_MESSAGE(err == SCRIPT_ERR_OK, ScriptErrorString(err));
-
-    keys.clear();
-    keys.push_back(key2); keys.push_back(key2); // Can't reuse sig
-    CScript badsig1 = sign_multisig(scriptPubKey23, keys, CTransaction(txTo23));
-    BOOST_CHECK(!VerifyScript(badsig1, scriptPubKey23, gFlags, MutableTransactionSignatureChecker(&txTo23, 0, txFrom23.vout[0].nValue, MissingDataBehavior::ASSERT_FAIL), &err));
-    BOOST_CHECK_MESSAGE(err == SCRIPT_ERR_EVAL_FALSE, ScriptErrorString(err));
-
-    keys.clear();
-    keys.push_back(key2); keys.push_back(key1); // sigs must be in correct order
-    CScript badsig2 = sign_multisig(scriptPubKey23, keys, CTransaction(txTo23));
-    BOOST_CHECK(!VerifyScript(badsig2, scriptPubKey23, gFlags, MutableTransactionSignatureChecker(&txTo23, 0, txFrom23.vout[0].nValue, MissingDataBehavior::ASSERT_FAIL), &err));
-    BOOST_CHECK_MESSAGE(err == SCRIPT_ERR_EVAL_FALSE, ScriptErrorString(err));
-
-    keys.clear();
-    keys.push_back(key3); keys.push_back(key2); // sigs must be in correct order
-    CScript badsig3 = sign_multisig(scriptPubKey23, keys, CTransaction(txTo23));
-    BOOST_CHECK(!VerifyScript(badsig3, scriptPubKey23, gFlags, MutableTransactionSignatureChecker(&txTo23, 0, txFrom23.vout[0].nValue, MissingDataBehavior::ASSERT_FAIL), &err));
-    BOOST_CHECK_MESSAGE(err == SCRIPT_ERR_EVAL_FALSE, ScriptErrorString(err));
-
-    keys.clear();
-    keys.push_back(key4); keys.push_back(key2); // sigs must match pubkeys
-    CScript badsig4 = sign_multisig(scriptPubKey23, keys, CTransaction(txTo23));
-    BOOST_CHECK(!VerifyScript(badsig4, scriptPubKey23, gFlags, MutableTransactionSignatureChecker(&txTo23, 0, txFrom23.vout[0].nValue, MissingDataBehavior::ASSERT_FAIL), &err));
-    BOOST_CHECK_MESSAGE(err == SCRIPT_ERR_EVAL_FALSE, ScriptErrorString(err));
-
-    keys.clear();
-    keys.push_back(key1); keys.push_back(key4); // sigs must match pubkeys
-    CScript badsig5 = sign_multisig(scriptPubKey23, keys, CTransaction(txTo23));
-    BOOST_CHECK(!VerifyScript(badsig5, scriptPubKey23, gFlags, MutableTransactionSignatureChecker(&txTo23, 0, txFrom23.vout[0].nValue, MissingDataBehavior::ASSERT_FAIL), &err));
-    BOOST_CHECK_MESSAGE(err == SCRIPT_ERR_EVAL_FALSE, ScriptErrorString(err));
-
-    keys.clear(); // Must have signatures
-    CScript badsig6 = sign_multisig(scriptPubKey23, keys, CTransaction(txTo23));
-    BOOST_CHECK(!VerifyScript(badsig6, scriptPubKey23, gFlags, MutableTransactionSignatureChecker(&txTo23, 0, txFrom23.vout[0].nValue, MissingDataBehavior::ASSERT_FAIL), &err));
-    BOOST_CHECK_MESSAGE(err == SCRIPT_ERR_INVALID_STACK_OPERATION, ScriptErrorString(err));
+    check("goodsig1", {key1, key2}, true, SCRIPT_ERR_OK);
+    check("goodsig2", {key1, key3}, true, SCRIPT_ERR_OK);
+    check("goodsig3", {key2, key3}, true, SCRIPT_ERR_OK);
+    check("badsig1", {key2, key2}, false, SCRIPT_ERR_EVAL_FALSE);
+    check("badsig2", {key2, key1}, false, SCRIPT_ERR_EVAL_FALSE);
+    check("badsig3", {key3, key2}, false, SCRIPT_ERR_EVAL_FALSE);
+    check("badsig4", {key4, key2}, false, SCRIPT_ERR_EVAL_FALSE);
+    check("badsig5", {key1, key4}, false, SCRIPT_ERR_EVAL_FALSE);
+    check("badsig6", {}, false, SCRIPT_ERR_INVALID_STACK_OPERATION);
 }
 
 /* Wrapper around ProduceSignature to combine two scriptsigs */
@@ -1127,25 +1047,26 @@ BOOST_AUTO_TEST_CASE(script_combineSigs)
     CMutableTransaction txFrom = BuildCreditingTransaction(GetScriptForDestination(PKHash(keys[0].GetPubKey())));
     CMutableTransaction txTo = BuildSpendingTransaction(CScript(), CTransaction(txFrom));
     CScript& scriptPubKey = txFrom.vout[0].scriptPubKey;
-    SignatureData scriptSig;
 
     SignatureData empty;
     SignatureData combined = CombineSignatures(txFrom.vout[0], txTo, empty, empty);
     BOOST_CHECK(combined.scriptSig.empty());
 
-    // Single signature case:
-    SignatureData dummy;
-    BOOST_CHECK(SignSignature(keystore, CTransaction(txFrom), txTo, 0, SIGHASH_ALL, dummy)); // changes scriptSig
-    scriptSig = DataFromTransaction(txTo, 0, txFrom.vout[0]);
-    combined = CombineSignatures(txFrom.vout[0], txTo, scriptSig, empty);
-    BOOST_CHECK(combined.scriptSig == scriptSig.scriptSig);
-    combined = CombineSignatures(txFrom.vout[0], txTo, empty, scriptSig);
-    BOOST_CHECK(combined.scriptSig == scriptSig.scriptSig);
-    SignatureData scriptSigCopy = scriptSig;
+    const auto sign_and_check_empty = [&](const char* label) {
+        BOOST_TEST_INFO_SCOPE(label);
+        SignatureData dummy;
+        BOOST_CHECK(SignSignature(keystore, CTransaction(txFrom), txTo, 0, SIGHASH_ALL, dummy));
+        SignatureData sig = DataFromTransaction(txTo, 0, txFrom.vout[0]);
+        BOOST_CHECK(CombineSignatures(txFrom.vout[0], txTo, sig, empty).scriptSig == sig.scriptSig);
+        BOOST_CHECK(CombineSignatures(txFrom.vout[0], txTo, empty, sig).scriptSig == sig.scriptSig);
+        return sig;
+    };
+
+    SignatureData scriptSigCopy = sign_and_check_empty("single signature");
     // Signing again will give a different, valid signature:
     SignatureData dummy_b;
     BOOST_CHECK(SignSignature(keystore, CTransaction(txFrom), txTo, 0, SIGHASH_ALL, dummy_b));
-    scriptSig = DataFromTransaction(txTo, 0, txFrom.vout[0]);
+    SignatureData scriptSig = DataFromTransaction(txTo, 0, txFrom.vout[0]);
     combined = CombineSignatures(txFrom.vout[0], txTo, scriptSigCopy, scriptSig);
     BOOST_CHECK(combined.scriptSig == scriptSigCopy.scriptSig || combined.scriptSig == scriptSig.scriptSig);
 
@@ -1153,14 +1074,7 @@ BOOST_AUTO_TEST_CASE(script_combineSigs)
     CScript pkSingle; pkSingle << ToByteVector(keys[0].GetPubKey()) << OP_CHECKSIG;
     BOOST_CHECK(keystore.AddCScript(pkSingle));
     scriptPubKey = GetScriptForDestination(ScriptHash(pkSingle));
-    SignatureData dummy_c;
-    BOOST_CHECK(SignSignature(keystore, CTransaction(txFrom), txTo, 0, SIGHASH_ALL, dummy_c));
-    scriptSig = DataFromTransaction(txTo, 0, txFrom.vout[0]);
-    combined = CombineSignatures(txFrom.vout[0], txTo, scriptSig, empty);
-    BOOST_CHECK(combined.scriptSig == scriptSig.scriptSig);
-    combined = CombineSignatures(txFrom.vout[0], txTo, empty, scriptSig);
-    BOOST_CHECK(combined.scriptSig == scriptSig.scriptSig);
-    scriptSigCopy = scriptSig;
+    scriptSigCopy = sign_and_check_empty("P2SH single signature");
     SignatureData dummy_d;
     BOOST_CHECK(SignSignature(keystore, CTransaction(txFrom), txTo, 0, SIGHASH_ALL, dummy_d));
     scriptSig = DataFromTransaction(txTo, 0, txFrom.vout[0]);
@@ -1170,13 +1084,7 @@ BOOST_AUTO_TEST_CASE(script_combineSigs)
     // Hardest case:  Multisig 2-of-3
     scriptPubKey = GetScriptForMultisig(2, pubkeys);
     BOOST_CHECK(keystore.AddCScript(scriptPubKey));
-    SignatureData dummy_e;
-    BOOST_CHECK(SignSignature(keystore, CTransaction(txFrom), txTo, 0, SIGHASH_ALL, dummy_e));
-    scriptSig = DataFromTransaction(txTo, 0, txFrom.vout[0]);
-    combined = CombineSignatures(txFrom.vout[0], txTo, scriptSig, empty);
-    BOOST_CHECK(combined.scriptSig == scriptSig.scriptSig);
-    combined = CombineSignatures(txFrom.vout[0], txTo, empty, scriptSig);
-    BOOST_CHECK(combined.scriptSig == scriptSig.scriptSig);
+    sign_and_check_empty("2-of-3 multisig");
 
     // A couple of partially-signed versions:
     std::vector<unsigned char> sig1;
@@ -1194,11 +1102,6 @@ BOOST_AUTO_TEST_CASE(script_combineSigs)
 
     // Not fussy about order (or even existence) of placeholders or signatures:
     CScript partial1a = CScript() << OP_0 << sig1 << OP_0;
-    CScript partial1b = CScript() << OP_0 << OP_0 << sig1;
-    CScript partial2a = CScript() << OP_0 << sig2;
-    CScript partial2b = CScript() << sig2 << OP_0;
-    CScript partial3a = CScript() << sig3;
-    CScript partial3b = CScript() << OP_0 << OP_0 << sig3;
     CScript partial3c = CScript() << OP_0 << sig3 << OP_0;
     CScript complete12 = CScript() << OP_0 << sig1 << sig2;
     CScript complete13 = CScript() << OP_0 << sig1 << sig3;
@@ -1269,25 +1172,21 @@ BOOST_AUTO_TEST_CASE(script_GetScriptAsm)
 
     std::string derSig("304502207fa7a6d1e0ee81132a269ad84e68d695483745cde8b541e3bf630749894e342a022100c1f7ab20e13e22fb95281a870f3dcf38d782e53023ee313d741ad0cfbc0c5090");
     std::string pubKey("03b0da749730dc9b4b1f4a14d6902877a92541f5368778853d9c4a0cb7802dcfb2");
-    std::vector<unsigned char> vchPubKey = ToByteVector(ParseHex(pubKey));
-
-    BOOST_CHECK_EQUAL(derSig + "00 " + pubKey, ScriptToAsmStr(CScript() << ToByteVector(ParseHex(derSig + "00")) << vchPubKey, true));
-    BOOST_CHECK_EQUAL(derSig + "80 " + pubKey, ScriptToAsmStr(CScript() << ToByteVector(ParseHex(derSig + "80")) << vchPubKey, true));
-    BOOST_CHECK_EQUAL(derSig + "[ALL] " + pubKey, ScriptToAsmStr(CScript() << ToByteVector(ParseHex(derSig + "01")) << vchPubKey, true));
-    BOOST_CHECK_EQUAL(derSig + "[NONE] " + pubKey, ScriptToAsmStr(CScript() << ToByteVector(ParseHex(derSig + "02")) << vchPubKey, true));
-    BOOST_CHECK_EQUAL(derSig + "[SINGLE] " + pubKey, ScriptToAsmStr(CScript() << ToByteVector(ParseHex(derSig + "03")) << vchPubKey, true));
-    BOOST_CHECK_EQUAL(derSig + "[ALL|ANYONECANPAY] " + pubKey, ScriptToAsmStr(CScript() << ToByteVector(ParseHex(derSig + "81")) << vchPubKey, true));
-    BOOST_CHECK_EQUAL(derSig + "[NONE|ANYONECANPAY] " + pubKey, ScriptToAsmStr(CScript() << ToByteVector(ParseHex(derSig + "82")) << vchPubKey, true));
-    BOOST_CHECK_EQUAL(derSig + "[SINGLE|ANYONECANPAY] " + pubKey, ScriptToAsmStr(CScript() << ToByteVector(ParseHex(derSig + "83")) << vchPubKey, true));
-
-    BOOST_CHECK_EQUAL(derSig + "00 " + pubKey, ScriptToAsmStr(CScript() << ToByteVector(ParseHex(derSig + "00")) << vchPubKey));
-    BOOST_CHECK_EQUAL(derSig + "80 " + pubKey, ScriptToAsmStr(CScript() << ToByteVector(ParseHex(derSig + "80")) << vchPubKey));
-    BOOST_CHECK_EQUAL(derSig + "01 " + pubKey, ScriptToAsmStr(CScript() << ToByteVector(ParseHex(derSig + "01")) << vchPubKey));
-    BOOST_CHECK_EQUAL(derSig + "02 " + pubKey, ScriptToAsmStr(CScript() << ToByteVector(ParseHex(derSig + "02")) << vchPubKey));
-    BOOST_CHECK_EQUAL(derSig + "03 " + pubKey, ScriptToAsmStr(CScript() << ToByteVector(ParseHex(derSig + "03")) << vchPubKey));
-    BOOST_CHECK_EQUAL(derSig + "81 " + pubKey, ScriptToAsmStr(CScript() << ToByteVector(ParseHex(derSig + "81")) << vchPubKey));
-    BOOST_CHECK_EQUAL(derSig + "82 " + pubKey, ScriptToAsmStr(CScript() << ToByteVector(ParseHex(derSig + "82")) << vchPubKey));
-    BOOST_CHECK_EQUAL(derSig + "83 " + pubKey, ScriptToAsmStr(CScript() << ToByteVector(ParseHex(derSig + "83")) << vchPubKey));
+    const auto vchPubKey = ParseHex(pubKey);
+    const auto check_suffix = [&](const char* suffix, const char* decoded) {
+        BOOST_TEST_INFO_SCOPE("suffix = " << suffix);
+        const CScript script = CScript() << ParseHex(derSig + suffix) << vchPubKey;
+        BOOST_CHECK_EQUAL(derSig + decoded + " " + pubKey, ScriptToAsmStr(script, true));
+        BOOST_CHECK_EQUAL(derSig + suffix + " " + pubKey, ScriptToAsmStr(script));
+    };
+    check_suffix("00", "00");
+    check_suffix("80", "80");
+    check_suffix("01", "[ALL]");
+    check_suffix("02", "[NONE]");
+    check_suffix("03", "[SINGLE]");
+    check_suffix("81", "[ALL|ANYONECANPAY]");
+    check_suffix("82", "[NONE|ANYONECANPAY]");
+    check_suffix("83", "[SINGLE|ANYONECANPAY]");
 }
 
 static CScript
@@ -1299,111 +1198,36 @@ ScriptFromHex(const char* hex)
 
 BOOST_AUTO_TEST_CASE(script_FindAndDelete)
 {
-    // Exercise the FindAndDelete functionality
-    CScript s;
-    CScript d;
-    CScript expect;
+    const auto check = [](const char* label, CScript script, const CScript& deletion, const CScript& expected, int count) {
+        BOOST_TEST_INFO_SCOPE(label);
+        BOOST_CHECK_EQUAL(FindAndDelete(script, deletion), count);
+        BOOST_CHECK(script == expected);
+    };
 
-    s = CScript() << OP_1 << OP_2;
-    d = CScript(); // delete nothing should be a no-op
-    expect = s;
-    BOOST_CHECK_EQUAL(FindAndDelete(s, d), 0);
-    BOOST_CHECK(s == expect);
-
-    s = CScript() << OP_1 << OP_2 << OP_3;
-    d = CScript() << OP_2;
-    expect = CScript() << OP_1 << OP_3;
-    BOOST_CHECK_EQUAL(FindAndDelete(s, d), 1);
-    BOOST_CHECK(s == expect);
-
-    s = CScript() << OP_3 << OP_1 << OP_3 << OP_3 << OP_4 << OP_3;
-    d = CScript() << OP_3;
-    expect = CScript() << OP_1 << OP_4;
-    BOOST_CHECK_EQUAL(FindAndDelete(s, d), 4);
-    BOOST_CHECK(s == expect);
-
-    s = ScriptFromHex("0302ff03"); // PUSH 0x02ff03 onto stack
-    d = ScriptFromHex("0302ff03");
-    expect = CScript();
-    BOOST_CHECK_EQUAL(FindAndDelete(s, d), 1);
-    BOOST_CHECK(s == expect);
-
-    s = ScriptFromHex("0302ff030302ff03"); // PUSH 0x2ff03 PUSH 0x2ff03
-    d = ScriptFromHex("0302ff03");
-    expect = CScript();
-    BOOST_CHECK_EQUAL(FindAndDelete(s, d), 2);
-    BOOST_CHECK(s == expect);
-
-    s = ScriptFromHex("0302ff030302ff03");
-    d = ScriptFromHex("02");
-    expect = s; // FindAndDelete matches entire opcodes
-    BOOST_CHECK_EQUAL(FindAndDelete(s, d), 0);
-    BOOST_CHECK(s == expect);
-
-    s = ScriptFromHex("0302ff030302ff03");
-    d = ScriptFromHex("ff");
-    expect = s;
-    BOOST_CHECK_EQUAL(FindAndDelete(s, d), 0);
-    BOOST_CHECK(s == expect);
-
-    // This is an odd edge case: strip of the push-three-bytes
-    // prefix, leaving 02ff03 which is push-two-bytes:
-    s = ScriptFromHex("0302ff030302ff03");
-    d = ScriptFromHex("03");
-    expect = CScript() << ParseHex("ff03") << ParseHex("ff03");
-    BOOST_CHECK_EQUAL(FindAndDelete(s, d), 2);
-    BOOST_CHECK(s == expect);
-
-    // Byte sequence that spans multiple opcodes:
-    s = ScriptFromHex("02feed5169"); // PUSH(0xfeed) OP_1 OP_VERIFY
-    d = ScriptFromHex("feed51");
-    expect = s;
-    BOOST_CHECK_EQUAL(FindAndDelete(s, d), 0); // doesn't match 'inside' opcodes
-    BOOST_CHECK(s == expect);
-
-    s = ScriptFromHex("02feed5169"); // PUSH(0xfeed) OP_1 OP_VERIFY
-    d = ScriptFromHex("02feed51");
-    expect = ScriptFromHex("69");
-    BOOST_CHECK_EQUAL(FindAndDelete(s, d), 1);
-    BOOST_CHECK(s == expect);
-
-    s = ScriptFromHex("516902feed5169");
-    d = ScriptFromHex("feed51");
-    expect = s;
-    BOOST_CHECK_EQUAL(FindAndDelete(s, d), 0);
-    BOOST_CHECK(s == expect);
-
-    s = ScriptFromHex("516902feed5169");
-    d = ScriptFromHex("02feed51");
-    expect = ScriptFromHex("516969");
-    BOOST_CHECK_EQUAL(FindAndDelete(s, d), 1);
-    BOOST_CHECK(s == expect);
-
-    s = CScript() << OP_0 << OP_0 << OP_1 << OP_1;
-    d = CScript() << OP_0 << OP_1;
-    expect = CScript() << OP_0 << OP_1; // FindAndDelete is single-pass
-    BOOST_CHECK_EQUAL(FindAndDelete(s, d), 1);
-    BOOST_CHECK(s == expect);
-
-    s = CScript() << OP_0 << OP_0 << OP_1 << OP_0 << OP_1 << OP_1;
-    d = CScript() << OP_0 << OP_1;
-    expect = CScript() << OP_0 << OP_1; // FindAndDelete is single-pass
-    BOOST_CHECK_EQUAL(FindAndDelete(s, d), 2);
-    BOOST_CHECK(s == expect);
-
-    // Another weird edge case:
-    // End with invalid push (not enough data)...
-    s = ScriptFromHex("0003feed");
-    d = ScriptFromHex("03feed"); // ... can remove the invalid push
-    expect = ScriptFromHex("00");
-    BOOST_CHECK_EQUAL(FindAndDelete(s, d), 1);
-    BOOST_CHECK(s == expect);
-
-    s = ScriptFromHex("0003feed");
-    d = ScriptFromHex("00");
-    expect = ScriptFromHex("03feed");
-    BOOST_CHECK_EQUAL(FindAndDelete(s, d), 1);
-    BOOST_CHECK(s == expect);
+    check("delete nothing", CScript() << OP_1 << OP_2, CScript(), CScript() << OP_1 << OP_2, 0);
+    check("delete OP_2", CScript() << OP_1 << OP_2 << OP_3, CScript() << OP_2, CScript() << OP_1 << OP_3, 1);
+    check("delete repeated OP_3", CScript() << OP_3 << OP_1 << OP_3 << OP_3 << OP_4 << OP_3, CScript() << OP_3,
+          CScript() << OP_1 << OP_4, 4);
+    check("delete pushed bytes", ScriptFromHex("0302ff03"), ScriptFromHex("0302ff03"), CScript(), 1);
+    check("delete repeated pushes", ScriptFromHex("0302ff030302ff03"), ScriptFromHex("0302ff03"), CScript(), 2);
+    check("match complete opcodes", ScriptFromHex("0302ff030302ff03"), ScriptFromHex("02"),
+          ScriptFromHex("0302ff030302ff03"), 0);
+    check("match complete opcodes only", ScriptFromHex("0302ff030302ff03"), ScriptFromHex("ff"),
+          ScriptFromHex("0302ff030302ff03"), 0);
+    check("strip push prefix", ScriptFromHex("0302ff030302ff03"), ScriptFromHex("03"),
+          CScript() << ParseHex("ff03") << ParseHex("ff03"), 2);
+    check("span opcodes", ScriptFromHex("02feed5169"), ScriptFromHex("feed51"), ScriptFromHex("02feed5169"), 0);
+    check("remove spanning push", ScriptFromHex("02feed5169"), ScriptFromHex("02feed51"), ScriptFromHex("69"), 1);
+    check("span opcodes later", ScriptFromHex("516902feed5169"), ScriptFromHex("feed51"),
+          ScriptFromHex("516902feed5169"), 0);
+    check("remove later spanning push", ScriptFromHex("516902feed5169"), ScriptFromHex("02feed51"),
+          ScriptFromHex("516969"), 1);
+    check("single pass one", CScript() << OP_0 << OP_0 << OP_1 << OP_1, CScript() << OP_0 << OP_1,
+          CScript() << OP_0 << OP_1, 1);
+    check("single pass two", CScript() << OP_0 << OP_0 << OP_1 << OP_0 << OP_1 << OP_1, CScript() << OP_0 << OP_1,
+          CScript() << OP_0 << OP_1, 2);
+    check("remove invalid push", ScriptFromHex("0003feed"), ScriptFromHex("03feed"), ScriptFromHex("00"), 1);
+    check("remove prefix from invalid push", ScriptFromHex("0003feed"), ScriptFromHex("00"), ScriptFromHex("03feed"), 1);
 }
 
 BOOST_AUTO_TEST_CASE(script_HasValidOps)
@@ -1495,11 +1319,7 @@ BOOST_AUTO_TEST_CASE(dashconsensus_verify_script_tx_serialization)
     int nIn = 0;
 
     CScript scriptPubKey;
-    CScript scriptSig;
-
     scriptPubKey << OP_EQUAL;
-    CTransaction creditTx{BuildCreditingTransaction(scriptPubKey)};
-    CTransaction spendTx{BuildSpendingTransaction(scriptSig, creditTx)};
 
     DataStream stream;
     stream << 0xffffffff;

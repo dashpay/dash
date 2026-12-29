@@ -11,7 +11,6 @@ BOOST_FIXTURE_TEST_SUITE(script_p2pkh_tests, BasicTestingSetup)
 
 BOOST_AUTO_TEST_CASE(IsPayToPublicKeyHash)
 {
-    // Test CScript::IsPayToPublicKeyHash()
     uint160 dummy;
     CScript p2pkh;
     p2pkh << OP_DUP << OP_HASH160 << ToByteVector(dummy) << OP_EQUALVERIFY << OP_CHECKSIG;
