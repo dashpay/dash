@@ -541,7 +541,15 @@ def verify_published_handler(args: argparse.Namespace) -> ReturnCode:
             return ReturnCode.BINARY_DOWNLOAD_FAILED
 
         signature_file = binary_filename + ".asc"
-        download_with_wget(HOST1 + remote_dir + signature_file, signature_file)
+        success, output = download_with_wget(
+            HOST1 + remote_dir + signature_file, signature_file)
+
+        if not success:
+            log.error(
+                f"failed to download {signature_file}\n"
+                f"wget output:\n{indent(output)}")
+            return ReturnCode.BINARY_DOWNLOAD_FAILED
+
         retval, output = verify_signature_with_gpg(signature_file)
         if retval != 0:
             log.critical(
