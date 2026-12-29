@@ -70,11 +70,10 @@ void BLS24_VerifyPossession(benchmark::Bench& bench)
 {
     FastRandomContext rng{uint256{4}};
     const Secret secret{RandomSecret(rng)};
-    const uint256 m_pop{rng.rand256()};
     const bls24::G2 pk{bls24::PublicKeyOf(secret.data())};
-    const bls24::G1 proof{bls24::ProvePossession(secret.data(), m_pop)};
+    const bls24::G1 proof{bls24::ProvePossession(secret.data())};
     bench.run([&] {
-        const bool ok{bls24::VerifyPossession(pk, proof, m_pop)};
+        const bool ok{bls24::VerifyPossession(pk, proof)};
         assert(ok);
     });
 }
