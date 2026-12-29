@@ -4,6 +4,9 @@
 
 #include <test/fuzz/util/descriptor.h>
 
+#include <mldsa/mldsa65.h>
+#include <slhdsa/slhdsa128s.h>
+
 #include <ranges>
 #include <stack>
 
@@ -13,6 +16,9 @@ void MockedDescriptorConverter::Init() {
     // Generate keys of all kinds and store them in the keys array.
     for (size_t i{0}; i < TOTAL_KEYS_GENERATED; i++) {
         key_data[31] = std::byte(i);
+
+        const size_t pq_key_size{i % 2 == 0 ? slhdsa128s::PUBLIC_KEY_SIZE : mldsa65::PUBLIC_KEY_SIZE};
+        pq_keys_str[i] = HexStr(std::vector<uint8_t>(pq_key_size, i));
 
         // If this is a "raw" key, generate a normal privkey. Otherwise generate
         // an extended one.
@@ -53,12 +59,12 @@ std::optional<std::string> MockedDescriptorConverter::GetDescriptor(std::string_
     std::string desc;
     desc.reserve(mocked_desc.size());
 
-    // Replace all occurrences of '%' followed by two hex characters with the corresponding key.
+    // Replace all occurrences of '%' or '$' followed by two hex characters with the corresponding key.
     for (size_t i = 0; i < mocked_desc.size();) {
-        if (mocked_desc[i] == '%') {
+        if (mocked_desc[i] == '%' || mocked_desc[i] == '$') {
             if (i + 3 >= mocked_desc.size()) return {};
             if (const auto idx = IdxFromHex(mocked_desc.substr(i + 1, 2))) {
-                desc += keys_str[*idx];
+                desc += (mocked_desc[i] == '%' ? keys_str : pq_keys_str)[*idx];
                 i += 3;
             } else {
                 return {};

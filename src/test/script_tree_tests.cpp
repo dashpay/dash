@@ -2,11 +2,13 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+#include <addresstype.h>
 #include <consensus/amount.h>
 #include <crypto/sha256.h>
 #include <primitives/transaction.h>
 #include <script/interpreter.h>
 #include <script/script.h>
+#include <script/signingprovider.h>
 #include <span.h>
 #include <test/util/setup_common.h>
 #include <uint256.h>
@@ -145,6 +147,14 @@ BOOST_AUTO_TEST_CASE(leaves_branches_and_roots)
     BOOST_CHECK(ComputeTapbranchHash(hash_a, hash_a) != root_ab);
     BOOST_CHECK_EQUAL(HexStr(RootScript(root_ab)), "5220" + HexStr(root_ab));
     BOOST_CHECK(RootScript(root_ab).IsPayToMerkleRoot());
+
+    // The builder gives the root and the control blocks of the vectors
+    auto builder{ScriptTreeBuilder{}.Add(1, leaf_a, PQ_LEAF_VERSION).Add(1, leaf_b, PQ_LEAF_VERSION)};
+    BOOST_CHECK(builder.GetOutput() == PQMerkleRoot{root_ab});
+    auto spend_data{builder.GetSpendData()};
+    using control_set = decltype(ScriptTreeSpendData::scripts)::mapped_type;
+    BOOST_CHECK((spend_data.scripts[{leaf_a, PQ_LEAF_VERSION}] == control_set{Control(hash_b)}));
+    BOOST_CHECK((spend_data.scripts[{leaf_b, PQ_LEAF_VERSION}] == control_set{Control(hash_a)}));
 
     // The root a control block leads to: a one-leaf tree is its leaf, a path folds in each node
     BOOST_CHECK(ComputeScriptTreeRoot(valtype{0xd1}, hash_a) == hash_a);

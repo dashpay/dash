@@ -6,12 +6,15 @@
 #include <key_io.h>
 #include <pubkey.h>
 #include <script/descriptor.h>
+#include <script/interpreter.h>
 #include <script/sign.h>
+#include <script/signingprovider.h>
 #include <test/util/setup_common.h>
 #include <util/strencodings.h>
 
 #include <boost/test/unit_test.hpp>
 
+#include <algorithm>
 #include <array>
 #include <optional>
 #include <string>
@@ -665,6 +668,142 @@ BOOST_AUTO_TEST_CASE(descriptor_test)
     // Same for hash256
     Check("sh(and_v(v:hash256(ae253ca2a54debcac7ecf414f6734f48c56421a08bb59182ff9f39a6fffdb588),pk(xprvA1RpRA33e1JQ7ifknakTFpgNXPmW2YvmhqLQYMmrj4xJXXWYpDPS3xz7iAxn8L39njGVyuoseXzU6rcxFLJ8HFsTjSyQbLYnMpCqE2VbFWc)))", "sh(and_v(v:hash256(ae253ca2a54debcac7ecf414f6734f48c56421a08bb59182ff9f39a6fffdb588),pk(xpub6ERApfZwUNrhLCkDtcHTcxd75RbzS1ed54G1LkBUHQVHQKqhMkhgbmJbZRkrgZw4koxb5JaHWkY4ALHY2grBGRjaDMzQLcgJvLJuZZvRcEL)))", "sh(and_v(v:hash256(ae253ca2a54debcac7ecf414f6734f48c56421a08bb59182ff9f39a6fffdb588),pk(xpub6ERApfZwUNrhLCkDtcHTcxd75RbzS1ed54G1LkBUHQVHQKqhMkhgbmJbZRkrgZw4koxb5JaHWkY4ALHY2grBGRjaDMzQLcgJvLJuZZvRcEL)))", SIGNABLE_FAILS, {{"a91462d7c2502aa2c9d63f2dd353f7a85849ffcc18e887"}}, OutputType::LEGACY, {{}}, /*spender_nlocktime=*/0, /*spender_nsequence=*/CTxIn::SEQUENCE_FINAL, {});
     Check("sh(and_v(v:hash256(ae253ca2a54debcac7ecf414f6734f48c56421a08bb59182ff9f39a6fffdb588),pk(xprvA1RpRA33e1JQ7ifknakTFpgNXPmW2YvmhqLQYMmrj4xJXXWYpDPS3xz7iAxn8L39njGVyuoseXzU6rcxFLJ8HFsTjSyQbLYnMpCqE2VbFWc)))", "sh(and_v(v:hash256(ae253ca2a54debcac7ecf414f6734f48c56421a08bb59182ff9f39a6fffdb588),pk(xpub6ERApfZwUNrhLCkDtcHTcxd75RbzS1ed54G1LkBUHQVHQKqhMkhgbmJbZRkrgZw4koxb5JaHWkY4ALHY2grBGRjaDMzQLcgJvLJuZZvRcEL)))", "sh(and_v(v:hash256(ae253ca2a54debcac7ecf414f6734f48c56421a08bb59182ff9f39a6fffdb588),pk(xpub6ERApfZwUNrhLCkDtcHTcxd75RbzS1ed54G1LkBUHQVHQKqhMkhgbmJbZRkrgZw4koxb5JaHWkY4ALHY2grBGRjaDMzQLcgJvLJuZZvRcEL)))", SIGNABLE, {{"a91462d7c2502aa2c9d63f2dd353f7a85849ffcc18e887"}}, OutputType::LEGACY, {{}}, /*spender_nlocktime=*/0, /*spender_nsequence=*/CTxIn::SEQUENCE_FINAL, {{ParseHex("ae253ca2a54debcac7ecf414f6734f48c56421a08bb59182ff9f39a6fffdb588"), ParseHex("000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f")}});
+}
+
+namespace {
+const std::string LEAF_A{"slhdsa128s(" + std::string(64, 'a') + ")"};
+const std::string LEAF_B{"slhdsa128s(" + std::string(64, 'b') + ")"};
+const std::string LEAF_MLDSA{"mldsa65(" + std::string(2 * 1952, 'c') + ")"};
+
+CScript ScriptOf(const Descriptor& desc, FlatSigningProvider& out)
+{
+    std::vector<CScript> scripts;
+    BOOST_REQUIRE(desc.Expand(/*pos=*/0, DUMMY_SIGNING_PROVIDER, scripts, out));
+    BOOST_REQUIRE_EQUAL(scripts.size(), 1U);
+    return scripts[0];
+}
+
+/** Parse and expand mr(tree), and infer it again from its script and spend data */
+void CheckTree(const std::string& tree)
+{
+    const std::string str{"mr(" + tree + ")"};
+    FlatSigningProvider keys, provider, unused;
+    std::string error;
+    const auto desc{Parse(str, keys, error)};
+    BOOST_REQUIRE_MESSAGE(desc, tree + ": " + error);
+    BOOST_CHECK(EqualDescriptor(desc->ToString(), str));
+    const CScript script{ScriptOf(*desc, provider)};
+    BOOST_CHECK(script.IsPayToMerkleRoot());
+
+    const PQMerkleRoot output{uint256{Span{script}.subspan(2)}};
+    ScriptTreeSpendData spend_data;
+    BOOST_REQUIRE(provider.GetScriptTreeSpendData(output, spend_data));
+    for (const auto& [leaf, controls] : spend_data.scripts) {
+        BOOST_CHECK_EQUAL(leaf.second, PQ_LEAF_VERSION);
+        for (const auto& control : controls) {
+            BOOST_CHECK_EQUAL(control[0], PQ_LEAF_VERSION | 1);
+            BOOST_CHECK(PQMerkleRoot{ComputeScriptTreeRoot(control, ComputeTapleafHash(PQ_LEAF_VERSION, leaf.first))} == output);
+        }
+    }
+
+    const auto inferred{InferDescriptor(script, provider)};
+    BOOST_CHECK_MESSAGE(inferred->IsSolvable(), tree);
+    const std::string again{inferred->ToString()};
+    BOOST_CHECK_EQUAL(again.size(), desc->ToString().size());
+    const auto parsed_again{Parse(again, keys, error)};
+    BOOST_REQUIRE_MESSAGE(parsed_again, error);
+    BOOST_CHECK(ScriptOf(*parsed_again, unused) == script);
+}
+} // namespace
+
+BOOST_AUTO_TEST_CASE(descriptor_script_tree)
+{
+    FlatSigningProvider keys;
+    std::string error, str;
+    const auto desc{Parse("mr({" + LEAF_MLDSA + "," + LEAF_A + "})", keys, error)};
+    BOOST_REQUIRE_MESSAGE(desc, error);
+    BOOST_CHECK(desc->IsSolvable() && desc->IsSingleType() && !desc->IsRange());
+    BOOST_CHECK(desc->ToNormalizedString(DUMMY_SIGNING_PROVIDER, str));
+    BOOST_CHECK_EQUAL(str, desc->ToString());
+    BOOST_CHECK(!desc->ToPrivateString(keys, str));
+    // Without an estimate the wallet does not fund a spend, rather than with a fee that is too low
+    BOOST_CHECK(!desc->MaxSatisfactionWeight(/*use_max_sig=*/true));
+
+    FlatSigningProvider provider;
+    const CScript script{ScriptOf(*desc, provider)};
+    BOOST_CHECK_EQUAL(script.size(), *desc->ScriptSize());
+    std::vector<CScript> cached_scripts;
+    FlatSigningProvider cached;
+    BOOST_CHECK(desc->ExpandFromCache(/*pos=*/0, DescriptorCache{}, cached_scripts, cached));
+    BOOST_CHECK(cached_scripts == std::vector{script});
+
+    // Every kind of provider hands on the tree; without it the output is only an address
+    BOOST_CHECK(InferDescriptor(script, HidingSigningProvider{&provider, /*hide_secret=*/true, /*hide_origin=*/true})->IsSolvable());
+    MultiSigningProvider multi;
+    multi.AddProvider(std::make_unique<FlatSigningProvider>());
+    BOOST_CHECK_EQUAL(InferDescriptor(script, multi)->ToString().substr(0, 5), "addr(");
+    multi.AddProvider(std::make_unique<FlatSigningProvider>(FlatSigningProvider{}.Merge(FlatSigningProvider{provider})));
+    BOOST_CHECK(InferDescriptor(script, multi)->IsSolvable());
+
+    // Every tree of up to five leaves with two different scripts, repeated subtrees among them
+    std::vector<std::vector<std::string>> trees{{}, {LEAF_A, LEAF_B}, {}, {}, {}, {}};
+    for (size_t size{2}; size < trees.size(); ++size) {
+        for (size_t left{1}; left < size; ++left) {
+            for (const auto& a : trees[left]) {
+                for (const auto& b : trees[size - left]) trees[size].push_back("{" + a + "," + b + "}");
+            }
+        }
+        BOOST_CHECK(!trees[size].empty());
+    }
+    for (const auto& same_size : trees) {
+        for (const auto& tree : same_size) CheckTree(tree);
+    }
+    CheckTree(LEAF_MLDSA);
+    CheckTree("{" + LEAF_MLDSA + ",{" + LEAF_A + "," + LEAF_MLDSA + "}}");
+
+    const auto nested{[](size_t depth) {
+        std::string tree{LEAF_A};
+        for (size_t i{0}; i < depth; ++i) tree = "{" + LEAF_A + "," + tree + "}";
+        return tree;
+    }};
+    CheckTree(nested(PQ_CONTROL_MAX_NODE_COUNT));
+
+    const auto check_error{[](const std::string& bad, const std::string& reason) { CheckUnparsable(bad, bad, reason); }};
+    check_error("mr(" + nested(PQ_CONTROL_MAX_NODE_COUNT + 1) + ")", "mr() supports at most 128 nesting levels");
+    check_error("mr()", "mr(): '' is not a valid leaf");
+    check_error("mr(pk(00))", "mr(): 'pk(00)' is not a valid leaf");
+    check_error("mr(slhdsa128s(00))", "slhdsa128s(): Public key is not 32 bytes in hex");
+    check_error("mr(slhdsa128s(" + std::string(64, 'g') + "))", "slhdsa128s(): Public key is not 32 bytes in hex");
+    check_error("mr(mldsa65(" + std::string(64, 'a') + "))", "mldsa65(): Public key is not 1952 bytes in hex");
+    check_error("mr({" + LEAF_A + "})", "mr(): expected ',' after script expression");
+    check_error("mr({" + LEAF_A + "," + LEAF_B + ")", "mr(): expected '}' after script expression");
+    check_error("mr(" + LEAF_A + "," + LEAF_B + ")", "mr(): expected ')' after script expression");
+    check_error("mr(" + LEAF_A + "),", "Unexpected ',' after the descriptor");
+    check_error("sh(mr(" + LEAF_A + "))", "Can only have mr() at top level");
+    check_error(LEAF_A, "'" + LEAF_A + "' is not a valid descriptor function");
+}
+
+BOOST_AUTO_TEST_CASE(infer_unknown_script_tree)
+{
+    const auto script_of{[](opcodetype opcode) { return CScript() << std::vector<unsigned char>(32, 0xaa) << opcode; }};
+    const CScript leaf{script_of(OP_CHECKSLHDSA128SSIG)};
+    const auto solvable{[&](const ScriptTreeBuilder& builder) {
+        FlatSigningProvider provider;
+        provider.script_trees.emplace(builder.GetOutput(), builder);
+        return InferDescriptor(GetScriptForDestination(builder.GetOutput()), provider)->IsSolvable();
+    }};
+    BOOST_CHECK(solvable(ScriptTreeBuilder{}.Add(1, leaf, PQ_LEAF_VERSION).Add(1, leaf, PQ_LEAF_VERSION)));
+    // A leaf that is not known, of another version or with another script
+    BOOST_CHECK(!solvable(ScriptTreeBuilder{}.Add(1, leaf, PQ_LEAF_VERSION).Add(1, script_of(OP_CHECKMLDSA65SIG), PQ_LEAF_VERSION, /*track=*/false)));
+    BOOST_CHECK(!solvable(ScriptTreeBuilder{}.Add(1, leaf, PQ_LEAF_VERSION).Add(1, leaf, 0xc0)));
+    const std::vector<unsigned char> pushdata{[&] {
+        std::vector<unsigned char> script{OP_PUSHDATA1};
+        script.insert(script.end(), leaf.begin(), leaf.end());
+        return script;
+    }()};
+    for (const CScript& script : {script_of(OP_CHECKMLDSA65SIG), script_of(OP_CHECKSIG), CScript(leaf) << OP_DROP, CScript(pushdata.begin(), pushdata.end()), CScript()}) {
+        BOOST_CHECK(!solvable(ScriptTreeBuilder{}.Add(0, script, PQ_LEAF_VERSION)));
+    }
 }
 
 BOOST_AUTO_TEST_SUITE_END()

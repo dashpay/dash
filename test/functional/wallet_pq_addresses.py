@@ -5,6 +5,7 @@
 """Post-quantum addresses in a conventional wallet, while their outputs are not active."""
 from decimal import Decimal
 
+from test_framework.descriptors import descsum_create
 from test_framework.test_framework import BitcoinTestFramework
 from test_framework.util import assert_equal, assert_raises_rpc_error
 
@@ -72,6 +73,22 @@ class WalletPqAddressesTest(BitcoinTestFramework):
         assert_raises_rpc_error(-26, "bad-txns-nonstandard-inputs", node.sendrawtransaction, spend)
         self.generateblock(node, output=legacy, transactions=[spend])
         assert node.gettxout(txid, 0) is None
+
+        self.log.info("scantxoutset finds an output by its descriptor, and describes it again")
+        # The sides of a branch have no order: this is the one in which they are inferred
+        descriptor = descsum_create("mr({slhdsa128s(" + "22" * 32 + "),mldsa65(" + "11" * 1952 + ")})")
+        coin = node.listunspent()[0]
+        external = node.createrawtransaction([{"txid": coin["txid"], "vout": coin["vout"]}],
+                                             {node.deriveaddresses(descriptor)[0]: coin["amount"] - 1})
+        external = node.signrawtransactionwithwallet(external)["hex"]
+        self.generateblock(node, output=legacy, transactions=[external])
+        external = {"txid": node.decoderawtransaction(external)["txid"], "vout": 0}
+        found = node.scantxoutset("start", [descriptor])["unspents"]
+        assert_equal([(coin["txid"], coin["desc"]) for coin in found], [(external["txid"], descriptor)])
+
+        self.log.info("The wallet does not fund a spend of it, whatever it is told of its script tree")
+        assert_raises_rpc_error(-4, "Not solvable pre-selected input", node.fundrawtransaction,
+                                node.createrawtransaction([external], {legacy: 1}), {"solving_data": {"descriptors": [descriptor]}})
 
 
 if __name__ == '__main__':
