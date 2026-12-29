@@ -39,7 +39,6 @@ WalletFrame::WalletFrame(QWidget* parent)
     walletFrameLayout->setContentsMargins(0,0,0,0);
     walletFrameLayout->addWidget(walletStack);
 
-    // hbox for no wallet
     no_wallet_group = new QGroupBox(walletStack);
     no_wallet_group->setObjectName("no_wallet_group");
     QVBoxLayout* no_wallet_layout = new QVBoxLayout(no_wallet_group);
@@ -48,11 +47,9 @@ WalletFrame::WalletFrame(QWidget* parent)
     noWallet->setAlignment(Qt::AlignCenter);
     no_wallet_layout->addWidget(noWallet, 0, Qt::AlignHCenter | Qt::AlignBottom);
 
-    // A button for create wallet dialog
     QPushButton* create_wallet_button = new QPushButton(tr("Create a new wallet"), walletStack);
     connect(create_wallet_button, &QPushButton::clicked, this, &WalletFrame::createWalletButtonClicked);
     no_wallet_layout->addWidget(create_wallet_button, 0, Qt::AlignHCenter | Qt::AlignTop);
-    no_wallet_group->setLayout(no_wallet_layout);
 
     walletStack->addWidget(no_wallet_group);
 

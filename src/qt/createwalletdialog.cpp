@@ -26,10 +26,6 @@ CreateWalletDialog::CreateWalletDialog(QWidget* parent) :
     ui->buttonBox->button(QDialogButtonBox::Ok)->setEnabled(false);
     ui->wallet_name_line_edit->setFocus(Qt::ActiveWindowFocusReason);
 
-    // Hide advanced options by default and provide a compact toggle control.
-    ui->groupBox->setVisible(false);
-    ui->groupBox->setTitle(QString());
-    ui->advanced_toggle_button->setChecked(false);
     connect(ui->advanced_toggle_button, &QToolButton::toggled, this, [this](bool checked) {
         ui->groupBox->setVisible(checked);
         ui->advanced_toggle_button->setText(checked ? tr("Hide Advanced Options") : tr("Show Advanced Options"));

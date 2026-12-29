@@ -13,8 +13,6 @@ namespace interfaces {
 class ExternalSigner;
 } // namespace interfaces
 
-class WalletModel;
-
 namespace Ui {
     class CreateWalletDialog;
 }

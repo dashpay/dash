@@ -18,11 +18,11 @@
 #include <qt/optionsmodel.h>
 
 #include <common/args.h>
-#include <interfaces/node.h>
 #include <util/fs_helpers.h>
 #include <validation.h>
 
 #include <QFileDialog>
+#include <QMutexLocker>
 #include <QSettings>
 #include <QMessageBox>
 
@@ -43,7 +43,7 @@ class FreespaceChecker : public QObject
     Q_OBJECT
 
 public:
-    explicit FreespaceChecker(Intro *intro);
+    explicit FreespaceChecker(Intro* _intro) : intro(_intro) {}
 
     enum Status {
         ST_OK,
@@ -61,11 +61,6 @@ private:
 };
 
 #include <qt/intro.moc>
-
-FreespaceChecker::FreespaceChecker(Intro *_intro)
-{
-    this->intro = _intro;
-}
 
 void FreespaceChecker::check()
 {
@@ -175,34 +170,18 @@ Intro::~Intro()
     thread->wait();
 }
 
-QString Intro::getDataDirectory()
-{
-    return ui->dataDirectory->text();
-}
-
 void Intro::setDataDirectory(const QString &dataDir)
 {
     ui->dataDirectory->setText(dataDir);
-    if(dataDir == GUIUtil::getDefaultDataDirectory())
-    {
-        ui->dataDirDefault->setChecked(true);
-        ui->dataDirectory->setEnabled(false);
-        ui->ellipsisButton->setEnabled(false);
-    } else {
-        ui->dataDirCustom->setChecked(true);
-        ui->dataDirectory->setEnabled(true);
-        ui->ellipsisButton->setEnabled(true);
-    }
+    const bool custom = dataDir != GUIUtil::getDefaultDataDirectory();
+    (custom ? ui->dataDirCustom : ui->dataDirDefault)->setChecked(true);
+    ui->dataDirectory->setEnabled(custom);
+    ui->ellipsisButton->setEnabled(custom);
 }
 
 int64_t Intro::getPruneMiB() const
 {
-    switch (ui->prune->checkState()) {
-    case Qt::Checked:
-        return PruneGBtoMiB(m_prune_target_gb);
-    case Qt::Unchecked: default:
-        return 0;
-    }
+    return ui->prune->checkState() == Qt::Checked ? PruneGBtoMiB(m_prune_target_gb) : 0;
 }
 
 bool Intro::showIfNeeded(bool& did_show_intro, int64_t& prune_MiB)
@@ -245,7 +224,7 @@ bool Intro::showIfNeeded(bool& did_show_intro, int64_t& prune_MiB)
                 /* Cancel clicked */
                 return false;
             }
-            dataDir = intro.getDataDirectory();
+            dataDir = intro.ui->dataDirectory->text();
             try {
                 if (TryCreateDirectories(GUIUtil::QStringToPath(dataDir))) {
                     // If a new data directory has been created, make wallets subdirectory too
@@ -360,24 +339,20 @@ void Intro::startThread()
 
 void Intro::checkPath(const QString &dataDir)
 {
-    mutex.lock();
+    QMutexLocker locker(&mutex);
     pathToCheck = dataDir;
     if(!signalled)
     {
         signalled = true;
         Q_EMIT requestCheck();
     }
-    mutex.unlock();
 }
 
 QString Intro::getPathToCheck()
 {
-    QString retval;
-    mutex.lock();
-    retval = pathToCheck;
+    QMutexLocker locker(&mutex);
     signalled = false; /* new request can be queued now */
-    mutex.unlock();
-    return retval;
+    return pathToCheck;
 }
 
 void Intro::UpdatePruneLabels(bool prune_checked)

@@ -13,10 +13,6 @@ static const bool DEFAULT_CHOOSE_DATADIR = false;
 
 class FreespaceChecker;
 
-namespace interfaces {
-    class Node;
-}
-
 namespace Ui {
     class Intro;
 }
@@ -34,7 +30,6 @@ public:
                    int64_t blockchain_size_gb = 0, int64_t chain_state_size_gb = 0);
     ~Intro();
 
-    QString getDataDirectory();
     void setDataDirectory(const QString &dataDir);
     int64_t getPruneMiB() const;
 
