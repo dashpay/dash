@@ -29,6 +29,7 @@
 #include <wallet/walletdb.h>
 
 #include <algorithm>
+#include <array>
 
 #include <boost/test/unit_test.hpp>
 
@@ -821,6 +822,72 @@ BOOST_FIXTURE_TEST_CASE(coinjoin_rounds_cache_unknown_tx_tests, CTransactionBuil
     // above must not stick in mapOutpointRoundsCache
     BOOST_REQUIRE(wallet->AddToWallet(MakeTransactionRef(mtxMix), TxStateInMempool{}));
     BOOST_CHECK_EQUAL(wallet->GetRealOutpointCoinJoinRounds(outpointMixed), 1);
+}
+
+class CreateDenominatedTestSetup : public CTransactionBuilderTestSetup
+{
+    const bool m_enabled{CCoinJoinClientOptions::IsEnabled()};
+    const int m_amount{CCoinJoinClientOptions::GetAmount()};
+    const int m_goal{CCoinJoinClientOptions::GetDenomsGoal()};
+    const int m_backups{nWalletBackups};
+
+public:
+    ~CreateDenominatedTestSetup()
+    {
+        CCoinJoinClientOptions::SetEnabled(m_enabled);
+        CCoinJoinClientOptions::SetAmount(m_amount);
+        CCoinJoinClientOptions::SetDenomsGoal(m_goal);
+        nWalletBackups = m_backups;
+    }
+
+    //! Denominate a single coin worth 20 DASH more than the target, return the number of outputs per denomination
+    std::array<int, 5> Denominate(int amount, int goal)
+    {
+        CCoinJoinClientOptions::SetEnabled(true);
+        CCoinJoinClientOptions::SetAmount(amount);
+        CCoinJoinClientOptions::SetDenomsGoal(goal);
+        nWalletBackups = 1;
+        m_node.mn_sync->SwitchToNextAsset();
+        BOOST_REQUIRE(m_node.mn_sync->IsBlockchainSynced());
+
+        const CompactTallyItem tally_item{GetTallyItem({(amount + 20) * COIN})};
+        {
+            LOCK(wallet->cs_wallet);
+            wallet->nKeysLeftSinceAutoBackup = 1000;
+            for (const auto& coin : AvailableCoinsListUnspent(*wallet).All()) {
+                if (coin.outpoint != tally_item.outpoints.front()) wallet->LockCoin(coin.outpoint);
+            }
+        }
+        CCoinJoinClientManager manager(wallet, *m_node.chainman, *m_node.mn_metaman, *m_node.mn_sync, *m_node.isman, nullptr);
+        BOOST_REQUIRE(manager.startMixing());
+        manager.UpdatedBlockTip(WITH_LOCK(::cs_main, return m_node.chainman->ActiveChain().Tip()));
+        manager.DoAutomaticDenominating(*m_node.chainman, *m_node.connman, *m_node.mempool);
+
+        std::array<int, 5> counts{};
+        LOCK(wallet->cs_wallet);
+        for (const auto& [_, wtx] : wallet->mapWallet) {
+            if (wtx.tx->vin.front().prevout != tally_item.outpoints.front()) continue;
+            for (const auto& txout : wtx.tx->vout) {
+                const int denom{CoinJoin::AmountToDenomination(txout.nValue)};
+                if (denom != 0) ++counts[CoinJoin::GetDenominationIndex(denom)];
+            }
+        }
+        return counts;
+    }
+};
+
+BOOST_FIXTURE_TEST_CASE(coinjoin_denominate_remainder_below_denom_at_goal, CreateDenominatedTestSetup)
+{
+    const std::array<int, 5> expected{1, 10, 10, 10, 10};
+    const auto counts{Denominate(/*amount=*/12, /*goal=*/10)};
+    BOOST_CHECK_EQUAL_COLLECTIONS(counts.begin(), counts.end(), expected.begin(), expected.end());
+}
+
+BOOST_FIXTURE_TEST_CASE(coinjoin_denominate_remainder_below_denom_at_pass_limit, CreateDenominatedTestSetup)
+{
+    const std::array<int, 5> expected{11, 18, 22, 22, 22};
+    const auto counts{Denominate(/*amount=*/130, /*goal=*/50)};
+    BOOST_CHECK_EQUAL_COLLECTIONS(counts.begin(), counts.end(), expected.begin(), expected.end());
 }
 
 BOOST_FIXTURE_TEST_CASE(CTransactionBuilderTest, CTransactionBuilderTestSetup)

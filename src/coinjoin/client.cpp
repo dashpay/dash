@@ -2360,7 +2360,7 @@ bool CCoinJoinClientSession::CreateDenominated(CAmount nBalanceToDenominate, con
             };
 
             // add each output up to 11 times or until it can't be added again or until we reach nCoinJoinDenomsGoal
-            while (needMoreOutputs() && nOutputs <= 10 && currentDenomIt->second < CCoinJoinClientOptions::GetDenomsGoal()) {
+            while (nOutputs <= 10 && currentDenomIt->second < CCoinJoinClientOptions::GetDenomsGoal() && needMoreOutputs()) {
                 // Add output and subtract denomination amount
                 if (txBuilder.AddOutput(nDenomValue)) {
                     ++nOutputs;
