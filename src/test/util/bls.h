@@ -23,7 +23,8 @@ BLSScheme SchemeForNextBlock(const ChainstateManager& chainman);
 //! Highest provider-transaction version a block built on chainman's tip may use.
 inline uint16_t ProTxVersionForNextBlock(const ChainstateManager& chainman)
 {
-    return ProTxVersion::GetMax(SchemeForNextBlock(chainman) == BLSScheme::Basic, /*is_extended_addr=*/false);
+    return ProTxVersion::GetMax(SchemeForNextBlock(chainman) == BLSScheme::Basic, /*is_extended_addr=*/false,
+                                /*is_post_quantum=*/false);
 }
 
 inline const char* SchemeName(BLSScheme scheme) { return scheme == BLSScheme::Legacy ? "legacy" : "basic"; }

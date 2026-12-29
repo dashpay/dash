@@ -16,6 +16,7 @@
 #include <bls/scheme.h>
 #include <consensus/amount.h>
 #include <consensus/validation.h>
+#include <pqmn/keys.h>
 #include <pubkey.h>
 #include <script/script.h>
 #include <serialize.h>
@@ -182,14 +183,17 @@ public:
     CAmount nEarlyPenalty{0};
     uint256 inputsHash; // replay protection
     std::vector<unsigned char> vchSig;
+    std::vector<pqmn::MnKeyEntry> pqKeys; //!< from PostQuantum on: the post-quantum keys of the masternode
+    //! From PostQuantum on: signature of the post-quantum owner key of the masternode whose
+    //! collateral this registration spends
+    pqmn::MnKeySignature pqMoveSig;
 
     SERIALIZE_METHODS(CProRegTx, obj)
     {
         READWRITE(
                 obj.nVersion
         );
-        if (obj.nVersion == 0 ||
-            obj.nVersion > ProTxVersion::GetMax(/*is_basic_scheme_active=*/true, /*is_extended_addr=*/true)) {
+        if (obj.nVersion == 0 || obj.nVersion > ProTxVersion::PostQuantum) {
             // unknown version, bail out early
             return;
         }
@@ -239,8 +243,14 @@ public:
                 obj.platformHTTPPort);
             }
         }
+        if (obj.nVersion >= ProTxVersion::PostQuantum) {
+            READWRITE(LIMITED_VECTOR(obj.pqKeys, pqmn::MAX_MN_KEY_ENTRIES));
+        }
         if (!std::is_same_v<Stream, SigHashWriter>) {
             READWRITE(obj.vchSig);
+            if (obj.nVersion >= ProTxVersion::PostQuantum) {
+                READWRITE(obj.pqMoveSig);
+            }
         }
     }
 
@@ -283,14 +293,15 @@ public:
     CScript scriptOperatorPayout;
     uint256 inputsHash; // replay protection
     CBLSSignature sig;
+    std::vector<pqmn::MnKeyEntry> pqKeys; //!< from PostQuantum on: the operator's first post-quantum keys
+    pqmn::MnKeySignature pqSig;           //!< from PostQuantum on: signature of the operator's post-quantum key
 
     SERIALIZE_METHODS(CProUpServTx, obj)
     {
         READWRITE(
                 obj.nVersion
         );
-        if (obj.nVersion == 0 ||
-            obj.nVersion > ProTxVersion::GetMax(/*is_basic_scheme_active=*/true, /*is_extended_addr=*/true)) {
+        if (obj.nVersion == 0 || obj.nVersion > ProTxVersion::PostQuantum) {
             // unknown version, bail out early
             return;
         }
@@ -314,8 +325,14 @@ public:
                 obj.platformHTTPPort);
             }
         }
+        if (obj.nVersion >= ProTxVersion::PostQuantum) {
+            READWRITE(LIMITED_VECTOR(obj.pqKeys, pqmn::MAX_MN_KEY_ENTRIES));
+        }
         if (!std::is_same_v<Stream, SigHashWriter>) {
             READWRITE(BLSEncoded(const_cast<CBLSSignature&>(obj.sig), ProTxVersion::GetBLSScheme(obj.nVersion)));
+            if (obj.nVersion >= ProTxVersion::PostQuantum) {
+                READWRITE(obj.pqSig);
+            }
         }
     }
 
@@ -350,14 +367,18 @@ public:
     MasternodePayoutShares payouts;
     uint256 inputsHash; // replay protection
     std::vector<unsigned char> vchSig;
+    // From PostQuantum on
+    std::vector<pqmn::MnKeyEntry> pqKeys;        //!< keys to set or replace; a role that is not named keeps its key
+    CScript withdrawalScript;                    //!< predefined withdrawal address to set or replace, or empty
+    std::vector<unsigned char> vchCollateralSig; //!< message signature of the collateral's key, with withdrawalScript
+    pqmn::MnKeySignature pqSig;                  //!< signature of the post-quantum owner key, in place of vchSig
 
     SERIALIZE_METHODS(CProUpRegTx, obj)
     {
         READWRITE(
                 obj.nVersion
         );
-        if (obj.nVersion == 0 ||
-            obj.nVersion > ProTxVersion::GetMax(/*is_basic_scheme_active=*/true, /*is_extended_addr=*/true)) {
+        if (obj.nVersion == 0 || obj.nVersion > ProTxVersion::PostQuantum) {
             // unknown version, bail out early
             return;
         }
@@ -378,10 +399,16 @@ public:
         READWRITE(
                 obj.inputsHash
         );
+        if (obj.nVersion >= ProTxVersion::PostQuantum) {
+            READWRITE(LIMITED_VECTOR(obj.pqKeys, pqmn::MAX_MN_KEY_ENTRIES), obj.withdrawalScript, obj.vchCollateralSig);
+        }
         if (!std::is_same_v<Stream, SigHashWriter>) {
             READWRITE(
                     obj.vchSig
             );
+            if (obj.nVersion >= ProTxVersion::PostQuantum) {
+                READWRITE(obj.pqSig);
+            }
         }
     }
 
@@ -416,14 +443,14 @@ public:
     uint16_t nReason{REASON_NOT_SPECIFIED};
     uint256 inputsHash; // replay protection
     CBLSSignature sig;
+    pqmn::MnKeySignature pqSig; //!< from PostQuantum on: signature of the operator's post-quantum key
 
     SERIALIZE_METHODS(CProUpRevTx, obj)
     {
         READWRITE(
                 obj.nVersion
         );
-        if (obj.nVersion == 0 ||
-            obj.nVersion > ProTxVersion::GetMax(/*is_basic_scheme_active=*/true, /*is_extended_addr=*/true)) {
+        if (obj.nVersion == 0 || obj.nVersion > ProTxVersion::PostQuantum) {
             // unknown version, bail out early
             return;
         }
@@ -434,6 +461,9 @@ public:
         );
         if (!std::is_same_v<Stream, SigHashWriter>) {
             READWRITE(BLSEncoded(const_cast<CBLSSignature&>(obj.sig), ProTxVersion::GetBLSScheme(obj.nVersion)));
+            if (obj.nVersion >= ProTxVersion::PostQuantum) {
+                READWRITE(obj.pqSig);
+            }
         }
     }
 

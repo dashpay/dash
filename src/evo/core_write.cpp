@@ -14,6 +14,7 @@
 #include <evo/smldiff.h>
 #include <llmq/commitment.h>
 #include <masternode/meta.h>
+#include <pqmn/keys.h>
 #include <util/std23.h>
 
 #include <addresstype.h>
@@ -310,6 +311,35 @@ std::string CDeterministicMNState::ToString() const
                      operatorPayoutAddress);
 }
 
+//! The post-quantum keys that a payload registers
+static UniValue MnKeyEntriesToJson(const std::vector<pqmn::MnKeyEntry>& keys)
+{
+    UniValue arr(UniValue::VARR);
+    for (const auto& key : keys) {
+        UniValue obj(UniValue::VOBJ);
+        obj.pushKV("role", std::string{pqmn::MnKeyRoleName(key.GetRole())});
+        if (key.IsWellFormed()) {
+            obj.pushKV("keyId", key.GetKeyId().ToString());
+            obj.pushKV("publicKey", HexStr(key.pubKey));
+        }
+        arr.push_back(obj);
+    }
+    return arr;
+}
+
+static std::string SigningKeyId(const pqmn::MnKeySignature& sig)
+{
+    return pqmn::ComputeMnKeyId(pqmn::MN_KEY_ALGORITHM_ML_DSA_65, sig.pubKey).ToString();
+}
+
+static void PushWithdrawalAddress(UniValue& obj, const CScript& script)
+{
+    obj.pushKV("withdrawalScript", HexStr(script));
+    if (CTxDestination dest; ExtractDestination(script, dest)) {
+        obj.pushKV("withdrawalAddress", EncodeDestination(dest));
+    }
+}
+
 UniValue CDeterministicMNState::ToJson(MnType nType) const
 {
     UniValue obj(UniValue::VOBJ);
@@ -525,6 +555,12 @@ UniValue CProRegTx::ToJson() const
         }
     }
     ret.pushKV("inputsHash", inputsHash.ToString());
+    if (!pqKeys.empty()) {
+        ret.pushKV("pqKeys", MnKeyEntriesToJson(pqKeys));
+    }
+    if (!pqMoveSig.IsNull()) {
+        ret.pushKV("pqMoveSigKeyId", SigningKeyId(pqMoveSig));
+    }
     return ret;
 }
 
@@ -550,6 +586,15 @@ UniValue CProUpRegTx::ToJson() const
     }
     ret.pushKV("pubKeyOperator", OperatorKey().ToString());
     ret.pushKV("inputsHash", inputsHash.ToString());
+    if (!pqKeys.empty()) {
+        ret.pushKV("pqKeys", MnKeyEntriesToJson(pqKeys));
+    }
+    if (!withdrawalScript.empty()) {
+        PushWithdrawalAddress(ret, withdrawalScript);
+    }
+    if (!pqSig.IsNull()) {
+        ret.pushKV("pqSigKeyId", SigningKeyId(pqSig));
+    }
     return ret;
 }
 
@@ -560,6 +605,9 @@ UniValue CProUpRevTx::ToJson() const
     ret.pushKV("proTxHash", proTxHash.ToString());
     ret.pushKV("reason", nReason);
     ret.pushKV("inputsHash", inputsHash.ToString());
+    if (!pqSig.IsNull()) {
+        ret.pushKV("pqSigKeyId", SigningKeyId(pqSig));
+    }
     return ret;
 }
 
@@ -651,6 +699,12 @@ UniValue CProUpServTx::ToJson() const
         }
     }
     ret.pushKV("inputsHash", inputsHash.ToString());
+    if (!pqKeys.empty()) {
+        ret.pushKV("pqKeys", MnKeyEntriesToJson(pqKeys));
+    }
+    if (!pqSig.IsNull()) {
+        ret.pushKV("pqSigKeyId", SigningKeyId(pqSig));
+    }
     return ret;
 }
 

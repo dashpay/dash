@@ -75,6 +75,17 @@ const std::map<std::string, RPCResult> RPCRESULT_MAP{{
     RESULT_MAP_ENTRY("PoSeBanHeight", RPCResult::Type::NUM, "Height masternode was banned for Proof of Service violations"),
     RESULT_MAP_ENTRY("PoSePenalty", RPCResult::Type::NUM, "Proof of Service penalty score"),
     RESULT_MAP_ENTRY("PoSeRevivedHeight", RPCResult::Type::NUM, "Height masternode recovered from Proof of Service violations"),
+    {"pqKeys",
+        {RPCResult::Type::ARR, "pqKeys", "Post-quantum keys that the transaction gives to the masternode",
+    {
+        {RPCResult::Type::OBJ, "", "",
+        {
+            {RPCResult::Type::STR, "role", "owner, voting, operator or unknown"},
+            {RPCResult::Type::STR_HEX, "keyId", /*optional=*/true, "Identifier of the key"},
+            {RPCResult::Type::STR_HEX, "publicKey", /*optional=*/true, "The key"},
+        }},
+    }}},
+    RESULT_MAP_ENTRY("pqSigKeyId", RPCResult::Type::STR_HEX, "Identifier of the post-quantum key that signed the transaction"),
     RESULT_MAP_ENTRY("proTxHash", RPCResult::Type::STR_HEX, "Hash of the masternode's initial ProRegTx"),
     RESULT_MAP_ENTRY("pubKeyOperator", RPCResult::Type::STR, "BLS public key used for operator signing"),
     RESULT_MAP_ENTRY("quorumIndex", RPCResult::Type::NUM, "Quorum index. Relevant for rotation quorums only, 0 for non-rotating quorums"),
@@ -263,6 +274,8 @@ RPCResult CProRegTx::GetJsonHelp(const std::string& key, bool optional)
         GetRpcResult("platformP2PPort", /*optional=*/true),
         GetRpcResult("platformHTTPPort", /*optional=*/true),
         GetRpcResult("inputsHash"),
+        GetRpcResult("pqKeys", /*optional=*/true),
+        {RPCResult::Type::STR_HEX, "pqMoveSigKeyId", /*optional=*/true, "Identifier of the post-quantum owner key of the masternode whose collateral this registration spends"},
     }};
 }
 
@@ -277,6 +290,10 @@ RPCResult CProUpRegTx::GetJsonHelp(const std::string& key, bool optional)
         GetRpcResult("payouts", /*optional=*/true),
         GetRpcResult("pubKeyOperator"),
         GetRpcResult("inputsHash"),
+        GetRpcResult("pqKeys", /*optional=*/true),
+        {RPCResult::Type::STR_HEX, "withdrawalScript", /*optional=*/true, "The predefined withdrawal address that is set: the script a spend of the collateral must pay"},
+        {RPCResult::Type::STR, "withdrawalAddress", /*optional=*/true, "The same as a Dash address, if it has one"},
+        GetRpcResult("pqSigKeyId", /*optional=*/true),
     }};
 }
 
@@ -288,6 +305,7 @@ RPCResult CProUpRevTx::GetJsonHelp(const std::string& key, bool optional)
         GetRpcResult("proTxHash"),
         {RPCResult::Type::NUM, "reason", "Reason for masternode service revocation"},
         GetRpcResult("inputsHash", /*optional=*/true),
+        GetRpcResult("pqSigKeyId", /*optional=*/true),
     }};
 }
 
@@ -341,6 +359,8 @@ RPCResult CProUpServTx::GetJsonHelp(const std::string& key, bool optional)
         GetRpcResult("platformP2PPort", /*optional=*/true),
         GetRpcResult("platformHTTPPort", /*optional=*/true),
         GetRpcResult("inputsHash"),
+        GetRpcResult("pqKeys", /*optional=*/true),
+        GetRpcResult("pqSigKeyId", /*optional=*/true),
     }};
 }
 
