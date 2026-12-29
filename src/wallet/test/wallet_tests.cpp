@@ -288,6 +288,46 @@ BOOST_FIXTURE_TEST_CASE(scan_for_wallet_transactions, TestChain100Setup)
     }
 }
 
+// A rescan reads blocks with the witnesses the node stored for them, and completes a held copy without witnesses
+BOOST_FIXTURE_TEST_CASE(rescan_completes_witnesses, TestChain100Setup)
+{
+    const CScript script{GetScriptForRawPubKey(coinbaseKey.GetPubKey())};
+    const CBlock block{CreateAndProcessBlock({TestSimpleSpend(*m_coinbase_txns[0], 0, coinbaseKey, script)}, script)};
+    BOOST_REQUIRE_EQUAL(block.vtx.size(), 2U);
+    const Txid txid{block.vtx[1]->GetHash()};
+    CBlockIndex* tip{WITH_LOCK(::cs_main, return m_node.chainman->ActiveChain().Tip())};
+    BOOST_REQUIRE_EQUAL(tip->GetBlockHash(), block.GetHash());
+
+    CWallet wallet(m_node.chain.get(), "", CreateMockableWalletDatabase());
+    {
+        LOCK(wallet.cs_wallet);
+        wallet.SetWalletFlag(WALLET_FLAG_DESCRIPTORS);
+        wallet.SetLastBlockProcessed(tip->nHeight, tip->GetBlockHash());
+    }
+    AddKey(wallet, coinbaseKey);
+    WalletRescanReserver reserver(wallet);
+    BOOST_REQUIRE(reserver.reserve());
+    const auto rescan{[&] {
+        const auto result{wallet.ScanForWalletTransactions(tip->GetBlockHash(), tip->nHeight, /*max_height=*/{}, reserver, /*fUpdate=*/false, /*save_progress=*/false)};
+        BOOST_REQUIRE_EQUAL(result.status, CWallet::ScanResult::SUCCESS);
+        LOCK(wallet.cs_wallet);
+        const CWalletTx& wtx{wallet.mapWallet.at(txid)};
+        BOOST_CHECK(wtx.isConfirmed());
+        return wtx.tx;
+    }};
+    BOOST_CHECK(!rescan()->HasWitness());
+    BOOST_CHECK(!wallet.IsWalletFlagSet(WALLET_FLAG_WITNESS_TXS));
+
+    std::vector<TxWitnessEntry> entries(block.vtx.size());
+    entries[1].witnesses.resize(1);
+    entries[1].witnesses[0].stack = {{0x01, 0x02}};
+    BlockValidationState state;
+    BOOST_REQUIRE(WITH_LOCK(::cs_main, return m_node.chainman->m_blockman.WriteWitnesses(*tip, entries, state)));
+    const CTransactionRef completed{rescan()};
+    BOOST_CHECK(completed->vin[0].scriptWitness.stack == entries[1].witnesses[0].stack);
+    BOOST_CHECK(wallet.IsWalletFlagSet(WALLET_FLAG_WITNESS_TXS));
+}
+
 BOOST_FIXTURE_TEST_CASE(scan_for_wallet_transactions_abort, TestChain100Setup)
 {
     CWallet wallet(m_node.chain.get(), "", CreateMockableWalletDatabase());
