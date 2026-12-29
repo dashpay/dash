@@ -317,8 +317,6 @@ static_assert(std::is_same_v<decltype(CDeterministicMNListDiff::updatedMNs)::has
 
 } // namespace
 
-//! A chain whose activation heights are in force while it is mined, so every
-//! coinbase is the CbTx that v20-era code paths are entitled to assume.
 BOOST_AUTO_TEST_SUITE(evo_snapshot_tests)
 
 BOOST_FIXTURE_TEST_CASE(populated_roundtrip_and_representation_independence, BasicTestingSetup)
@@ -3601,12 +3599,6 @@ BOOST_FIXTURE_TEST_CASE(asset_unlocks_signed_by_the_previous_platform_quorum, Ev
     }
 }
 
-
-//! Promotion copies into NORMAL none of the records a section seeds only for
-//! the snapshot view: score modifiers, the credit-pool window, the base
-//! coinbase and the scan coverage. NORMAL's readers then answer from its own
-
-// ---- removed from src/test/evo_snapshot_tests.cpp (FINDING)
 //! A deployment whose state cannot change (always or never active) never
 //! asks for its masternode signal, even when the signals are missing.
 BOOST_FIXTURE_TEST_CASE(constant_ehf_deployments_never_read_signals, MnhfSnapshotSetup)

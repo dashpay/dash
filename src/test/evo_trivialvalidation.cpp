@@ -127,7 +127,6 @@ void trivialvalidation_runner(ChainstateManager& chainman, std::string_view json
             }
         } catch (...) {
             BOOST_ERROR("Bad test, couldn't deserialize data: " << test.write());
-            continue;
         }
     }
 }

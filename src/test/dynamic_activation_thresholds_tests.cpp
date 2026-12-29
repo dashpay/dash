@@ -24,43 +24,6 @@
 #include <string>
 #include <vector>
 
-namespace dynamic_activation_thresholds_tests {
-struct activate_at_10_level;
-} // namespace dynamic_activation_thresholds_tests
-namespace dynamic_activation_thresholds_tests {
-struct activate_at_11_level;
-} // namespace dynamic_activation_thresholds_tests
-namespace dynamic_activation_thresholds_tests {
-struct activate_at_12_level;
-} // namespace dynamic_activation_thresholds_tests
-namespace dynamic_activation_thresholds_tests {
-struct activate_at_1_level;
-} // namespace dynamic_activation_thresholds_tests
-namespace dynamic_activation_thresholds_tests {
-struct activate_at_2_level;
-} // namespace dynamic_activation_thresholds_tests
-namespace dynamic_activation_thresholds_tests {
-struct activate_at_3_level;
-} // namespace dynamic_activation_thresholds_tests
-namespace dynamic_activation_thresholds_tests {
-struct activate_at_4_level;
-} // namespace dynamic_activation_thresholds_tests
-namespace dynamic_activation_thresholds_tests {
-struct activate_at_5_level;
-} // namespace dynamic_activation_thresholds_tests
-namespace dynamic_activation_thresholds_tests {
-struct activate_at_6_level;
-} // namespace dynamic_activation_thresholds_tests
-namespace dynamic_activation_thresholds_tests {
-struct activate_at_7_level;
-} // namespace dynamic_activation_thresholds_tests
-namespace dynamic_activation_thresholds_tests {
-struct activate_at_8_level;
-} // namespace dynamic_activation_thresholds_tests
-namespace dynamic_activation_thresholds_tests {
-struct activate_at_9_level;
-} // namespace dynamic_activation_thresholds_tests
-
 using node::BlockAssembler;
 
 const auto deployment_id = Consensus::DEPLOYMENT_TESTDUMMY;

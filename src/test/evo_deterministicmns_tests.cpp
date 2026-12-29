@@ -1075,9 +1075,6 @@ void FuncDIP3Protx(TestChainSetup& setup)
             CKey ownerKey;
             CBLSSecretKey operatorKey;
             auto tx = CreateProRegTx(chainman, utxos, port++, GenerateRandomAddress(), setup.coinbaseKey, ownerKey, operatorKey);
-            dmnHashes.emplace_back(tx.GetHash());
-            ownerKeys.emplace(tx.GetHash(), ownerKey);
-            operatorKeys.emplace(tx.GetHash(), operatorKey);
             txns.emplace_back(tx);
         }
         setup.CreateAndProcessBlock(txns, coinbase_pk);
@@ -1156,7 +1153,6 @@ void FuncDIP3Protx(TestChainSetup& setup)
     setup.CreateAndProcessBlock({tx}, coinbase_pk);
     sync_dmn_tip();
     BOOST_CHECK_EQUAL(tip_height(), nHeight + 1);
-    nHeight++;
 
     dmn = dmnman.GetListAtChainTip().GetMN(dmnHashes[0]);
     BOOST_REQUIRE(dmn != nullptr && dmn->pdmnState->netInfo->GetPrimary().GetPort() == 100);
@@ -1178,8 +1174,6 @@ void FuncDIP3Protx(TestChainSetup& setup)
         auto dmnPayout = FindPayoutDmn(dmnman, block);
         BOOST_REQUIRE(dmnPayout != nullptr);
         BOOST_CHECK_EQUAL(dmnPayout->proTxHash.ToString(), dmnExpectedPayee->proTxHash.ToString());
-
-        nHeight++;
     }
     BOOST_REQUIRE(foundRevived);
 
@@ -2654,7 +2648,6 @@ static CDeterministicMNCPtr create_mock_mn(uint64_t internal_id, uint16_t versio
     auto dmn = std::make_shared<CDeterministicMN>(internal_id, MnType::Regular);
     dmn->proTxHash = GetRandHash();
     dmn->collateralOutpoint = COutPoint(Txid::FromUint256(GetRandHash()), 0);
-    dmn->nOperatorReward = 0;
     dmn->pdmnState = dmnState;
 
     return dmn;
@@ -3404,7 +3397,6 @@ void FuncEvoNodeRegistrationNeedsEvoShares(TestChainV24SignalBeforeV19Setup& set
     auto& chainman = setup.chainman;
     auto& dmnman = setup.dmnman;
 
-    setup.MineToV19();
     setup.MineToV24();
 
     const MasternodePayoutShares one_payout{{GenerateRandomAddress(), MasternodePayoutShare::MAX_REWARD}};

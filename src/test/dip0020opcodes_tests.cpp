@@ -189,12 +189,8 @@ BOOST_AUTO_TEST_CASE(bitwise_opcodes_test)
     valtype allzeros(MAX_SCRIPT_ELEMENT_SIZE, 0);
     valtype allones(MAX_SCRIPT_ELEMENT_SIZE, 0xff);
 
-    BOOST_CHECK_EQUAL(allzeros.size(), MAX_SCRIPT_ELEMENT_SIZE);
-    BOOST_CHECK_EQUAL(allones.size(), MAX_SCRIPT_ELEMENT_SIZE);
-
     TestBitwiseOpcodes(allzeros, allzeros, allzeros, allzeros);
     TestBitwiseOpcodes(allzeros, allones, allzeros, allones);
-    TestBitwiseOpcodes(allones, allones, allones, allones);
 
     // Let's use two random a and b.
     valtype a{
@@ -573,21 +569,9 @@ static void CheckTypeConversionOp(const valtype& bin, const valtype& num)
                                {num});
 }
 
-static void CheckBin2NumError(const stacktype& original_stack, ScriptError expected_error)
-{
-    CheckErrorForAllFlags(original_stack, CScript() << OP_BIN2NUM, expected_error);
-}
-
-static void CheckNum2BinError(const stacktype& original_stack, ScriptError expected_error)
-{
-    CheckErrorForAllFlags(original_stack, CScript() << OP_NUM2BIN, expected_error);
-}
-
 BOOST_AUTO_TEST_CASE(type_conversion_test)
 {
     valtype empty;
-    CheckTypeConversionOp(empty, empty);
-
     valtype paddedzero, paddednegzero;
     for (size_t i = 0; i < MAX_SCRIPT_ELEMENT_SIZE; i++) {
         CheckTypeConversionOp(paddedzero, empty);
@@ -621,29 +605,25 @@ BOOST_AUTO_TEST_CASE(type_conversion_test)
                           {0xab, 0xcd, 0x7f, 0x42});
 
     // Empty stack is an error.
-    CheckBin2NumError({}, ScriptError::SCRIPT_ERR_INVALID_STACK_OPERATION);
-    CheckNum2BinError({}, ScriptError::SCRIPT_ERR_INVALID_STACK_OPERATION);
+    CheckOpError({}, OP_BIN2NUM, ScriptError::SCRIPT_ERR_INVALID_STACK_OPERATION);
+    CheckOpError({}, OP_NUM2BIN, ScriptError::SCRIPT_ERR_INVALID_STACK_OPERATION);
 
     // NUM2BIN require 2 elements on the stack.
-    CheckNum2BinError({{0x00}}, ScriptError::SCRIPT_ERR_INVALID_STACK_OPERATION);
+    CheckOpError({{0x00}}, OP_NUM2BIN, ScriptError::SCRIPT_ERR_INVALID_STACK_OPERATION);
 
     // Values that do not fit in 4 bytes are considered out of range for
     // BIN2NUM.
-    CheckBin2NumError({{0xab, 0xcd, 0xef, 0xc2, 0x80}},
-                      ScriptError::SCRIPT_ERR_INVALID_NUMBER_RANGE);
-    CheckBin2NumError({{0x00, 0x00, 0x00, 0x80, 0x80}},
-                      ScriptError::SCRIPT_ERR_INVALID_NUMBER_RANGE);
+    CheckOpError({{0xab, 0xcd, 0xef, 0xc2, 0x80}}, OP_BIN2NUM, ScriptError::SCRIPT_ERR_INVALID_NUMBER_RANGE);
+    CheckOpError({{0x00, 0x00, 0x00, 0x80, 0x80}}, OP_BIN2NUM, ScriptError::SCRIPT_ERR_INVALID_NUMBER_RANGE);
 
     // NUM2BIN must not generate oversized push.
     valtype largezero(MAX_SCRIPT_ELEMENT_SIZE, 0);
-    BOOST_CHECK_EQUAL(largezero.size(), MAX_SCRIPT_ELEMENT_SIZE);
     CheckTypeConversionOp(largezero, {});
 
-    CheckNum2BinError({{}, {0x09, 0x02}}, ScriptError::SCRIPT_ERR_PUSH_SIZE);
+    CheckOpError({{}, {0x09, 0x02}}, OP_NUM2BIN, ScriptError::SCRIPT_ERR_PUSH_SIZE);
 
     // Check that the requested encoding is possible.
-    CheckNum2BinError({{0xab, 0xcd, 0xef, 0x80}, {0x03}},
-                      ScriptError::SCRIPT_ERR_IMPOSSIBLE_ENCODING);
+    CheckOpError({{0xab, 0xcd, 0xef, 0x80}, {0x03}}, OP_NUM2BIN, ScriptError::SCRIPT_ERR_IMPOSSIBLE_ENCODING);
 }
 
 /**

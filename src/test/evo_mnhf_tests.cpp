@@ -60,7 +60,6 @@ BOOST_AUTO_TEST_CASE(verify_mnhf_specialtx_tests)
     int count = 10;
     uint16_t bit = 1;
 
-    std::vector<CBLSSignature> vec_sigs;
     std::vector<CBLSPublicKey> vec_pks;
     std::vector<CBLSSecretKey> vec_sks;
 

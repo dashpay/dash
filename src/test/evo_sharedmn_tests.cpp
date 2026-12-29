@@ -988,7 +988,6 @@ BOOST_AUTO_TEST_CASE(shared_tx_filter_matching)
 
     CProDisTx dis;
     dis.proTxHash = protx_hash;
-    dis.actorIndex = 0;
     dis.vchSigs = DummyJoinSigs(1);
     CMutableTransaction dis_mtx;
     dis_mtx.nVersion = 3;
@@ -1014,7 +1013,6 @@ BOOST_AUTO_TEST_CASE(shared_tx_filter_matching)
     CKey new_reward_key;
     CProUpShareTx upshare;
     upshare.proTxHash = protx_hash;
-    upshare.shareIndex = 0;
     upshare.scriptReward = NewP2PKHScript(new_reward_key);
     CMutableTransaction upshare_mtx;
     upshare_mtx.nVersion = 3;

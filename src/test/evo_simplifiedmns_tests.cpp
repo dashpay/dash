@@ -81,7 +81,6 @@ BOOST_AUTO_TEST_CASE(simplifiedmns_merkleroots)
 
     for (auto& smle : entries) {
         calculatedHashes.emplace_back(smle->CalcHash().ToString());
-        //printf("\"%s\",\n", calculatedHashes.back().c_str());
     }
 
     BOOST_CHECK(expectedHashes == calculatedHashes);
@@ -90,7 +89,6 @@ BOOST_AUTO_TEST_CASE(simplifiedmns_merkleroots)
 
     std::string expectedMerkleRoot = "0bae2176078cf42fa3e1fda761d4255d1c1c54777c6a793d0ab2b07c85ed4022";
     std::string calculatedMerkleRoot = sml.CalcMerkleRoot(nullptr).ToString();
-    //printf("merkleRoot=\"%s\",\n", calculatedMerkleRoot.c_str());
 
     BOOST_CHECK(expectedMerkleRoot == calculatedMerkleRoot);
 }

@@ -147,8 +147,6 @@ static CMutableTransaction CreateAssetUnlockTx(FillableSigningProvider& keystore
     tx.nType = TRANSACTION_ASSET_UNLOCK;
     SetTxPayload(tx, assetUnlockTx);
 
-    tx.vin.resize(0);
-
     tx.vout.resize(2);
     tx.vout[0].nValue = 10 * CENT;
     tx.vout[0].scriptPubKey = GetScriptForDestination(PKHash(key.GetPubKey()));

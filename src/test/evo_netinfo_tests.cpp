@@ -727,7 +727,6 @@ BOOST_AUTO_TEST_CASE(cservice_compatible)
 
     // Valid IPv4 address, valid port
     service = LookupNumeric("1.1.1.1", 9999);
-    netInfo.Clear();
     BOOST_CHECK_EQUAL(netInfo.AddEntry(NetInfoPurpose::CORE_P2P, "1.1.1.1:9999"), NetInfoStatus::Success);
     BOOST_CHECK(CheckIfSerSame(service, netInfo));
 
@@ -744,7 +743,6 @@ BOOST_AUTO_TEST_CASE(cservice_compatible)
     BOOST_CHECK(CheckIfSerSame(service, netInfo));
 
     // Validation failure (non-IPv4 not allowed), MnNetInfo should remain empty if ValidateService() failed
-    service = CService();
     netInfo.Clear();
     BOOST_CHECK_EQUAL(netInfo.AddEntry(NetInfoPurpose::CORE_P2P, "[2606:4700:4700::1111]:9999"), NetInfoStatus::BadInput);
     BOOST_CHECK(CheckIfSerSame(service, netInfo));
