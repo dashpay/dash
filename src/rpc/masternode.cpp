@@ -307,21 +307,28 @@ static RPCHelpMan masternode_status()
     };
 }
 
+static std::string GetOwnerPayoutsString(const CDeterministicMNState& state, const char* empty_result = "UNKNOWN")
+{
+    std::string str_payees;
+    for (const auto& script : state.GetOwnerRewardScripts()) {
+        CTxDestination dest;
+        if (!ExtractDestination(script, dest)) {
+            NONFATAL_UNREACHABLE();
+        }
+        if (!str_payees.empty()) str_payees += ", ";
+        str_payees += EncodeDestination(dest);
+    }
+    if (str_payees.empty()) return empty_result;
+    return str_payees;
+}
+
 static std::string GetRequiredPaymentsString(governance::SuperblockManager& superblocks,
                                              const CDeterministicMNList& tip_mn_list, int nBlockHeight,
                                              const CDeterministicMNCPtr& payee)
 {
     std::string strPayments = "Unknown";
     if (payee) {
-        strPayments.clear();
-        for (const auto& script : payee->pdmnState->GetOwnerRewardScripts()) {
-            CTxDestination dest;
-            if (!ExtractDestination(script, dest)) {
-                NONFATAL_UNREACHABLE();
-            }
-            if (!strPayments.empty()) strPayments += ", ";
-            strPayments += EncodeDestination(dest);
-        }
+        strPayments = GetOwnerPayoutsString(*payee->pdmnState, "");
         if (payee->nOperatorReward != 0 && payee->pdmnState->scriptOperatorPayout != CScript()) {
             CTxDestination dest;
             if (!ExtractDestination(payee->pdmnState->scriptOperatorPayout, dest)) {
@@ -344,20 +351,6 @@ static std::string GetRequiredPaymentsString(governance::SuperblockManager& supe
         strPayments += ", " + strSBPayees;
     }
     return strPayments;
-}
-
-static std::string GetOwnerPayoutsString(const CDeterministicMNState& state)
-{
-    std::string str_payees;
-    for (const auto& script : state.GetOwnerRewardScripts()) {
-        CTxDestination dest;
-        if (!ExtractDestination(script, dest)) {
-            NONFATAL_UNREACHABLE();
-        }
-        if (!str_payees.empty()) str_payees += ", ";
-        str_payees += EncodeDestination(dest);
-    }
-    return str_payees.empty() ? "UNKNOWN" : str_payees;
 }
 
 static RPCHelpMan masternode_winners()
@@ -553,9 +546,9 @@ static RPCHelpMan masternode_payments()
         CAmount blockSubsidy = GetBlockSubsidy(pindex, Params().GetConsensus());
         const MnRewardEra mn_reward_era{GetMnRewardEraAfter(pindex->pprev, chainman)};
         const CDeterministicMNList mn_list{dmnman.GetListForBlock(pindex->pprev)};
-        if (!GetMasternodePayments(mn_list, pindex->pprev, mn_list.GetMNPayee(pindex->pprev, chainman.GetConsensus()),
-                                   blockSubsidy, nBlockFees, mn_reward_era, chainman.GetConsensus(),
-                                   voutMasternodePayments)) {
+        const auto dmnPayee = mn_list.GetMNPayee(pindex->pprev, chainman.GetConsensus());
+        if (!GetMasternodePayments(mn_list, pindex->pprev, dmnPayee, blockSubsidy, nBlockFees, mn_reward_era,
+                                   chainman.GetConsensus(), voutMasternodePayments)) {
             LogPrint(BCLog::MNPAYMENTS, "%s -- No masternode to pay (MN list probably empty)\n", self.m_name);
         }
 
@@ -578,8 +571,6 @@ static RPCHelpMan masternode_payments()
             payeesArr.push_back(obj);
         }
 
-        // NOTE: we use _previous_ block to find a payee for the current one
-        const auto dmnPayee = dmnman.GetListForBlock(pindex->pprev).GetMNPayee(pindex->pprev, chainman.GetConsensus());
         protxObj.pushKV("proTxHash", dmnPayee == nullptr ? "" : dmnPayee->proTxHash.ToString());
         protxObj.pushKV("amount", payedPerMasternode);
         protxObj.pushKV("payees", payeesArr);

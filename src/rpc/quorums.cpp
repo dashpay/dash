@@ -262,14 +262,14 @@ static UniValue BuildQuorumInfo(const llmq::CQuorumBlockProcessor& quorum_block_
     ret.pushKV("minedBlock", quorum.minedBlockHash.ToString());
 
     if (quorum.params.useRotation) {
-        auto previousActiveCommitment = quorum_block_processor.GetLastMinedCommitmentsByQuorumIndexUntilBlock(quorum.params.type, quorum.m_quorum_base_block_index, quorum.qc->quorumIndex, 0);
-        if (previousActiveCommitment.has_value()) {
-            int previousConsecutiveDKGFailures = (quorum.m_quorum_base_block_index->nHeight - previousActiveCommitment.value()->nHeight) /  quorum.params.dkgInterval - 1;
-            ret.pushKV("previousConsecutiveDKGFailures", previousConsecutiveDKGFailures);
+        const auto previous = quorum_block_processor.GetLastMinedCommitmentsByQuorumIndexUntilBlock(
+            quorum.params.type, quorum.m_quorum_base_block_index, quorum.qc->quorumIndex, 0);
+        int failures{0};
+        if (previous) {
+            const int blocks = quorum.m_quorum_base_block_index->nHeight - previous.value()->nHeight;
+            failures = blocks / quorum.params.dkgInterval - 1;
         }
-        else {
-            ret.pushKV("previousConsecutiveDKGFailures", 0);
-        }
+        ret.pushKV("previousConsecutiveDKGFailures", failures);
     }
 
     if (includeMembers) {
@@ -406,12 +406,9 @@ static RPCHelpMan quorum_dkgstatus()
         RPCExamples{""},
         [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue
 {
-    int detailLevel = 0;
-    if (!request.params[0].isNull()) {
-        detailLevel = request.params[0].getInt<int>();
-        if (detailLevel < 0 || detailLevel > 2) {
-            throw JSONRPCError(RPC_INVALID_PARAMETER, "invalid detail_level");
-        }
+    const int detailLevel{self.Arg<int>("detail_level")};
+    if (detailLevel < 0 || detailLevel > 2) {
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "invalid detail_level");
     }
 
     UniValue ret(UniValue::VOBJ);
@@ -469,12 +466,10 @@ static RPCHelpMan quorum_dkgstatus()
                     for (const auto& ec : allConnections) {
                         UniValue ecj(UniValue::VOBJ);
                         ecj.pushKV("proTxHash", ec.ToString());
-                        if (foundConnections.count(ec)) {
-                            ecj.pushKV("connected", true);
-                            ecj.pushKV("address", foundConnections[ec].ToStringAddrPort());
-                        } else {
-                            ecj.pushKV("connected", false);
-                        }
+                        const auto it{foundConnections.find(ec)};
+                        const bool connected{it != foundConnections.end()};
+                        ecj.pushKV("connected", connected);
+                        if (connected) ecj.pushKV("address", it->second.ToStringAddrPort());
                         ecj.pushKV("outbound", outboundConnections.count(ec) != 0);
                         arr.push_back(ecj);
                     }
@@ -758,10 +753,7 @@ static RPCHelpMan quorum_verify()
     }
 
     if (request.params[4].isNull() || (request.params[4].get_str().empty() && !request.params[5].isNull())) {
-        int signHeight{-1};
-        if (!request.params[5].isNull()) {
-            signHeight = request.params[5].getInt<int>();
-        }
+        const int signHeight{self.Arg<int>("signHeight")};
         const CChain& active_chain = *WITH_LOCK(::cs_main, return &chainman.ActiveChain());
         return VerifyRecoveredSigLatestQuorums(*llmq_params_opt, active_chain, *EnsureActiveEvo(node).qman, signHeight, id, msgHash, sig);
     }
@@ -779,15 +771,19 @@ static RPCHelpMan quorum_verify()
     };
 }
 
+namespace {
+const std::vector<RPCArg> recovered_sig_args{
+    {"llmqType", RPCArg::Type::NUM, RPCArg::Optional::NO, "LLMQ type."},
+    {"id", RPCArg::Type::STR_HEX, RPCArg::Optional::NO, "Request id."},
+    {"msgHash", RPCArg::Type::STR_HEX, RPCArg::Optional::NO, "Message hash."},
+};
+} // anonymous namespace
+
 static RPCHelpMan quorum_hasrecsig()
 {
     return RPCHelpMan{"quorum hasrecsig",
         "Test if a valid recovered signature is present\n",
-        {
-            {"llmqType", RPCArg::Type::NUM, RPCArg::Optional::NO, "LLMQ type."},
-            {"id", RPCArg::Type::STR_HEX, RPCArg::Optional::NO, "Request id."},
-            {"msgHash", RPCArg::Type::STR_HEX, RPCArg::Optional::NO, "Message hash."},
-        },
+        recovered_sig_args,
         RPCResult{RPCResult::Type::BOOL, "", "Returns true if node has this recovered signature"},
         RPCExamples{""},
         [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue
@@ -809,11 +805,7 @@ static RPCHelpMan quorum_getrecsig()
 {
     return RPCHelpMan{"quorum getrecsig",
         "Get a recovered signature\n",
-        {
-            {"llmqType", RPCArg::Type::NUM, RPCArg::Optional::NO, "LLMQ type."},
-            {"id", RPCArg::Type::STR_HEX, RPCArg::Optional::NO, "Request id."},
-            {"msgHash", RPCArg::Type::STR_HEX, RPCArg::Optional::NO, "Message hash."},
-        },
+        recovered_sig_args,
         llmq::CRecoveredSig::GetJsonHelp(/*key=*/"", /*optional=*/false),
         RPCExamples{""},
         [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue
@@ -839,11 +831,7 @@ static RPCHelpMan quorum_isconflicting()
 {
     return RPCHelpMan{"quorum isconflicting",
         "Test if a conflict exists\n",
-        {
-            {"llmqType", RPCArg::Type::NUM, RPCArg::Optional::NO, "LLMQ type."},
-            {"id", RPCArg::Type::STR_HEX, RPCArg::Optional::NO, "Request id."},
-            {"msgHash", RPCArg::Type::STR_HEX, RPCArg::Optional::NO, "Message hash."},
-        },
+        recovered_sig_args,
         RPCResult{RPCResult::Type::BOOL, "", "Returns true if this msgHash is conflicting with previous signing sessions"},
         RPCExamples{""},
         [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue
@@ -1365,10 +1353,7 @@ static RPCHelpMan verifyislock()
         }
     }
 
-    int maxHeight{-1};
-    if (!request.params[3].isNull()) {
-        maxHeight = request.params[3].getInt<int>();
-    }
+    const int maxHeight{self.Arg<int>("maxHeight")};
 
     int signHeight;
     if (pindexMined == nullptr || pindexMined->nHeight > maxHeight) {

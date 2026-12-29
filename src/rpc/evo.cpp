@@ -370,9 +370,6 @@ static CBLSSecretKey ParseBLSSecretKey(const std::string& hexKey, const std::str
 
 static std::vector<interfaces::SharedShareSpec> ParseShares(const UniValue& value, const std::string& paramName)
 {
-    if (!value.isArray()) {
-        throw JSONRPCError(RPC_INVALID_PARAMETER, strprintf("%s must be an array", paramName));
-    }
     const auto& arr = value.get_array();
     if (arr.size() < CProRegTx::MIN_SHARES || arr.size() > CProRegTx::MAX_SHARES) {
         throw JSONRPCError(RPC_INVALID_PARAMETER,
@@ -454,6 +451,18 @@ static CBLSPublicKey ParseBLSPubKey(const std::string& hexKey, const std::string
         throw JSONRPCError(RPC_INVALID_PARAMETER, strprintf("%s must be a valid BLS public key, not %s", paramName, hexKey));
     }
     return pubKey;
+}
+
+static uint16_t ParseOperatorReward(const UniValue& value)
+{
+    int64_t reward;
+    if (!ParseFixedPoint(value.getValStr(), 2, &reward)) {
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "operatorReward must be a number");
+    }
+    if (reward < 0 || reward > 10000) {
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "operatorReward must be between 0 and 100");
+    }
+    return static_cast<uint16_t>(reward);
 }
 
 static std::vector<interfaces::ProviderPayout> ParsePayouts(const UniValue& value, const std::string& paramName)
@@ -546,11 +555,7 @@ static T UnwrapOrThrow(interfaces::ProviderTxResult<T> result)
 static std::optional<CTxDestination> ParseFeeSource(const UniValue& param)
 {
     if (param.isNull()) return std::nullopt;
-    CTxDestination fee_source{DecodeDestination(param.get_str())};
-    if (!IsLegacyAddressDestination(fee_source)) {
-        throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, std::string("Invalid Dash address: ") + param.get_str());
-    }
-    return fee_source;
+    return ParseRequiredFeeSource(param);
 }
 
 static std::vector<std::string> ParseCoreNetInfo(const UniValue& input, bool optional)
@@ -640,6 +645,11 @@ enum class ProTxRegisterAction
     Fund,
     Prepare,
 };
+
+const RPCResults protx_signed_result{
+    RPCResult{"if \"submit\" is not set or set to true", RPCResult::Type::STR_HEX, "txid", "The transaction id"},
+    RPCResult{"if \"submit\" is set to false", RPCResult::Type::STR_HEX, "hex", "The serialized signed ProTx in hex format"},
+};
 } // anonymous namespace
 
 static UniValue protx_register_common_wrapper(const JSONRPCRequest& request,
@@ -675,12 +685,7 @@ static RPCHelpMan protx_register_fund_wrapper(const bool legacy)
             GetRpcArg("fundAddress"),
             GetRpcArg("submit"),
         },
-        {
-            RPCResult{"if \"submit\" is not set or set to true",
-                RPCResult::Type::STR_HEX, "txid", "The transaction id"},
-            RPCResult{"if \"submit\" is set to false",
-                RPCResult::Type::STR_HEX, "hex", "The serialized signed ProTx in hex format"},
-        },
+        protx_signed_result,
         RPCExamples{
             HelpExampleCli("protx",  rpc_example)
         },
@@ -726,12 +731,7 @@ static RPCHelpMan protx_register_wrapper(bool legacy)
             GetRpcArg("feeSourceAddress"),
             GetRpcArg("submit"),
         },
-        {
-            RPCResult{"if \"submit\" is not set or set to true",
-                RPCResult::Type::STR_HEX, "txid", "The transaction id"},
-            RPCResult{"if \"submit\" is set to false",
-                RPCResult::Type::STR_HEX, "hex", "The serialized signed ProTx in hex format"},
-        },
+        protx_signed_result,
         RPCExamples{
             HelpExampleCli("protx", rpc_example),
         },
@@ -832,12 +832,7 @@ static RPCHelpMan protx_register_fund_evo()
             GetRpcArg("fundAddress"),
             GetRpcArg("submit"),
         },
-        {
-            RPCResult{"if \"submit\" is not set or set to true",
-                RPCResult::Type::STR_HEX, "txid", "The transaction id"},
-            RPCResult{"if \"submit\" is set to false",
-                RPCResult::Type::STR_HEX, "hex", "The serialized signed ProTx in hex format"},
-        },
+        protx_signed_result,
         RPCExamples{
             HelpExampleCli("protx", "register_fund_evo \"" + EXAMPLE_ADDRESS[0] + "\" \"1.2.3.4:1234\" \"" + EXAMPLE_ADDRESS[1] + "\" \"93746e8731c57f87f79b3620a7982924e2931717d49540a85864bd543de11c43fb868fd63e501a1db37e19ed59ae6db4\" \"" + EXAMPLE_ADDRESS[1] + "\" 0 \"" + EXAMPLE_ADDRESS[0] + "\" \"f2dbd9b0a1f541a7c44d34a58674d0262f5feca5\" 22821 22822")},
         [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue
@@ -871,12 +866,7 @@ static RPCHelpMan protx_register_evo()
             GetRpcArg("feeSourceAddress"),
             GetRpcArg("submit"),
         },
-        {
-            RPCResult{"if \"submit\" is not set or set to true",
-                RPCResult::Type::STR_HEX, "txid", "The transaction id"},
-            RPCResult{"if \"submit\" is set to false",
-                RPCResult::Type::STR_HEX, "hex", "The serialized signed ProTx in hex format"},
-        },
+        protx_signed_result,
         RPCExamples{
             HelpExampleCli("protx", "register_evo \"0123456701234567012345670123456701234567012345670123456701234567\" 0 \"1.2.3.4:1234\" \"" + EXAMPLE_ADDRESS[1] + "\" \"93746e8731c57f87f79b3620a7982924e2931717d49540a85864bd543de11c43fb868fd63e501a1db37e19ed59ae6db4\" \"" + EXAMPLE_ADDRESS[1] + "\" 0 \"" + EXAMPLE_ADDRESS[0] + "\" \"f2dbd9b0a1f541a7c44d34a58674d0262f5feca5\" 22821 22822")},
         [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue
@@ -964,14 +954,7 @@ static UniValue protx_register_common_wrapper(const JSONRPCRequest& request,
         typed_request.voting_key = ParsePubKeyIDFromAddress(request.params[paramIdx + 3].get_str(), "voting address");
     }
 
-    int64_t operatorReward;
-    if (!ParseFixedPoint(request.params[paramIdx + 4].getValStr(), 2, &operatorReward)) {
-        throw JSONRPCError(RPC_INVALID_PARAMETER, "operatorReward must be a number");
-    }
-    if (operatorReward < 0 || operatorReward > 10000) {
-        throw JSONRPCError(RPC_INVALID_PARAMETER, "operatorReward must be between 0 and 100");
-    }
-    typed_request.operator_reward = static_cast<uint16_t>(operatorReward);
+    typed_request.operator_reward = ParseOperatorReward(request.params[paramIdx + 4]);
     const auto capabilities{evo::provider::GetCapabilities(node, /*basic_override=*/!specific_legacy_bls_scheme)};
     typed_request.uses_extended_payouts = request.params[paramIdx + 5].isArray();
     if (typed_request.uses_extended_payouts && !capabilities.extended_addresses) {
@@ -1057,12 +1040,7 @@ static RPCHelpMan protx_update_service()
             GetRpcArg("feeSourceAddress"),
             GetRpcArg("submit"),
         },
-        {
-            RPCResult{"if \"submit\" is not set or set to true",
-                RPCResult::Type::STR_HEX, "txid", "The transaction id"},
-            RPCResult{"if \"submit\" is set to false",
-                RPCResult::Type::STR_HEX, "hex", "The serialized signed ProTx in hex format"},
-        },
+        protx_signed_result,
         RPCExamples{
             HelpExampleCli("protx", "update_service \"0123456701234567012345670123456701234567012345670123456701234567\" \"1.2.3.4:1234\" 5a2e15982e62f1e0b7cf9783c64cf7e3af3f90a52d6c40f6f95d624c0b1621cd")
         },
@@ -1093,12 +1071,7 @@ static RPCHelpMan protx_update_service_evo()
             GetRpcArg("feeSourceAddress"),
             GetRpcArg("submit"),
         },
-        {
-            RPCResult{"if \"submit\" is not set or set to true",
-                RPCResult::Type::STR_HEX, "txid", "The transaction id"},
-            RPCResult{"if \"submit\" is set to false",
-                RPCResult::Type::STR_HEX, "hex", "The serialized signed ProTx in hex format"},
-        },
+        protx_signed_result,
         RPCExamples{
             HelpExampleCli("protx", "update_service_evo \"0123456701234567012345670123456701234567012345670123456701234567\" \"1.2.3.4:1234\" \"5a2e15982e62f1e0b7cf9783c64cf7e3af3f90a52d6c40f6f95d624c0b1621cd\" \"f2dbd9b0a1f541a7c44d34a58674d0262f5feca5\" 22821 22822")},
         [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue
@@ -1171,11 +1144,7 @@ static RPCHelpMan protx_update_registrar_wrapper(const bool specific_legacy_bls_
             GetRpcArg("feeSourceAddress"),
             GetRpcArg("submit"),
         },
-        {
-            RPCResult{"if \"submit\" is not set or set to true", RPCResult::Type::STR_HEX, "txid", "The transaction id"},
-            RPCResult{"if \"submit\" is set to false", RPCResult::Type::STR_HEX, "hex",
-                      "The serialized signed ProTx in hex format"},
-        },
+        protx_signed_result,
         RPCExamples{HelpExampleCli("protx", rpc_example)},
         [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue {
             const bool use_legacy{self.m_name == "protx update_registrar_legacy"};
@@ -1243,11 +1212,7 @@ static RPCHelpMan protx_revoke()
             GetRpcArg("feeSourceAddress"),
             GetRpcArg("submit"),
         },
-        {
-            RPCResult{"if \"submit\" is not set or set to true", RPCResult::Type::STR_HEX, "txid", "The transaction id"},
-            RPCResult{"if \"submit\" is set to false", RPCResult::Type::STR_HEX, "hex",
-                      "The serialized signed ProTx in hex format"},
-        },
+        protx_signed_result,
         RPCExamples{HelpExampleCli("protx",
                                    "revoke \"0123456701234567012345670123456701234567012345670123456701234567\" "
                                    "\"072f36a77261cdd5d64c32d97bac417540eddca1d5612f416feb07ff75a8e240\"")},
@@ -1577,9 +1542,6 @@ static RPCHelpMan protx_shared_combine()
     };
 }
 
-#endif//ENABLE_WALLET
-
-#ifdef ENABLE_WALLET
 static bool CheckWalletOwnsScript(const CWallet* const pwallet, const CScript& script) {
     if (!pwallet) {
         return false;
@@ -1740,11 +1702,6 @@ static RPCHelpMan protx_list()
             throw std::runtime_error("\"protx list wallet\" not supported when wallet is disabled");
         }
 #ifdef ENABLE_WALLET
-
-        if (request.params.size() > 4) {
-            throw JSONRPCError(RPC_INVALID_PARAMETER, "Too many arguments");
-        }
-
         bool detailed = !request.params[1].isNull() ? ParseBoolV(request.params[1], "detailed") : false;
 
         LOCK2(wallet->cs_wallet, ::cs_main);
@@ -1774,10 +1731,6 @@ static RPCHelpMan protx_list()
         });
 #endif
     } else if (type == "valid" || type == "registered" || type == "evo") {
-        if (request.params.size() > 3) {
-            throw JSONRPCError(RPC_INVALID_PARAMETER, "Too many arguments");
-        }
-
         bool detailed = !request.params[1].isNull() ? ParseBoolV(request.params[1], "detailed") : false;
 
 #ifdef ENABLE_WALLET
@@ -1904,15 +1857,11 @@ static const CBlockIndex* ParseBlockIndex(const UniValue& v, const ChainstateMan
 
     try {
         const auto hash{ParseBlock(v, chainman, strName)};
-        const CBlockIndex* pindex = chainman.m_blockman.LookupBlockIndex(hash);
-        if (!pindex) {
-            throw std::runtime_error(strprintf("Block %s with hash %s not found", strName, v.getValStr()));
-        }
-        return pindex;
+        if (const auto* pindex = chainman.m_blockman.LookupBlockIndex(hash)) return pindex;
     } catch (...) {
-        // Same phrasing as ParseBlock() as it can parse heights
-        throw std::runtime_error(strprintf("%s must be a block hash or chain height and not %s", strName, v.getValStr()));
+        // Report invalid input and missing blocks the same way.
     }
+    throw std::runtime_error(strprintf("%s must be a block hash or chain height and not %s", strName, v.getValStr()));
 }
 
 static RPCHelpMan protx_diff()
@@ -2146,6 +2095,15 @@ static UniValue evodb_verify_or_repair_impl(const JSONRPCRequest& request, bool 
     return result;
 }
 
+namespace {
+const std::vector<RPCArg> evodb_range_args{
+    {"startBlock", RPCArg::Type::STR, RPCArg::Optional::OMITTED,
+     "The starting block hash or height (defaults to DIP0003 activation height).", RPCArgOptions{.skip_type_check = true}},
+    {"stopBlock", RPCArg::Type::STR, RPCArg::Optional::OMITTED,
+     "The ending block hash or height (defaults to current chain tip).", RPCArgOptions{.skip_type_check = true}},
+};
+} // anonymous namespace
+
 static RPCHelpMan evodb_verify()
 {
     return RPCHelpMan{"evodb verify",
@@ -2153,12 +2111,7 @@ static RPCHelpMan evodb_verify()
         "Checks that all diffs applied between snapshots in the range match the saved snapshots in evodb.\n"
         "This is a read-only operation that does not modify the database.\n"
         "If no heights are specified, defaults to the full range from DIP0003 activation to chain tip.\n",
-        {
-            {"startBlock", RPCArg::Type::STR, RPCArg::Optional::OMITTED, "The starting block hash or height (defaults to DIP0003 activation height).",
-             RPCArgOptions{.skip_type_check = true}},
-            {"stopBlock", RPCArg::Type::STR, RPCArg::Optional::OMITTED, "The ending block hash or height (defaults to current chain tip).",
-             RPCArgOptions{.skip_type_check = true}},
-        },
+        evodb_range_args,
         RPCResult{
             RPCResult::Type::OBJ, "", "",
             {
@@ -2193,12 +2146,7 @@ static RPCHelpMan evodb_repair()
         "First verifies all diffs applied between snapshots in the range.\n"
         "If verification fails, recalculates diffs from blockchain data and replaces corrupted records.\n"
         "If no heights are specified, defaults to the full range from DIP0003 activation to chain tip.\n",
-        {
-            {"startBlock", RPCArg::Type::STR, RPCArg::Optional::OMITTED, "The starting block hash or height (defaults to DIP0003 activation height).",
-             RPCArgOptions{.skip_type_check = true}},
-            {"stopBlock", RPCArg::Type::STR, RPCArg::Optional::OMITTED, "The ending block hash or height (defaults to current chain tip).",
-             RPCArgOptions{.skip_type_check = true}},
-        },
+        evodb_range_args,
         RPCResult{
             RPCResult::Type::OBJ, "", "",
             {
@@ -2324,14 +2272,7 @@ static RPCHelpMan protx_shared_register_prepare_wrapper(const MnType mn_type)
                                                 /*specific_legacy_bls_scheme=*/false);
     typed_request.voting_key = ParsePubKeyIDFromAddress(request.params[4].get_str(), "voting address");
 
-    int64_t operatorReward;
-    if (!ParseFixedPoint(request.params[5].getValStr(), 2, &operatorReward)) {
-        throw JSONRPCError(RPC_INVALID_PARAMETER, "operatorReward must be a number");
-    }
-    if (operatorReward < 0 || operatorReward > 10000) {
-        throw JSONRPCError(RPC_INVALID_PARAMETER, "operatorReward must be between 0 and 100");
-    }
-    typed_request.operator_reward = static_cast<uint16_t>(operatorReward);
+    typed_request.operator_reward = ParseOperatorReward(request.params[5]);
 
     const int64_t earlyPeriodBlocks{request.params[6].getInt<int64_t>()};
     if (earlyPeriodBlocks < 0 || earlyPeriodBlocks > CProRegTx::MAX_EARLY_PERIOD_BLOCKS) {
@@ -2458,6 +2399,16 @@ static RPCHelpMan protx_help()
     };
 }
 
+static UniValue BLSKeyPairToJSON(const CBLSSecretKey& secret, bool legacy)
+{
+    UniValue ret(UniValue::VOBJ);
+    ret.pushKV("secret", secret.ToString());
+    // NOLINTNEXTLINE(bls-legacy-scheme)
+    ret.pushKV("public", secret.GetPublicKey().ToString(legacy ? BLSScheme::Legacy : BLSScheme::Basic));
+    ret.pushKV("scheme", legacy ? "legacy" : "basic");
+    return ret;
+}
+
 static RPCHelpMan bls_generate()
 {
     return RPCHelpMan{
@@ -2484,13 +2435,7 @@ static RPCHelpMan bls_generate()
                 }
                 legacy = ParseBoolV(request.params[0], "legacy");
             }
-            UniValue ret(UniValue::VOBJ);
-            ret.pushKV("secret", sk.ToString());
-            // NOLINTNEXTLINE(bls-legacy-scheme)
-            ret.pushKV("public", sk.GetPublicKey().ToString(legacy ? BLSScheme::Legacy : BLSScheme::Basic));
-            std::string bls_scheme_str = legacy ? "legacy" : "basic";
-            ret.pushKV("scheme", bls_scheme_str);
-            return ret;
+            return BLSKeyPairToJSON(sk, legacy);
         },
     };
 }
@@ -2521,13 +2466,7 @@ static RPCHelpMan bls_fromsecret()
                 legacy = ParseBoolV(request.params[1], "legacy");
             }
             CBLSSecretKey sk = ParseBLSSecretKey(request.params[0].get_str(), "secretKey");
-            UniValue ret(UniValue::VOBJ);
-            ret.pushKV("secret", sk.ToString());
-            // NOLINTNEXTLINE(bls-legacy-scheme)
-            ret.pushKV("public", sk.GetPublicKey().ToString(legacy ? BLSScheme::Legacy : BLSScheme::Basic));
-            std::string bls_scheme_str = legacy ? "legacy" : "basic";
-            ret.pushKV("scheme", bls_scheme_str);
-            return ret;
+            return BLSKeyPairToJSON(sk, legacy);
         },
     };
 }

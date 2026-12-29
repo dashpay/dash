@@ -303,7 +303,6 @@ static RPCHelpMan gobject_prepare()
 
     // If specified, spend this outpoint as the proposal fee
     COutPoint outpoint;
-    outpoint.SetNull();
     if (!request.params[5].isNull() && !request.params[6].isNull()) {
         uint256 collateralHash(ParseHashV(request.params[5], "outputHash"));
         int32_t collateralIndex = request.params[6].getInt<int>();
@@ -383,12 +382,6 @@ static RPCHelpMan gobject_list_prepared()
 }
 #endif // ENABLE_WALLET
 
-// AFTER COLLATERAL TRANSACTION HAS MATURED USER CAN SUBMIT GOVERNANCE OBJECT TO PROPAGATE NETWORK
-/*
-    ------ Example Governance Item ------
-
-    gobject submit 6e622bb41bad1fb18e7f23ae96770aeb33129e18bd9efe790522488e580a0a03 0 1 1464292854 "beer-reimbursement" 5b5b22636f6e7472616374222c207b2270726f6a6563745f6e616d65223a20225c22626565722d7265696d62757273656d656e745c22222c20227061796d656e745f61646472657373223a20225c225879324c4b4a4a64655178657948726e34744744514238626a6876464564615576375c22222c2022656e645f64617465223a202231343936333030343030222c20226465736372697074696f6e5f75726c223a20225c227777772e646173687768616c652e6f72672f702f626565722d7265696d62757273656d656e745c22222c2022636f6e74726163745f75726c223a20225c22626565722d7265696d62757273656d656e742e636f6d2f3030312e7064665c22222c20227061796d656e745f616d6f756e74223a20223233342e323334323232222c2022676f7665726e616e63655f6f626a6563745f6964223a2037342c202273746172745f64617465223a202231343833323534303030227d5d5d1
-*/
 static RPCHelpMan gobject_submit()
 {
     return RPCHelpMan{"gobject submit",
@@ -430,11 +423,7 @@ static RPCHelpMan gobject_submit()
 
     // ASSEMBLE NEW GOVERNANCE OBJECT FROM USER PARAMETERS
 
-    uint256 txidFee;
-
-    if (!request.params[4].isNull()) {
-        txidFee = ParseHashV(request.params[4], "fee-txid");
-    }
+    const uint256 txidFee{ParseHashV(request.params[4], "fee-txid")};
     uint256 hashParent;
     if (request.params[0].get_str() == "0") { // attach to root node (root node doesn't really exist, but has a hash of zero)
         hashParent = uint256();
