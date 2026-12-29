@@ -10,44 +10,222 @@
 #include <support/cleanse.h>
 #include <uint256.h>
 
+#include <bls24/fr.h>
+
 #include <algorithm>
 #include <array>
 #include <assert.h>
+#include <cstring>
 #include <map>
-#include <optional>
-#include <span>
 #include <stddef.h>
+#include <string_view>
 
 namespace {
-//! The points that valid objects hold, as the library takes them
-template <typename T, typename Point, typename Base>
-std::vector<const Point*> PointsOf(Span<T> objects, std::optional<Point> Base::* impl)
+//! The ciphersuite of the proof-of-possession scheme, by draft-irtf-cfrg-bls-signature
+constexpr std::string_view SIG_DST{"BLS_SIG_BLS24509G1_XMD:SHA-384_SVDW_RO_POP_"};
+
+//! blst has no numbers modulo the group order of this curve. These compute in constant time and wipe themselves.
+using Field = bls24::fr::Native;
+using Number = Field::Element;
+using NumberBytes = std::array<uint8_t, BLS24_SECKEY_SIZE>;
+
+Number SmallNumber(uint8_t value) { return Field::Load(&value, 1); }
+
+//! The group order less a small number that is not zero
+Number OrderMinus(uint8_t value)
 {
-    std::vector<const Point*> points;
+    Number number{Field::ORDER};
+    number.w[0] -= value;
+    return number;
+}
+
+Number Mul(const Number& a, const Number& b) { return Field::MontgomeryMul(Field::ToMontgomery(a), b); }
+
+bool IsZero(const Number& a) { return a.w == Number{}.w; }
+
+//! The inverse of a number that is not zero, by Fermat's little theorem
+Number Inverse(const Number& a)
+{
+    NumberBytes exponent;
+    Field::Store(exponent.data(), OrderMinus(2));
+    const Number base{Field::ToMontgomery(a)};
+    Number power{Field::ToMontgomery(SmallNumber(1))};
+    for (const uint8_t byte : exponent) {
+        for (int bit{7}; bit >= 0; --bit) {
+            power = Field::MontgomeryMul(power, power);
+            if ((byte >> bit) & 1) power = Field::MontgomeryMul(power, base);
+        }
+    }
+    return Field::MontgomeryMul(power, SmallNumber(1));
+}
+
+Number NumberOf(const CBLS24SecretScalar& secret) { return Field::Load(secret.data(), secret.size()); }
+
+Number NumberOf(const CBLSId& id)
+{
+    const auto bytes{id.ToBytes()};
+    return Field::Load(bytes.data(), bytes.size());
+}
+
+//! blst reads numbers from little-endian bytes
+void StoreLittleEndian(uint8_t* out, const Number& number)
+{
+    Field::Store(out, number);
+    std::reverse(out, out + BLS24_SECKEY_SIZE);
+}
+
+// The multiplications by a secret, in constant time. They are only for points of the group.
+void MulSecret(blst24_p1& out, const blst24_p1& point, const Number& secret)
+{
+    NumberBytes bytes;
+    StoreLittleEndian(bytes.data(), secret);
+    blst24_p1_mult_g1(&out, &point, bytes.data(), BLST24_SCALAR_BITS);
+    memory_cleanse(bytes.data(), bytes.size());
+}
+
+void MulSecret(blst24_p2& out, const blst24_p2& point, const Number& secret)
+{
+    NumberBytes bytes;
+    StoreLittleEndian(bytes.data(), secret);
+    blst24_p2_mult_g2(&out, &point, bytes.data(), BLST24_SCALAR_BITS);
+    memory_cleanse(bytes.data(), bytes.size());
+}
+
+// blst's multi-scalar functions under one name for both groups
+void MultiScalar(blst24_p1& sum, const std::vector<blst24_p1>& points, const std::vector<uint8_t>& factors)
+{
+    std::vector<limb_t> scratch(blst24_p1s_mult_scratch_sizeof(points.size()) / sizeof(limb_t) + 1);
+    blst24_p1s_mult(&sum, points.data(), points.size(), factors.data(), BLS24_SECKEY_SIZE, scratch.data());
+}
+
+void MultiScalar(blst24_p2& sum, const std::vector<blst24_p2>& points, const std::vector<uint8_t>& factors)
+{
+    std::vector<limb_t> scratch(blst24_p2s_mult_scratch_sizeof(points.size()) / sizeof(limb_t) + 1);
+    blst24_p2s_mult(&sum, points.data(), points.size(), factors.data(), BLS24_SECKEY_SIZE, scratch.data());
+}
+
+//! The sum of every point multiplied by its factor. Only for points of the group and factors that are no secret.
+template <typename Point>
+Point WeightedSum(const std::vector<Point>& points, const std::vector<Number>& factors)
+{
+    assert(!points.empty() && points.size() == factors.size());
+    std::vector<uint8_t> bytes(factors.size() * BLS24_SECKEY_SIZE);
+    for (size_t i = 0; i < factors.size(); i++) {
+        StoreLittleEndian(bytes.data() + i * BLS24_SECKEY_SIZE, factors[i]);
+    }
+    Point sum;
+    MultiScalar(sum, points, bytes);
+    return sum;
+}
+
+//! x^0, x^1, ... x^(count - 1)
+std::vector<Number> PowersOf(const Number& x, size_t count)
+{
+    std::vector<Number> powers;
+    powers.reserve(count);
+    powers.push_back(SmallNumber(1));
+    while (powers.size() < count) {
+        powers.push_back(Mul(powers.back(), x));
+    }
+    return powers;
+}
+
+//! The points that objects hold
+template <typename T, typename Point, typename Base>
+std::vector<Point> PointsOf(Span<T> objects, Point Base::* impl)
+{
+    std::vector<Point> points;
     points.reserve(objects.size());
     for (const T& object : objects) {
-        points.push_back(&*(object.*impl));
+        points.push_back(object.*impl);
     }
     return points;
 }
 
+blst24_p1 HashToG1(const uint256& hash)
+{
+    blst24_p1 point;
+    blst24_hash_to_g1(&point, hash.begin(), hash.size(), UCharCast(SIG_DST.data()), SIG_DST.size());
+    return point;
+}
+
+//! Whether e(sig, g2) == prod e(H(m_i), pk_i), as 1 == e(sig, -g2) * prod e(H(m_i), pk_i)
+class SignatureCheck
+{
+    //! blst keeps a few kilobytes for each pair of a Miller loop on the stack
+    static constexpr size_t BATCH_SIZE{8};
+    std::array<blst24_p1_affine, BATCH_SIZE> m_g1;
+    std::array<blst24_p2_affine, BATCH_SIZE> m_g2;
+    size_t m_pending{0};
+    blst24_p1_affine m_sig;
+    blst24_fp24 m_product;
+    //! Whether the product has the signature in it, which goes through the first loop
+    bool m_started{false};
+    //! The point at infinity is no signature and no public key
+    bool m_valid;
+
+    //! What a Miller loop computes from the negated generator alone
+    static const void* GeneratorLines()
+    {
+        static const std::vector<uint8_t> lines{[] {
+            blst24_p2 negated{*blst24_p2_generator()};
+            blst24_p2_cneg(&negated, 1);
+            blst24_p2_affine affine;
+            blst24_p2_to_affine(&affine, &negated);
+            std::vector<uint8_t> ret(blst24_lines_sizeof());
+            blst24_precompute_lines(ret.data(), &affine);
+            return ret;
+        }()};
+        return lines.data();
+    }
+
+    void Flush()
+    {
+        if (!m_started) {
+            blst24_miller_loop_n_fixed(&m_product, GeneratorLines(), &m_sig, m_g2.data(), m_g1.data(), m_pending);
+        } else if (m_pending > 0) {
+            blst24_fp24 loops;
+            blst24_miller_loop_n(&loops, m_g2.data(), m_g1.data(), m_pending);
+            blst24_fp24_mul(&m_product, &m_product, &loops);
+        }
+        m_started = true;
+        m_pending = 0;
+    }
+
+public:
+    explicit SignatureCheck(const blst24_p1& sig) :
+        m_valid{!blst24_p1_is_inf(&sig)}
+    {
+        blst24_p1_to_affine(&m_sig, &sig);
+    }
+
+    void Add(const blst24_p2& pk, const uint256& hash)
+    {
+        m_valid = m_valid && !blst24_p2_is_inf(&pk);
+        if (!m_valid) return;
+        const blst24_p1 point{HashToG1(hash)};
+        blst24_p1_to_affine(&m_g1[m_pending], &point);
+        blst24_p2_to_affine(&m_g2[m_pending], &pk);
+        if (++m_pending == BATCH_SIZE) Flush();
+    }
+
+    bool Verify()
+    {
+        if (!m_valid) return false;
+        Flush();
+        blst24_final_exp(&m_product, &m_product);
+        return blst24_fp24_is_one(&m_product);
+    }
+};
+
 #ifndef BUILD_BITCOIN_INTERNAL
 //! A factor of a batch (MakeBatchVerificationWeight) as a number of this curve, whose group order is the larger one
-bls24::Scalar MakeWeight(FastRandomContext& rng)
+Number MakeWeight(FastRandomContext& rng)
 {
     const auto bytes{MakeBatchVerificationWeight(rng).ToBytes()};
-    bls24::Scalar weight{};
-    std::copy(bytes.begin(), bytes.end(), weight.end() - bytes.size());
-    return weight;
+    return Field::Load(bytes.data(), bytes.size());
 }
 #endif
-
-template <typename Point>
-bool Decode(std::optional<Point>& out, Span<const uint8_t> bytes)
-{
-    out.emplace();
-    return out->Decode(bytes) && !out->IsInfinity();
-}
 
 template <typename T>
 bool AllValid(Span<T> objects)
@@ -68,24 +246,41 @@ T Sum(Span<T> objects)
 }
 } // namespace
 
-bool BLSDecode(CBLS24G1& out, Span<const uint8_t> bytes, BLSNoScheme) { return Decode(out, bytes); }
-bool BLSDecode(CBLS24G2& out, Span<const uint8_t> bytes, BLSNoScheme) { return Decode(out, bytes); }
+// blst accepts nothing but the canonical encoding of infinity or of a point of the curve
+bool BLSDecode(blst24_p1& out, Span<const uint8_t> bytes, BLSNoScheme)
+{
+    blst24_p1_affine point;
+    if (blst24_p1_uncompress(&point, bytes.data()) != BLST_SUCCESS) return false;
+    blst24_p1_from_affine(&out, &point);
+    return blst24_p1_in_g1(&out);
+}
+
+bool BLSDecode(blst24_p2& out, Span<const uint8_t> bytes, BLSNoScheme)
+{
+    blst24_p2_affine point;
+    if (blst24_p2_uncompress(&point, bytes.data()) != BLST_SUCCESS) return false;
+    blst24_p2_from_affine(&out, &point);
+    return blst24_p2_in_g2(&out);
+}
 
 bool BLSDecode(CBLS24SecretScalar& out, Span<const uint8_t> bytes, BLSNoScheme)
 {
-    if (!bls24::IsSecretScalar(bytes.data())) return false;
+    NumberBytes order;
+    Field::Store(order.data(), Number{Field::ORDER});
+    // The wrapper refuses zero
+    if (memcmp(bytes.data(), order.data(), order.size()) >= 0) return false;
     out.assign(bytes.begin(), bytes.end());
     return true;
 }
 
-void BLSEncode(uint8_t* out, const CBLS24G1& in, BLSNoScheme) { in->Encode(out); }
-void BLSEncode(uint8_t* out, const CBLS24G2& in, BLSNoScheme) { in->Encode(out); }
+void BLSEncode(uint8_t* out, const blst24_p1& in, BLSNoScheme) { blst24_p1_compress(out, &in); }
+void BLSEncode(uint8_t* out, const blst24_p2& in, BLSNoScheme) { blst24_p2_compress(out, &in); }
 void BLSEncode(uint8_t* out, const CBLS24SecretScalar& in, BLSNoScheme) { std::copy(in.begin(), in.end(), out); }
 
 void CBLS24SecretKey::AggregateInsecure(const CBLS24SecretKey& o)
 {
     assert(IsValid() && o.IsValid());
-    bls24::ScalarAdd(impl.data(), impl.data(), o.impl.data());
+    Field::AddBytes(impl.data(), impl.data(), o.impl.data());
     cachedHash.SetNull();
 }
 
@@ -110,18 +305,16 @@ void CBLS24SecretKey::MakeNewKey()
 bool CBLS24SecretKey::SecretKeyShare(Span<CBLS24SecretKey> msk, const CBLSId& id)
 {
     Reset();
-    if (!id.IsValid() || msk.size() < 2 || !AllValid(msk)) return false;
+    if (!id.IsValid() || IsZero(NumberOf(id)) || msk.size() < 2 || !AllValid(msk)) return false;
 
     std::vector<const uint8_t*> coefficients;
     coefficients.reserve(msk.size());
     for (const CBLS24SecretKey& sk : msk) {
         coefficients.push_back(sk.impl.data());
     }
+    const auto x{id.ToBytes()};
     impl.resize(SerSize);
-    if (!bls24::SecretKeyShare(impl.data(), coefficients, id.ToBytes())) {
-        Reset();
-        return false;
-    }
+    Field::Evaluate(impl.data(), coefficients.data(), coefficients.size(), x.data(), x.size());
     fValid = true;
     return true;
 }
@@ -130,7 +323,7 @@ CBLS24PublicKey CBLS24SecretKey::GetPublicKey() const
 {
     CBLS24PublicKey ret;
     if (!IsValid()) return ret;
-    ret.impl = bls24::PublicKeyOf(impl.data());
+    MulSecret(ret.impl, *blst24_p2_generator(), NumberOf(impl));
     ret.fValid = true;
     return ret;
 }
@@ -139,7 +332,7 @@ CBLS24Signature CBLS24SecretKey::Sign(const uint256& hash) const
 {
     CBLS24Signature ret;
     if (!IsValid()) return ret;
-    ret.impl = bls24::Sign(impl.data(), hash);
+    MulSecret(ret.impl, HashToG1(hash), NumberOf(impl));
     ret.fValid = true;
     return ret;
 }
@@ -147,7 +340,7 @@ CBLS24Signature CBLS24SecretKey::Sign(const uint256& hash) const
 void CBLS24PublicKey::AggregateInsecure(const CBLS24PublicKey& o)
 {
     assert(IsValid() && o.IsValid());
-    impl->Add(*o.impl);
+    blst24_p2_add(&impl, &impl, &o.impl);
     cachedHash.SetNull();
 }
 
@@ -156,54 +349,44 @@ CBLS24PublicKey CBLS24PublicKey::AggregateInsecure(Span<CBLS24PublicKey> pks) { 
 bool CBLS24PublicKey::PublicKeyShare(Span<CBLS24PublicKey> mpk, const CBLSId& id)
 {
     Reset();
-    if (!id.IsValid() || mpk.size() < 2 || !AllValid(mpk)) return false;
-    if (!bls24::PublicKeyShare(impl.emplace(), PointsOf(mpk, &CBLS24PublicKey::impl), id.ToBytes())) {
-        Reset();
-        return false;
-    }
+    if (!id.IsValid() || IsZero(NumberOf(id)) || mpk.size() < 2 || !AllValid(mpk)) return false;
+    impl = WeightedSum(PointsOf(mpk, &CBLS24PublicKey::impl), PowersOf(NumberOf(id), mpk.size()));
     fValid = true;
     return true;
 }
 
 #ifndef BUILD_BITCOIN_INTERNAL
-// The library multiplies points by numbers but not numbers by each other, so the weights go on the public keys of the
-// shares and on the vectors: sum_i w_i * (s_i * G) == the polynomial with coefficients sum_i w_i * V_i[j].
 bool CBLS24PublicKey::VerifyKeyShares(Span<const BLS24VerificationVectorPtr> vvecs,
                                       Span<const CBLS24SecretKey> skShares, const CBLSId& id)
 {
     assert(vvecs.size() == skShares.size());
-    if (!id.IsValid() || vvecs.empty() || vvecs[0] == nullptr || vvecs[0]->size() < 2) return false;
+    if (!id.IsValid() || IsZero(NumberOf(id)) || vvecs.empty() || vvecs[0] == nullptr || vvecs[0]->size() < 2)
+        return false;
     const size_t threshold{vvecs[0]->size()};
+    const std::vector<Number> powers{PowersOf(NumberOf(id), threshold)};
 
+    // As on BLS12-381: sum_i w_i * s_i * G == sum_i sum_j (w_i * x^j) * V_i[j]
     FastRandomContext rng;
-    std::vector<bls24::Scalar> weights;
-    std::vector<bls24::G2> share_keys;
-    std::vector<const bls24::G2*> share_points;
-    weights.reserve(vvecs.size());
-    share_keys.reserve(vvecs.size());
-    share_points.reserve(vvecs.size());
+    Number weighted_sum;
+    std::vector<blst24_p2> points;
+    std::vector<Number> factors;
+    points.reserve(vvecs.size() * threshold);
+    factors.reserve(vvecs.size() * threshold);
     for (size_t i = 0; i < vvecs.size(); i++) {
         const auto& vvec{vvecs[i]};
         if (vvec == nullptr || vvec->size() != threshold || !skShares[i].IsValid() || !AllValid(Span{*vvec}))
             return false;
-        weights.push_back(MakeWeight(rng));
-        share_points.push_back(&share_keys.emplace_back(bls24::PublicKeyOf(skShares[i].impl.data())));
+        const Number weight{MakeWeight(rng)};
+        weighted_sum = Field::Add(weighted_sum, Mul(weight, NumberOf(skShares[i].impl)));
+        for (size_t j = 0; j < threshold; j++) {
+            points.push_back((*vvec)[j].impl);
+            factors.push_back(Mul(weight, powers[j]));
+        }
     }
 
-    std::vector<bls24::G2> weighted_vvec;
-    std::vector<const bls24::G2*> weighted_coefficients;
-    std::vector<const bls24::G2*> coefficients(vvecs.size());
-    weighted_vvec.reserve(threshold);
-    weighted_coefficients.reserve(threshold);
-    for (size_t j = 0; j < threshold; j++) {
-        for (size_t i = 0; i < vvecs.size(); i++) {
-            coefficients[i] = &*(*vvecs[i])[j].impl;
-        }
-        weighted_coefficients.push_back(&weighted_vvec.emplace_back(bls24::WeightedSum(coefficients, weights)));
-    }
-    bls24::G2 actual;
-    return bls24::PublicKeyShare(actual, weighted_coefficients, id.ToBytes()) &&
-           bls24::WeightedSum(share_points, weights) == actual;
+    blst24_p2 expected;
+    MulSecret(expected, *blst24_p2_generator(), weighted_sum);
+    return expected == WeightedSum(points, factors);
 }
 #endif
 
@@ -213,8 +396,7 @@ bool CBLS24PublicKey::DHKeyExchange(const CBLS24SecretKey& sk, const CBLS24Publi
         Reset();
         return false;
     }
-    impl = pk.impl;
-    impl->MulSecret(sk.impl.data());
+    MulSecret(impl, pk.impl, NumberOf(sk.impl));
     fValid = true;
     cachedHash.SetNull();
     return true;
@@ -223,7 +405,7 @@ bool CBLS24PublicKey::DHKeyExchange(const CBLS24SecretKey& sk, const CBLS24Publi
 void CBLS24Signature::AggregateInsecure(const CBLS24Signature& o)
 {
     assert(IsValid() && o.IsValid());
-    impl->Add(*o.impl);
+    blst24_p1_add(&impl, &impl, &o.impl);
     cachedHash.SetNull();
 }
 
@@ -232,13 +414,18 @@ CBLS24Signature CBLS24Signature::AggregateInsecure(Span<CBLS24Signature> sigs) {
 void CBLS24Signature::SubInsecure(const CBLS24Signature& o)
 {
     assert(IsValid() && o.IsValid());
-    impl->Sub(*o.impl);
+    blst24_p1 negated{o.impl};
+    blst24_p1_cneg(&negated, 1);
+    blst24_p1_add(&impl, &impl, &negated);
     cachedHash.SetNull();
 }
 
 bool CBLS24Signature::VerifyInsecure(const CBLS24PublicKey& pubKey, const uint256& hash) const
 {
-    return IsValid() && pubKey.IsValid() && bls24::Verify(*pubKey.impl, hash, *impl);
+    if (!IsValid() || !pubKey.IsValid()) return false;
+    SignatureCheck check{impl};
+    check.Add(pubKey.impl, hash);
+    return check.Verify();
 }
 
 bool CBLS24Signature::VerifyInsecureAggregated(Span<CBLS24PublicKey> pubKeys, Span<uint256> hashes) const
@@ -251,7 +438,12 @@ bool CBLS24Signature::VerifyInsecureAggregated(Span<CBLS24PublicKey> pubKeys, Sp
     std::sort(sorted.begin(), sorted.end());
     if (std::adjacent_find(sorted.begin(), sorted.end()) != sorted.end()) return false;
 
-    return AllValid(pubKeys) && bls24::VerifyAggregated(PointsOf(pubKeys, &CBLS24PublicKey::impl), hashes, *impl);
+    if (!AllValid(pubKeys)) return false;
+    SignatureCheck check{impl};
+    for (size_t i = 0; i < pubKeys.size(); i++) {
+        check.Add(pubKeys[i].impl, hashes[i]);
+    }
+    return check.Verify();
 }
 
 #ifndef BUILD_BITCOIN_INTERNAL
@@ -261,41 +453,35 @@ bool CBLS24Signature::VerifyInsecureBatch(Span<const CBLS24Signature* const> sig
                                           FastRandomContext& rng)
 {
     struct Group {
-        std::vector<const bls24::G2*> keys;
-        std::vector<bls24::Scalar> weights;
+        std::vector<blst24_p2> keys;
+        std::vector<Number> weights;
     };
 
     assert(pubKeys.size() == sigs.size() && hashes.size() == sigs.size());
     if (sigs.empty()) return true;
     if (sigs.size() == 1) return sigs[0]->VerifyInsecure(*pubKeys[0], *hashes[0]);
 
-    std::vector<const bls24::G1*> points;
-    std::vector<bls24::Scalar> weights;
+    std::vector<blst24_p1> points;
+    std::vector<Number> weights;
     std::map<uint256, Group> groups;
     points.reserve(sigs.size());
     weights.reserve(sigs.size());
     for (size_t i = 0; i < sigs.size(); i++) {
         if (!sigs[i]->IsValid() || !pubKeys[i]->IsValid()) return false;
         // A sum of keys or signatures can be the point at infinity, which verifies nothing but would not fail the sums
-        if (sigs[i]->impl->IsInfinity() || pubKeys[i]->impl->IsInfinity()) return false;
-        points.push_back(&*sigs[i]->impl);
+        if (blst24_p1_is_inf(&sigs[i]->impl) || blst24_p2_is_inf(&pubKeys[i]->impl)) return false;
+        points.push_back(sigs[i]->impl);
         weights.push_back(MakeWeight(rng));
         Group& group{groups[*hashes[i]]};
-        group.keys.push_back(&*pubKeys[i]->impl);
+        group.keys.push_back(pubKeys[i]->impl);
         group.weights.push_back(weights.back());
     }
 
-    std::vector<uint256> group_hashes;
-    std::vector<bls24::G2> group_keys;
-    std::vector<const bls24::G2*> group_points;
-    group_hashes.reserve(groups.size());
-    group_keys.reserve(groups.size());
-    group_points.reserve(groups.size());
+    SignatureCheck check{WeightedSum(points, weights)};
     for (const auto& [hash, group] : groups) {
-        group_hashes.push_back(hash);
-        group_points.push_back(&group_keys.emplace_back(bls24::WeightedSum(group.keys, group.weights)));
+        check.Add(WeightedSum(group.keys, group.weights), hash);
     }
-    return bls24::VerifyAggregated(group_points, group_hashes, bls24::WeightedSum(points, weights));
+    return check.Verify();
 }
 #endif
 
@@ -310,15 +496,38 @@ bool CBLS24Signature::Recover(Span<CBLS24Signature> sigs, Span<CBLSId> ids)
     Reset();
     if (sigs.size() < 2 || sigs.size() != ids.size() || !AllValid(sigs) || !AllValid(ids)) return false;
 
-    std::vector<std::array<uint8_t, BLS_CURVE_ID_SIZE>> id_bytes;
-    id_bytes.reserve(ids.size());
+    // Lagrange interpolation at zero. The share of x_i is weighted by
+    //   prod_{j != i} x_j / (x_j - x_i) = (prod_j x_j) / (x_i * prod_{j != i} (x_j - x_i))
+    std::vector<Number> xs;
+    xs.reserve(ids.size());
     for (const CBLSId& id : ids) {
-        id_bytes.push_back(id.ToBytes());
+        xs.push_back(NumberOf(id));
     }
-    if (!bls24::Recover(impl.emplace(), PointsOf(sigs, &CBLS24Signature::impl), id_bytes)) {
-        Reset();
-        return false;
+    Number numerator{SmallNumber(1)};
+    // The products of the first i denominators: one inversion is enough for all of them
+    std::vector<Number> denominators, products{SmallNumber(1)};
+    denominators.reserve(ids.size());
+    products.reserve(ids.size() + 1);
+    for (size_t i = 0; i < xs.size(); i++) {
+        const Number negated_x{Mul(xs[i], OrderMinus(1))};
+        Number denominator{xs[i]};
+        for (size_t j = 0; j < xs.size(); j++) {
+            if (j != i) denominator = Mul(denominator, Field::Add(xs[j], negated_x));
+        }
+        // The id zero, or two shares of the same id
+        if (IsZero(denominator)) return false;
+        numerator = Mul(numerator, xs[i]);
+        denominators.push_back(denominator);
+        products.push_back(Mul(products.back(), denominator));
     }
+
+    std::vector<Number> weights(ids.size());
+    Number inverse{Mul(numerator, Inverse(products.back()))};
+    for (size_t i = ids.size(); i-- > 0;) {
+        weights[i] = Mul(inverse, products[i]);
+        inverse = Mul(inverse, denominators[i]);
+    }
+    impl = WeightedSum(PointsOf(sigs, &CBLS24Signature::impl), weights);
     fValid = true;
     return true;
 }

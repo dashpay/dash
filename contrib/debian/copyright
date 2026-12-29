@@ -32,6 +32,13 @@ Copyright: Supranational LLC
 License: Apache-2.0
 Comment: Site: https://github.com/supranational/blst
 
+Files: src/blst/build/*/sha512-*
+       src/blst/src/sha512_no_asm.h
+       src/blst/tools/bls24/sha512-*.pl
+Copyright: 2004-2026, The OpenSSL Project Authors
+License: Apache-2.0
+Comment: Site: https://github.com/openssl/openssl
+
 Files: src/bls24/relic/*
 Copyright: RELIC Authors
 License: Apache-2.0

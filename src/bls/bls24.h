@@ -9,10 +9,9 @@
 #include <span.h>
 #include <support/allocators/secure.h>
 
-#include <bls24/bls24.h>
+#include <blst24.h>
 
 #include <memory>
-#include <optional>
 #include <stdint.h>
 #include <type_traits>
 #include <vector>
@@ -27,36 +26,35 @@ class uint256;
  * Here a signature is the short object and a public key the long one. There is one encoding, and so no BLSScheme.
  */
 
-constexpr int BLS24_SECKEY_SIZE{bls24::SCALAR_SIZE};
-constexpr int BLS24_PUBKEY_SIZE{bls24::G2_SIZE};
-constexpr int BLS24_SIG_SIZE{bls24::G1_SIZE};
+constexpr int BLS24_SECKEY_SIZE{BLST24_SCALAR_BYTES};
+constexpr int BLS24_PUBKEY_SIZE{BLST24_P2_COMPRESSED};
+constexpr int BLS24_SIG_SIZE{BLST24_P1_COMPRESSED};
 
 //! The number a secret key is, big-endian, in locked memory that is wiped when it is released.
 //! A key that was never set, or was moved from, holds none.
 using CBLS24SecretScalar = std::vector<uint8_t, secure_allocator<uint8_t>>;
 
-//! An object that is not set holds no point: to make even the point at infinity, the library first allocates a context
-//! for the thread, which takes tens of milliseconds.
-using CBLS24G1 = std::optional<bls24::G1>;
-using CBLS24G2 = std::optional<bls24::G2>;
+inline bool operator==(const blst24_p1& a, const blst24_p1& b) { return blst24_p1_is_equal(&a, &b); }
+inline bool operator==(const blst24_p2& a, const blst24_p2& b) { return blst24_p2_is_equal(&a, &b); }
 
 template <>
-struct BLSHasScheme<CBLS24G1> : std::false_type {};
+struct BLSHasScheme<blst24_p1> : std::false_type {};
 template <>
-struct BLSHasScheme<CBLS24G2> : std::false_type {};
+struct BLSHasScheme<blst24_p2> : std::false_type {};
 template <>
 struct BLSHasScheme<CBLS24SecretScalar> : std::false_type {};
 
 template <>
 inline constexpr bool BLS_WIPES_BYTES<CBLS24SecretScalar>{true};
 
-//! A point decodes from nothing but its encoding, and only if it is in the group of prime order and not the point at
-//! infinity. A secret key decodes from a number above zero and below the group order.
-bool BLSDecode(CBLS24G1& out, Span<const uint8_t> bytes, BLSNoScheme);
-bool BLSDecode(CBLS24G2& out, Span<const uint8_t> bytes, BLSNoScheme);
+//! A point decodes from nothing but its encoding, and only if it is in the group of prime order. The wrapper refuses the
+//! point at infinity, which is what an object that is not set holds. A secret key decodes from a number above zero and
+//! below the group order.
+bool BLSDecode(blst24_p1& out, Span<const uint8_t> bytes, BLSNoScheme);
+bool BLSDecode(blst24_p2& out, Span<const uint8_t> bytes, BLSNoScheme);
 bool BLSDecode(CBLS24SecretScalar& out, Span<const uint8_t> bytes, BLSNoScheme);
-void BLSEncode(uint8_t* out, const CBLS24G1& in, BLSNoScheme);
-void BLSEncode(uint8_t* out, const CBLS24G2& in, BLSNoScheme);
+void BLSEncode(uint8_t* out, const blst24_p1& in, BLSNoScheme);
+void BLSEncode(uint8_t* out, const blst24_p2& in, BLSNoScheme);
 void BLSEncode(uint8_t* out, const CBLS24SecretScalar& in, BLSNoScheme);
 
 class CBLS24PublicKey;
@@ -93,7 +91,7 @@ public:
 
 using BLS24VerificationVectorPtr = std::shared_ptr<std::vector<CBLS24PublicKey>>;
 
-class CBLS24PublicKey : public CBLSWrapper<CBLS24G2, BLS24_PUBKEY_SIZE, CBLS24PublicKey>
+class CBLS24PublicKey : public CBLSWrapper<blst24_p2, BLS24_PUBKEY_SIZE, CBLS24PublicKey>
 {
     friend class CBLS24SecretKey;
     friend class CBLS24Signature;
@@ -118,7 +116,7 @@ public:
  * There is no counterpart of CBLSSignature::AggregateSecure(). Signatures of one message are summed by
  * AggregateInsecure() and checked by VerifyAggregatedOfPossessedKeys().
  */
-class CBLS24Signature : public CBLSWrapper<CBLS24G1, BLS24_SIG_SIZE, CBLS24Signature>
+class CBLS24Signature : public CBLSWrapper<blst24_p1, BLS24_SIG_SIZE, CBLS24Signature>
 {
     friend class CBLS24SecretKey;
 

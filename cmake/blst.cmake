@@ -2,11 +2,23 @@
 # Distributed under the MIT software license, see the accompanying
 # file COPYING or https://opensource.org/license/mit/.
 
-# Mirrors blst's build.sh: server.c #includes the rest of the C sources, and
-# build/assembly.S includes the assembly for the target. __BLST_PORTABLE__
+# Mirrors blst's build.sh -bls24: server.c #includes the rest of the C sources
+# of BLS12-381 and server24.c those of BLS24-509, and build/assembly.S and
+# build/assembly24.S include their assembly for the target. __BLST_PORTABLE__
 # picks ADX at runtime rather than from the build machine's CPU.
 
 include(CheckCSourceCompiles)
+
+check_c_source_compiles("
+  #ifndef __SIZEOF_INT128__
+  #error \"no 128-bit integer\"
+  #endif
+  int main(void) { return 0; }
+  " BLST24_SUPPORTS_TARGET
+)
+if(NOT BLST24_SUPPORTS_TARGET)
+  message(FATAL_ERROR "BLS24-509 in src/blst supports 64-bit targets only.")
+endif()
 
 set(BLST_USE_ASM OFF)
 if(ENABLE_BLST_ASM)
@@ -22,13 +34,17 @@ endif()
 
 add_library(blst STATIC EXCLUDE_FROM_ALL
   ${PROJECT_SOURCE_DIR}/src/blst/src/server.c
+  ${PROJECT_SOURCE_DIR}/src/blst/src/server24.c
 )
 if(BLST_USE_ASM)
   # Compiled as C so that it gets the target flags that the depends
   # toolchain puts in the C compiler and its flags, which CMake's ASM language
   # would not pick up. The later -x overrides the -x c that CMake adds for an
   # explicit LANGUAGE.
-  set(blst_asm ${PROJECT_SOURCE_DIR}/src/blst/build/assembly.S)
+  set(blst_asm
+    ${PROJECT_SOURCE_DIR}/src/blst/build/assembly.S
+    ${PROJECT_SOURCE_DIR}/src/blst/build/assembly24.S
+  )
   set_source_files_properties(${blst_asm} PROPERTIES
     LANGUAGE C
     COMPILE_OPTIONS "-x;assembler-with-cpp"

@@ -4,73 +4,68 @@
 
 #include <bench/bench.h>
 
+#include <bls/bls24.h>
 #include <bls24/bls24.h>
 
-#include <hash.h>
 #include <random.h>
-#include <span.h>
 #include <uint256.h>
 
-#include <array>
 #include <cassert>
-#include <cstdint>
-#include <span>
+#include <memory>
 #include <stddef.h>
-#include <string>
 #include <vector>
 
 namespace {
-using Secret = std::array<uint8_t, bls24::SCALAR_SIZE>;
-
-Secret RandomSecret(FastRandomContext& rng)
+CBLS24SecretKey NewSecretKey()
 {
-    Secret secret;
-    do {
-        rng.fillrand(MakeWritableByteSpan(secret));
-        // The group order has 409 bits
-        secret[0] &= 0x01;
-    } while (!bls24::IsSecretScalar(secret.data()));
-    return secret;
+    CBLS24SecretKey sk;
+    sk.MakeNewKey();
+    return sk;
+}
+
+void BLS24_GetPublicKey(benchmark::Bench& bench)
+{
+    const CBLS24SecretKey sk{NewSecretKey()};
+    bench.run([&] { ankerl::nanobench::doNotOptimizeAway(sk.GetPublicKey()); });
 }
 
 void BLS24_Sign(benchmark::Bench& bench)
 {
-    FastRandomContext rng{uint256{1}};
-    const Secret secret{RandomSecret(rng)};
-    const uint256 hash{rng.rand256()};
-    bench.run([&] { ankerl::nanobench::doNotOptimizeAway(bls24::Sign(secret.data(), hash)); });
+    const CBLS24SecretKey sk{NewSecretKey()};
+    const uint256 hash{GetRandHash()};
+    bench.run([&] { ankerl::nanobench::doNotOptimizeAway(sk.Sign(hash)); });
 }
 
 void BLS24_Verify(benchmark::Bench& bench)
 {
-    FastRandomContext rng{uint256{2}};
-    const Secret secret{RandomSecret(rng)};
-    const uint256 hash{rng.rand256()};
-    const bls24::G2 pk{bls24::PublicKeyOf(secret.data())};
-    const bls24::G1 sig{bls24::Sign(secret.data(), hash)};
+    const CBLS24SecretKey sk{NewSecretKey()};
+    const uint256 hash{GetRandHash()};
+    const CBLS24PublicKey pk{sk.GetPublicKey()};
+    const CBLS24Signature sig{sk.Sign(hash)};
     bench.run([&] {
-        const bool ok{bls24::Verify(pk, hash, sig)};
+        const bool ok{sig.VerifyInsecure(pk, hash)};
         assert(ok);
     });
 }
 
-void BLS24_DecodePublicKey(benchmark::Bench& bench)
+template <typename T>
+void Decode(benchmark::Bench& bench, const T& obj)
 {
-    FastRandomContext rng{uint256{3}};
-    std::array<uint8_t, bls24::G2_SIZE> encoded;
-    bls24::PublicKeyOf(RandomSecret(rng).data()).Encode(encoded.data());
+    const auto encoded{obj.ToBytes()};
     bench.run([&] {
-        bls24::G2 pk;
-        const bool ok{pk.Decode(encoded)};
-        assert(ok);
+        T decoded;
+        decoded.SetBytes(encoded);
+        assert(decoded.IsValid());
     });
 }
+
+void BLS24_DecodePublicKey(benchmark::Bench& bench) { Decode(bench, NewSecretKey().GetPublicKey()); }
+void BLS24_DecodeSignature(benchmark::Bench& bench) { Decode(bench, NewSecretKey().Sign(GetRandHash())); }
 
 void BLS24_VerifyPossession(benchmark::Bench& bench)
 {
-    FastRandomContext rng{uint256{4}};
-    const Secret secret{RandomSecret(rng)};
-    const uint256 m_pop{rng.rand256()};
+    const auto secret{NewSecretKey().ToBytes()};
+    const uint256 m_pop{GetRandHash()};
     const bls24::G2 pk{bls24::PublicKeyOf(secret.data())};
     const bls24::G1 proof{bls24::ProvePossession(secret.data(), m_pop)};
     bench.run([&] {
@@ -83,39 +78,55 @@ void BLS24_VerifyPossession(benchmark::Bench& bench)
 void BLS24_Recover_67of100(benchmark::Bench& bench)
 {
     constexpr size_t THRESHOLD{67};
-    FastRandomContext rng{uint256{5}};
-    const uint256 hash{rng.rand256()};
-    std::vector<Secret> coefficients;
-    std::vector<const uint8_t*> coefficient_pointers;
-    coefficients.reserve(THRESHOLD);
-    coefficient_pointers.reserve(THRESHOLD);
+    const uint256 hash{GetRandHash()};
+    std::vector<CBLS24SecretKey> msk;
+    std::vector<CBLSId> ids;
+    std::vector<CBLS24Signature> shares;
     for (size_t i{0}; i < THRESHOLD; i++) {
-        coefficient_pointers.push_back(coefficients.emplace_back(RandomSecret(rng)).data());
+        msk.push_back(NewSecretKey());
     }
-    std::vector<uint256> ids;
-    std::vector<bls24::G1> shares;
-    std::vector<const bls24::G1*> share_pointers;
-    ids.reserve(THRESHOLD);
-    shares.reserve(THRESHOLD);
-    share_pointers.reserve(THRESHOLD);
-    for (uint32_t i{0}; i < THRESHOLD; i++) {
-        ids.push_back((HashWriter{} << i).GetHash());
-        Secret share;
-        const bool shared{bls24::SecretKeyShare(share.data(), coefficient_pointers, ids.back())};
+    for (size_t i{0}; i < THRESHOLD; i++) {
+        CBLS24SecretKey share;
+        const bool shared{share.SecretKeyShare(msk, ids.emplace_back(GetRandHash()))};
         assert(shared);
-        share_pointers.push_back(&shares.emplace_back(bls24::Sign(share.data(), hash)));
+        shares.push_back(share.Sign(hash));
     }
-    const bls24::G1 expected{bls24::Sign(coefficients[0].data(), hash)};
+    const CBLS24Signature expected{msk[0].Sign(hash)};
     bench.run([&] {
-        bls24::G1 recovered;
-        const bool ok{bls24::Recover(recovered, share_pointers, ids)};
+        CBLS24Signature recovered;
+        const bool ok{recovered.Recover(shares, ids)};
         assert(ok && recovered == expected);
+    });
+}
+
+//! The batch check of the contributions of 8 dealers to one member, at a threshold of 17
+void BLS24_VerifyKeyShares_8x17(benchmark::Bench& bench)
+{
+    const CBLSId id{GetRandHash()};
+    std::vector<BLS24VerificationVectorPtr> vvecs;
+    std::vector<CBLS24SecretKey> shares;
+    for (size_t dealer{0}; dealer < 8; dealer++) {
+        std::vector<CBLS24SecretKey> msk;
+        const auto vvec{std::make_shared<std::vector<CBLS24PublicKey>>()};
+        for (size_t i{0}; i < 17; i++) {
+            vvec->push_back(msk.emplace_back(NewSecretKey()).GetPublicKey());
+        }
+        vvecs.push_back(vvec);
+        const bool shared{shares.emplace_back().SecretKeyShare(msk, id)};
+        assert(shared);
+    }
+    bench.run([&] {
+        const bool ok{CBLS24PublicKey::VerifyKeyShares(vvecs, shares, id)};
+        assert(ok);
     });
 }
 } // namespace
 
+BENCHMARK(BLS24_GetPublicKey, benchmark::PriorityLevel::HIGH);
 BENCHMARK(BLS24_Sign, benchmark::PriorityLevel::HIGH);
 BENCHMARK(BLS24_Verify, benchmark::PriorityLevel::HIGH);
 BENCHMARK(BLS24_DecodePublicKey, benchmark::PriorityLevel::HIGH);
+BENCHMARK(BLS24_DecodeSignature, benchmark::PriorityLevel::HIGH);
 BENCHMARK(BLS24_VerifyPossession, benchmark::PriorityLevel::HIGH);
 BENCHMARK(BLS24_Recover_67of100, benchmark::PriorityLevel::HIGH);
+BENCHMARK(BLS24_VerifyKeyShares_8x17, benchmark::PriorityLevel::HIGH);

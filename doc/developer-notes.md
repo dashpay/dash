@@ -1314,14 +1314,16 @@ Current subtrees include:
 
 - src/blst
   - Upstream at https://github.com/dashpay/blst (branch `dash-subtree`) ; a fork of https://github.com/supranational/blst
-    maintained by Dash Core contributors. The BLS12-381 backend of src/bls. The fork branch drops the language
-    bindings and unused assembly, and lets the C implementation (`-DENABLE_BLST_ASM=OFF`, as in the MSan build) build on
+    maintained by Dash Core contributors. The backend of src/bls for BLS12-381 and for BLS24-509, which the fork adds.
+    The fork branch drops the language bindings and unused assembly, and lets the C implementation (`-DENABLE_BLST_ASM=OFF`, as in the MSan build) build on
     64-bit targets; `src/blst/README.md` describes how to update it.
 
 - src/bls24
   - Upstream at https://github.com/dashpay/bls24 (branch `main`) ; maintained by Dash Core contributors. BLS signatures
     on the curve BLS24-509: the encodings, the signature scheme, proofs of possession and the threshold operations,
     with the test vectors and the reference script that writes them.
+  - src/bls computes on this curve with src/blst and takes from here only the numbers modulo the group order
+    (`bls24/fr.h`). The rest is what the unit tests compare it with.
   - This subtree is the interim source of BLS24-509 for Dash Core. The long-term source is
     https://github.com/dashpay/base-sdk , which Dash Core cannot consume yet; the subtree lets the code that uses the
     curve be merged and tested until it can.
