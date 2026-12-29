@@ -147,11 +147,10 @@ BOOST_AUTO_TEST_CASE(mainnet_parameters)
     // Every block full from the initial state. One day, then the ceiling.
     BlockSizeState state{initial};
     int blocks{0};
-    uint64_t previous_limit{BlockSizeLimit(state)};
     for (; blocks < BLOCKS_PER_DAY; ++blocks)
         state = NextBlockSizeState(params, state, BlockSizeLimit(state));
     BOOST_CHECK_EQUAL(BlockSizeLimit(state), 2'017'058U);
-    previous_limit = BlockSizeLimit(state);
+    uint64_t previous_limit{BlockSizeLimit(state)};
     for (; BlockSizeLimit(state) < params.CeilingBytes(); ++blocks) {
         BOOST_REQUIRE_LT(blocks, 207'912);
         state = NextBlockSizeState(params, state, BlockSizeLimit(state));

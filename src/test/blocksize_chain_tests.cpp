@@ -218,8 +218,7 @@ struct AdaptiveBlockSizeSetup : public TestChainSetup {
 
     bool Process(const CBlock& block)
     {
-        bool new_block{false};
-        Chainman().ProcessNewBlock(std::make_shared<const CBlock>(block), /*force_processing=*/true, &new_block);
+        Chainman().ProcessNewBlock(std::make_shared<const CBlock>(block), /*force_processing=*/true, /*new_block=*/nullptr);
         return Tip()->GetBlockHash() == block.GetHash();
     }
 
@@ -388,13 +387,11 @@ BOOST_AUTO_TEST_CASE(activation)
     SetCbTx(late, [](CCbTx& cbtx) { cbtx.nVersion = CCbTx::Version::MERKLE_ROOT_ASSETUNLOCKS; });
     BOOST_CHECK_EQUAL(Validity(late), "bad-cbtx-version");
     BOOST_CHECK(!Process(late));
-    coins = m_coins;
     BOOST_CHECK_EQUAL(Validity(BlockOfSize(coins, 2'000'001)), "bad-blk-length");
     coins = m_coins;
     block = BlockOfSize(coins, 2'000'000);
     BOOST_CHECK_EQUAL(Validity(block), "");
     BOOST_CHECK(Process(block));
-    m_coins = coins;
     BOOST_CHECK_EQUAL(Height(), ACTIVATION_HEIGHT);
 
     // The second block's state follows from the first block's coinbase
@@ -608,7 +605,6 @@ BOOST_AUTO_TEST_CASE(reorganisations)
     BOOST_CHECK_GT(BlockSizeLimit(a_state), 3'000'000U);
     BOOST_CHECK_EQUAL(PublishedLimit(), BlockSizeLimit(a_state));
     BOOST_CHECK(Recomputed(a_tip) == a_state);
-    const std::vector<std::pair<COutPoint, CAmount>> a_coins{m_coins};
 
     // Branch B crosses it with empty blocks and is longer
     Invalidate(a_first);
@@ -632,7 +628,6 @@ BOOST_AUTO_TEST_CASE(reorganisations)
     BOOST_CHECK(*StateAfter(a_tip) == a_state);
     BOOST_CHECK_EQUAL(PublishedLimit(), BlockSizeLimit(a_state));
     BOOST_CHECK(Recomputed(a_tip) == a_state);
-    m_coins = a_coins;
     BOOST_REQUIRE(Process(BlockOfSize(m_coins, BlockSizeLimit(a_state))));
     const CBlockIndex* const a_common{Tip()};
     const std::vector<std::pair<COutPoint, CAmount>> common_coins{m_coins};
@@ -642,7 +637,6 @@ BOOST_AUTO_TEST_CASE(reorganisations)
         BOOST_REQUIRE(Process(BlockOfSize(m_coins, LimitAfter(Tip()))));
     const CBlockIndex* const full_tip{Tip()};
     const BlockSizeState full_state{*StateAfter(full_tip)};
-    const std::vector<std::pair<COutPoint, CAmount>> full_coins{m_coins};
     Invalidate(full_tip->GetAncestor(a_common->nHeight + 1));
     BOOST_REQUIRE(Tip() == a_common);
     MineTo(full_tip->nHeight + 1);
@@ -658,7 +652,6 @@ BOOST_AUTO_TEST_CASE(reorganisations)
     BOOST_REQUIRE(Tip() == full_tip);
     BOOST_CHECK(*StateAfter(full_tip) == full_state);
     BOOST_CHECK(Recomputed(full_tip) == full_state);
-    m_coins = full_coins;
     BOOST_CHECK(Process(BlockOfSize(m_coins, BlockSizeLimit(full_state))));
     BOOST_CHECK(Recomputed(Tip()) == *StateAfter(Tip()));
 }
@@ -673,7 +666,6 @@ BOOST_AUTO_TEST_CASE(parent_without_block_data)
     const CBlockIndex* const fork_point{Tip()};
     const BlockSizeState state{*StateAfter(fork_point)};
     BOOST_CHECK_GT(BlockSizeLimit(state), 2'600'000U);
-    const std::vector<std::pair<COutPoint, CAmount>> fork_coins{m_coins};
 
     MineTo(fork_point->nHeight + 3);
     const CBlockIndex* const old_branch{Tip()->GetAncestor(fork_point->nHeight + 1)};
@@ -687,7 +679,6 @@ BOOST_AUTO_TEST_CASE(parent_without_block_data)
 
     Invalidate(old_branch);
     BOOST_REQUIRE(Tip() == fork_point);
-    m_coins = fork_coins;
     BOOST_CHECK(Process(BlockOfSize(m_coins, BlockSizeLimit(state))));
     BOOST_CHECK_GT(LimitAfter(Tip()), BlockSizeLimit(state));
 }
@@ -1401,7 +1392,8 @@ struct PqOutputsSetup : public WitnessBlocksSetup {
 
     //! A transaction that spends `coin`, an output of m_script, into `values` outputs of `script` and
     //! returns the rest to m_script as its last output
-    CMutableTransaction Pay(std::pair<COutPoint, CAmount>& coin, const std::vector<std::pair<CAmount, CScript>>& outputs)
+    CMutableTransaction Pay(const std::pair<COutPoint, CAmount>& coin,
+                            const std::vector<std::pair<CAmount, CScript>>& outputs)
     {
         CMutableTransaction tx;
         tx.vin.emplace_back(coin.first);
@@ -1413,7 +1405,6 @@ struct PqOutputsSetup : public WitnessBlocksSetup {
         tx.vout.emplace_back(rest, m_script);
         SignatureData sig_data;
         BOOST_REQUIRE(SignSignature(m_keystore, m_script, tx, 0, coin.second, SIGHASH_ALL, sig_data));
-        coin = {COutPoint{tx.GetHash(), static_cast<uint32_t>(tx.vout.size() - 1)}, rest};
         return tx;
     }
 
@@ -1525,8 +1516,7 @@ struct PqOutputsSetup : public WitnessBlocksSetup {
 BOOST_FIXTURE_TEST_CASE(spends_of_post_quantum_outputs, PqOutputsSetup)
 {
     MineTo(ACTIVATION_HEIGHT - 3);
-    std::pair<COutPoint, CAmount> coin{m_coins[0]};
-    const CMutableTransaction paid{Pay(coin, std::vector<std::pair<CAmount, CScript>>(8, {COIN, m_output}))};
+    const CMutableTransaction paid{Pay(m_coins[0], std::vector<std::pair<CAmount, CScript>>(8, {COIN, m_output}))};
     BOOST_REQUIRE(Process(CreateBlock({paid}, m_script, Chainman().ActiveChainstate())));
 
     // Before pqai: an input without a witness spends the output as anyone could
@@ -1610,8 +1600,7 @@ BOOST_FIXTURE_TEST_CASE(valid_blocks_at_the_limits, PqOutputsSetup)
     outputs.insert(outputs.end(), MLDSA, {COIN / 10, m_output});
     outputs.emplace_back(COIN, OutputOf(LeafHash(checks_leaf)));
     outputs.emplace_back(COIN, OutputOf(LeafHash(budget_leaf)));
-    std::pair<COutPoint, CAmount> coin{m_coins[0]};
-    const CMutableTransaction paid{Pay(coin, outputs)};
+    const CMutableTransaction paid{Pay(m_coins[0], outputs)};
     BOOST_REQUIRE(Process(CreateBlock({paid}, m_script, Chainman().ActiveChainstate())));
 
     const auto ecdsa_sig{[&](const CMutableTransaction& tx, const std::vector<CTxOut>& spent, const CScript& leaf) {
@@ -1675,9 +1664,8 @@ BOOST_FIXTURE_TEST_CASE(valid_blocks_at_the_limits, PqOutputsSetup)
     {
         const auto [tx, spent]{Unsigned(paid, {PADDED + MLDSA + 1})};
         const valtype sig{ecdsa_sig(tx, spent, budget_leaf)};
-        const CMutableTransaction unsigned_tx{tx};
         const auto with_pad{[&](size_t pad) {
-            CMutableTransaction padded{unsigned_tx};
+            CMutableTransaction padded{tx};
             padded.vin[0].scriptWitness.stack = {valtype(pad, 0x42), sig, Bytes(budget_leaf), Control()};
             return padded;
         }};

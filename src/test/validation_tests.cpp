@@ -148,11 +148,9 @@ BOOST_AUTO_TEST_CASE(assumeutxodata_option)
 //! Test the Dash (non-witness) IsBlockMutated() predicate directly.
 BOOST_AUTO_TEST_CASE(block_malleation)
 {
-    // Calls IsBlockMutated and clears the CBlock validity-cache flags so the
-    // same block object can be re-tested.
+    // Reset the cached Merkle root check so the same block can be tested again.
     auto is_mutated = [](CBlock& block) {
         bool mutated{IsBlockMutated(block)};
-        block.fChecked = false;
         block.m_checked_merkle_root = false;
         return mutated;
     };
@@ -207,12 +205,7 @@ BOOST_AUTO_TEST_CASE(block_malleation)
     // transaction is not a coinbase.
     block.vtx.clear();
     {
-        CMutableTransaction mtx;
-        mtx.vin.resize(1);
-        mtx.vout.resize(1);
-        mtx.vout[0].scriptPubKey.resize(4);
-        auto tx = MakeTransactionRef(mtx);
-        assert(tx->IsCoinBase());
+        const auto tx = create_coinbase_tx();
         assert(::GetSerializeSize(*tx) == 64);
         block.vtx.push_back(tx);
         block.hashMerkleRoot = BlockMerkleRoot(block);

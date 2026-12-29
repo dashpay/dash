@@ -47,7 +47,6 @@ BOOST_AUTO_TEST_CASE(linked_list_iteration)
     }
     BOOST_CHECK_EQUAL(node, &sentinel);
 
-    // Check iterating through pairs is identical to iterating through a list
     // Clear the flags during iteration
     node = sentinel.second.Next();
     for (const auto& expected : nodes) {
@@ -57,7 +56,6 @@ BOOST_AUTO_TEST_CASE(linked_list_iteration)
         node = next;
     }
     BOOST_CHECK_EQUAL(node, &sentinel);
-    // Check that sentinel's next and prev are itself
     BOOST_CHECK_EQUAL(sentinel.second.Next(), &sentinel);
     BOOST_CHECK_EQUAL(sentinel.second.Prev(), &sentinel);
 
@@ -73,7 +71,6 @@ BOOST_AUTO_TEST_CASE(linked_list_iterate_erase)
     sentinel.second.SelfRef(sentinel);
     auto nodes{CreatePairs(sentinel)};
 
-    // Check iterating through pairs is identical to iterating through a list
     // Erase the nodes as we iterate through, but don't clear flags
     // The flags will be cleared by the CCoinsCacheEntry's destructor
     auto node{sentinel.second.Next()};
@@ -82,8 +79,6 @@ BOOST_AUTO_TEST_CASE(linked_list_iterate_erase)
         node = node->second.Next();
     }
     BOOST_CHECK_EQUAL(node, &sentinel);
-
-    // Check that sentinel's next and prev are itself
     BOOST_CHECK_EQUAL(sentinel.second.Next(), &sentinel);
     BOOST_CHECK_EQUAL(sentinel.second.Prev(), &sentinel);
 }
@@ -100,10 +95,8 @@ BOOST_AUTO_TEST_CASE(linked_list_random_deletion)
     auto n3{std::next(n2)};
     auto n4{std::next(n3)};
 
-    // Delete n2
     // sentinel->n1->n3->n4->sentinel
     nodes.erase(n2);
-    // Check that n1 now points to n3, and n3 still points to n4
     // Also check that flags were not altered
     BOOST_CHECK_EQUAL(n1->second.GetFlags(), CCoinsCacheEntry::DIRTY);
     BOOST_CHECK_EQUAL(n1->second.Next(), &(*n3));
@@ -111,30 +104,24 @@ BOOST_AUTO_TEST_CASE(linked_list_random_deletion)
     BOOST_CHECK_EQUAL(n3->second.Next(), &(*n4));
     BOOST_CHECK_EQUAL(n3->second.Prev(), &(*n1));
 
-    // Delete n1
     // sentinel->n3->n4->sentinel
     nodes.erase(n1);
-    // Check that sentinel now points to n3, and n3 still points to n4
     // Also check that flags were not altered
     BOOST_CHECK_EQUAL(n3->second.GetFlags(), CCoinsCacheEntry::DIRTY);
     BOOST_CHECK_EQUAL(sentinel.second.Next(), &(*n3));
     BOOST_CHECK_EQUAL(n3->second.Next(), &(*n4));
     BOOST_CHECK_EQUAL(n3->second.Prev(), &sentinel);
 
-    // Delete n4
     // sentinel->n3->sentinel
     nodes.erase(n4);
-    // Check that sentinel still points to n3, and n3 points to sentinel
     // Also check that flags were not altered
     BOOST_CHECK_EQUAL(n3->second.GetFlags(), CCoinsCacheEntry::DIRTY);
     BOOST_CHECK_EQUAL(sentinel.second.Next(), &(*n3));
     BOOST_CHECK_EQUAL(n3->second.Next(), &sentinel);
     BOOST_CHECK_EQUAL(sentinel.second.Prev(), &(*n3));
 
-    // Delete n3
     // sentinel->sentinel
     nodes.erase(n3);
-    // Check that sentinel's next and prev are itself
     BOOST_CHECK_EQUAL(sentinel.second.Next(), &sentinel);
     BOOST_CHECK_EQUAL(sentinel.second.Prev(), &sentinel);
 }

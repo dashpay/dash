@@ -13,42 +13,20 @@
 #include <util/string.h>
 #include <validation.h>
 
-#include <cstdlib>
+#include <cmath>
 
-/* Equality between doubles is imprecise. Comparison should be done
- * with a small threshold of tolerance, rather than exact equality.
- */
-static bool DoubleEquals(double a, double b, double epsilon)
-{
-    return std::abs(a - b) < epsilon;
-}
-
-static CBlockIndex* CreateBlockIndexWithNbits(uint32_t nbits)
-{
-    CBlockIndex* block_index = new CBlockIndex();
-    block_index->nHeight = 46367;
-    block_index->nTime = 1269211443;
-    block_index->nBits = nbits;
-    return block_index;
-}
-
-static void RejectDifficultyMismatch(double difficulty, double expected_difficulty) {
-     BOOST_CHECK_MESSAGE(
-        DoubleEquals(difficulty, expected_difficulty, 0.00001),
-        "Difficulty was " + ToString(difficulty)
-            + " but was expected to be " + ToString(expected_difficulty));
-}
-
-/* Given a BlockIndex with the provided nbits,
- * verify that the expected difficulty results.
- */
 static void TestDifficulty(uint32_t nbits, double expected_difficulty)
 {
-    CBlockIndex* block_index = CreateBlockIndexWithNbits(nbits);
-    double difficulty = GetDifficulty(*block_index);
-    delete block_index;
+    CBlockIndex block_index;
+    block_index.nHeight = 46367;
+    block_index.nTime = 1269211443;
+    block_index.nBits = nbits;
 
-    RejectDifficultyMismatch(difficulty, expected_difficulty);
+    const double difficulty = GetDifficulty(block_index);
+    BOOST_CHECK_MESSAGE(
+        std::abs(difficulty - expected_difficulty) < 0.00001,
+        "Difficulty was " + ToString(difficulty)
+            + " but was expected to be " + ToString(expected_difficulty));
 }
 
 BOOST_FIXTURE_TEST_SUITE(blockchain_tests, BasicTestingSetup)

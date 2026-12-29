@@ -123,8 +123,7 @@ std::shared_ptr<const CBlock> MinerTestingSetup::BadBlock(const uint256& prev_ha
     CTransactionRef tx = MakeTransactionRef(coinbase_spend);
     pblock->vtx.push_back(tx);
 
-    auto ret = FinalizeBlock(pblock);
-    return ret;
+    return FinalizeBlock(pblock);
 }
 
 void MinerTestingSetup::BuildChain(const uint256& root, int height, const unsigned int invalid_rate, const unsigned int branch_rate, const unsigned int max_size, std::vector<std::shared_ptr<const CBlock>>& blocks)
@@ -155,9 +154,8 @@ BOOST_AUTO_TEST_CASE(processnewblock_signals_ordering)
         BuildChain(Params().GenesisBlock().GetHash(), 100, 15, 10, 500, blocks);
     }
 
-    bool ignored;
     // Connect the genesis block and drain any outstanding events
-    BOOST_CHECK(Assert(m_node.chainman)->ProcessNewBlock(std::make_shared<CBlock>(Params().GenesisBlock()), true, &ignored));
+    BOOST_CHECK(Assert(m_node.chainman)->ProcessNewBlock(std::make_shared<CBlock>(Params().GenesisBlock()), true, nullptr));
     m_node.validation_signals->SyncWithValidationInterfaceQueue();
 
     // subscribe to events (this subscriber will validate event ordering)
@@ -176,17 +174,16 @@ BOOST_AUTO_TEST_CASE(processnewblock_signals_ordering)
     threads.reserve(10);
     for (int i = 0; i < 10; i++) {
         threads.emplace_back([&]() {
-            bool ignored;
             FastRandomContext insecure;
             for (int i = 0; i < 1000; i++) {
                 const auto& block = blocks[insecure.randrange(blocks.size() - 1)];
-                Assert(m_node.chainman)->ProcessNewBlock(block, true, &ignored);
+                Assert(m_node.chainman)->ProcessNewBlock(block, true, nullptr);
             }
 
             // to make sure that eventually we process the full chain - do it here
             for (const auto& block : blocks) {
                 if (block->vtx.size() == 1) {
-                    bool processed = Assert(m_node.chainman)->ProcessNewBlock(block, true, &ignored);
+                    bool processed = Assert(m_node.chainman)->ProcessNewBlock(block, true, nullptr);
                     assert(processed);
                 }
             }
@@ -211,9 +208,8 @@ BOOST_AUTO_TEST_CASE(processnewblock_signals_ordering)
  */
 BOOST_AUTO_TEST_CASE(checkblock_accept_known_hash)
 {
-    bool ignored;
     BOOST_REQUIRE(Assert(m_node.chainman)->ProcessNewBlock(
-        std::make_shared<CBlock>(Params().GenesisBlock()), true, &ignored));
+        std::make_shared<CBlock>(Params().GenesisBlock()), true, nullptr));
 
     auto good = GoodBlock(Params().GenesisBlock().GetHash());
     const uint256 hash{good->GetHash()};
@@ -256,9 +252,8 @@ BOOST_AUTO_TEST_CASE(checkblock_accept_known_hash)
  */
 BOOST_AUTO_TEST_CASE(mempool_locks_reorg)
 {
-    bool ignored;
     auto ProcessBlock = [&](std::shared_ptr<const CBlock> block) -> bool {
-        return Assert(m_node.chainman)->ProcessNewBlock(block, /*force_processing=*/true, /*new_block=*/&ignored);
+        return Assert(m_node.chainman)->ProcessNewBlock(block, /*force_processing=*/true, /*new_block=*/nullptr);
     };
 
     // Process all mined blocks
@@ -319,10 +314,7 @@ BOOST_AUTO_TEST_CASE(mempool_locks_reorg)
             }
         }
 
-        // Check that all txs are in the pool
-        {
-            BOOST_CHECK_EQUAL(m_node.mempool->size(), txs.size());
-        }
+        BOOST_CHECK_EQUAL(m_node.mempool->size(), txs.size());
 
         // Run a thread that simulates an RPC caller that is polling while
         // validation is doing a reorg
@@ -342,7 +334,6 @@ BOOST_AUTO_TEST_CASE(mempool_locks_reorg)
                 // is consistent. That is, it has all txs that were there
                 // before the reorg.
                 assert(m_node.mempool->size() == txs.size());
-                continue;
             }
             LOCK(cs_main);
             // We are done with the reorg, so the tip must have changed

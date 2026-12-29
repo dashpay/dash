@@ -148,9 +148,7 @@ BOOST_FIXTURE_TEST_CASE(chainstate_update_tip, TestChain100Setup)
 
     // Append the first block to the background chain.
     BlockValidationState state;
-    CBlockIndex* pindex = nullptr;
     const CChainParams& chainparams = Params();
-    bool newblock = false;
 
     // TODO: much of this is inlined from ProcessNewBlock(); just reuse PNB()
     // once it is changed to support multiple chainstates.
@@ -158,9 +156,7 @@ BOOST_FIXTURE_TEST_CASE(chainstate_update_tip, TestChain100Setup)
         LOCK(::cs_main);
         bool checked = CheckBlock(*pblockone, state, chainparams.GetConsensus());
         BOOST_CHECK(checked);
-        bool accepted = chainman.AcceptBlock(
-            pblockone, state, &pindex, true, nullptr, &newblock);
-        BOOST_CHECK(accepted);
+        BOOST_CHECK(chainman.AcceptBlock(pblockone, state, nullptr, true, nullptr, nullptr));
     }
 
     m_node.validation_signals->SyncWithValidationInterfaceQueue();
