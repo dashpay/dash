@@ -5341,6 +5341,12 @@ bool CheckBlockWitnesses(const CBlock& block, BlockValidationState& state)
     return true;
 }
 
+bool HasCommittedWitnesses(const CBlock& block)
+{
+    const auto cbtx{block.vtx.empty() ? std::nullopt : DecodeCbTxPayload(*block.vtx[0])};
+    return !cbtx || !cbtx->HasMerkleRootWitnesses() || cbtx->merkleRootWitnesses == BlockWitnessMerkleRoot(block);
+}
+
 bool IsBlockMutated(const CBlock& block)
 {
     BlockValidationState state;

@@ -2492,15 +2492,18 @@ void PeerManagerImpl::BlockDisconnected(const std::shared_ptr<const CBlock> &blo
     m_recent_confirmed_transactions.reset();
 }
 
+/** Whether a compact block is made of `block`: its short ids are made from wtxids, which need its witnesses */
+static bool MakesCompactBlock(const CBlock& block) { return FitsCompactBlock(block.vtx.size()) && HasCommittedWitnesses(block); }
+
 /**
  * Maintain state about the best-seen block and fast-announce a compact block
  * to compatible peers.
  */
 void PeerManagerImpl::NewPoWValidBlock(const CBlockIndex *pindex, const std::shared_ptr<const CBlock>& pblock)
 {
-    // A block that compact blocks cannot index is announced by header and served whole
+    // A block that no compact block is made of is announced by header and served whole
     const std::shared_ptr<const CBlockHeaderAndShortTxIDs> pcmpctblock{
-        FitsCompactBlock(pblock->vtx.size()) ? std::make_shared<const CBlockHeaderAndShortTxIDs>(*pblock, GetRand<uint64_t>()) : nullptr};
+        MakesCompactBlock(*pblock) ? std::make_shared<const CBlockHeaderAndShortTxIDs>(*pblock, GetRand<uint64_t>()) : nullptr};
 
     LOCK(cs_main);
 
@@ -3173,15 +3176,12 @@ void PeerManagerImpl::ProcessGetBlockData(CNode& pfrom, Peer& peer, const CInv& 
             // they won't have a useful mempool to match against a compact block,
             // and we don't feel like constructing the object for them, so
             // instead we respond with the full, non-compact block.
-            if (can_direct_fetch && FitsCompactBlock(pblock->vtx.size()) &&
-                pindex->nHeight >= tip->nHeight - MAX_CMPCTBLOCK_DEPTH) {
-                if (a_recent_compact_block &&
-                    a_recent_compact_block->header.GetHash() == pindex->GetBlockHash()) {
-                    MakeAndPushMessage(pfrom, NetMsgType::CMPCTBLOCK, *a_recent_compact_block);
-                } else {
-                    CBlockHeaderAndShortTxIDs cmpctblock{*pblock, GetRand<uint64_t>()};
-                    MakeAndPushMessage(pfrom, NetMsgType::CMPCTBLOCK, cmpctblock);
-                }
+            const bool compact{can_direct_fetch && pindex->nHeight >= tip->nHeight - MAX_CMPCTBLOCK_DEPTH};
+            if (compact && a_recent_compact_block && a_recent_compact_block->header.GetHash() == pindex->GetBlockHash()) {
+                MakeAndPushMessage(pfrom, NetMsgType::CMPCTBLOCK, *a_recent_compact_block);
+            } else if (compact && MakesCompactBlock(*pblock)) {
+                CBlockHeaderAndShortTxIDs cmpctblock{*pblock, GetRand<uint64_t>()};
+                MakeAndPushMessage(pfrom, NetMsgType::CMPCTBLOCK, cmpctblock);
             } else {
                 MakeAndPushMessage(pfrom, NetMsgType::BLOCK, TX_NO_WITNESS(*pblock));
             }
@@ -6932,28 +6932,27 @@ bool PeerManagerImpl::SendMessages(CNode* pto)
                 }
             }
             if (!fRevertToInv && !vHeaders.empty()) {
+                std::shared_ptr<const CBlockHeaderAndShortTxIDs> cmpctblock;
                 if (vHeaders.size() == 1 && state.m_requested_hb_cmpctblocks && FitsCompactBlock(pBestIndex->nTx)) {
+                    bool recent;
+                    {
+                        LOCK(m_most_recent_block_mutex);
+                        recent = m_most_recent_block_hash == pBestIndex->GetBlockHash();
+                        if (recent) cmpctblock = m_most_recent_compact_block;
+                    }
+                    if (!recent) {
+                        CBlock block;
+                        const bool ret{m_chainman.m_blockman.ReadBlockFromDisk(block, *pBestIndex)};
+                        assert(ret);
+                        if (MakesCompactBlock(block)) cmpctblock = std::make_shared<const CBlockHeaderAndShortTxIDs>(block, GetRand<uint64_t>());
+                    }
+                }
+                if (cmpctblock) {
                     // We only send up to 1 block as header-and-ids, as otherwise
                     // probably means we're doing an initial-ish-sync or they're slow
                     LogPrint(BCLog::NET, "%s sending header-and-ids %s to peer=%d\n", __func__,
                             vHeaders.front().GetHash().ToString(), pto->GetId());
-
-                    std::optional<CSerializedNetMsg> cached_cmpctblock_msg;
-                    {
-                        LOCK(m_most_recent_block_mutex);
-                        if (m_most_recent_block_hash == pBestIndex->GetBlockHash()) {
-                            cached_cmpctblock_msg = NetMsg::Make(NetMsgType::CMPCTBLOCK, *m_most_recent_compact_block);
-                        }
-                    }
-                    if (cached_cmpctblock_msg.has_value()) {
-                        PushMessage(*pto, std::move(cached_cmpctblock_msg.value()));
-                    } else {
-                        CBlock block;
-                        const bool ret{m_chainman.m_blockman.ReadBlockFromDisk(block, *pBestIndex)};
-                        assert(ret);
-                        CBlockHeaderAndShortTxIDs cmpctblock{block, GetRand<uint64_t>()};
-                        MakeAndPushMessage(*pto, NetMsgType::CMPCTBLOCK, cmpctblock);
-                    }
+                    MakeAndPushMessage(*pto, NetMsgType::CMPCTBLOCK, *cmpctblock);
                     state.pindexBestHeaderSent = pBestIndex;
                 } else if (peer->m_prefers_headers_compressed) {
                     std::vector<CompressibleBlockHeader> vHeadersCompressed;

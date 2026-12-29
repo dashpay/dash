@@ -418,6 +418,10 @@ bool AttachWitnesses(CBlock& block, const std::vector<TxWitnessEntry>& entries);
  *  WITNESS_SCALE_FACTOR, and ContextualCheckTransaction holds its size to the same bound. */
 bool CheckBlockWitnesses(const CBlock& block, BlockValidationState& state);
 
+/** Whether the wtxids of the block's transactions are those that its coinbase payload commits to, as they are
+ *  where no transaction has a witness; true where the payload commits to none */
+bool HasCommittedWitnesses(const CBlock& block);
+
 /** Check a block is completely valid from start to finish (only works on top of our current best block) */
 bool TestBlockValidity(BlockValidationState& state,
                        const chainlock::Chainlocks& chainlocks,
