@@ -62,6 +62,7 @@ jobs:
         uses: actions/checkout@v6
         with:
           persist-credentials: false
+          sparse-checkout: .github/workflows
 
       # Reject @username mentions in the PR description. Mentions are copied
       # into merge commits and re-notify people on merge/rebase/backport.
