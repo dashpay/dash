@@ -138,7 +138,7 @@ static RPCHelpMan verifytxoutproof()
         },
         RPCExamples{
             HelpExampleCli("verifytxoutproof", "\"proof\"")
-            + HelpExampleRpc("gettxoutproof", "\"proof\"")
+            + HelpExampleRpc("verifytxoutproof", "\"proof\"")
         },
         [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue
         {
