@@ -1332,6 +1332,9 @@ static UniValue ProcessImportDescriptor(ImportData& import_data, std::map<CKeyID
         FlatSigningProvider out_keys;
         std::vector<CScript> scripts_temp;
         parsed_desc->Expand(i, keys, scripts_temp, out_keys);
+        if (have_solving_data && !scripts_temp.empty() && scripts_temp[0].IsPayToMerkleRoot()) {
+            throw JSONRPCError(RPC_WALLET_ERROR, "Descriptors of post-quantum outputs cannot be imported into a legacy wallet");
+        }
         std::copy(scripts_temp.begin(), scripts_temp.end(), std::inserter(script_pub_keys, script_pub_keys.end()));
         for (const auto& key_pair : out_keys.pubkeys) {
             ordered_pubkeys.push_back(key_pair.first);
@@ -1754,6 +1757,9 @@ static UniValue ProcessDescriptorImport(CWallet& wallet, const UniValue& data, c
         std::vector<CScript> scripts;
         if (!parsed_desc->Expand(0, keys, scripts, expand_keys)) {
             throw JSONRPCError(RPC_WALLET_ERROR, "Cannot expand descriptor. Probably because of hardened derivations without private keys provided");
+        }
+        if (parsed_desc->IsSolvable() && !scripts.empty() && scripts[0].IsPayToMerkleRoot()) {
+            throw JSONRPCError(RPC_WALLET_ERROR, "Descriptors of post-quantum outputs cannot be imported yet");
         }
         parsed_desc->ExpandPrivate(0, keys, expand_keys);
 
