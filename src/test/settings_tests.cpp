@@ -245,7 +245,6 @@ BOOST_FIXTURE_TEST_CASE(Merge, MergeTestingSetup)
 
     if (out_file) {
         if (fclose(out_file)) throw std::system_error(errno, std::generic_category(), "fclose failed");
-        out_file = nullptr;
     }
 
     unsigned char out_sha_bytes[CSHA256::OUTPUT_SIZE];

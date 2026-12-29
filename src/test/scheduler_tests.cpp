@@ -49,21 +49,23 @@ BOOST_AUTO_TEST_CASE(manythreads)
     auto randomMsec = [](FastRandomContext& rc) -> int { return -11 + (int)rc.randrange(1012); }; // [-11, 1000]
     auto randomDelta = [](FastRandomContext& rc) -> int { return -1000 + (int)rc.randrange(2001); }; // [-1000, 1000]
 
-    auto start = std::chrono::steady_clock::now();
-    auto now = start;
+    const auto schedule_batch = [&](std::chrono::steady_clock::time_point batch_time) {
+        for (int i = 0; i < 100; ++i) {
+            auto t = batch_time + std::chrono::microseconds(randomMsec(rng));
+            auto tReschedule = batch_time + std::chrono::microseconds(500 + randomMsec(rng));
+            int whichCounter = zeroToNine(rng);
+            CScheduler::Function f = std::bind(&microTask, std::ref(microTasks), std::ref(counterMutex[whichCounter]),
+                                               std::ref(counter[whichCounter]), randomDelta(rng), tReschedule);
+            microTasks.schedule(f, t);
+        }
+    };
+
+    auto now = std::chrono::steady_clock::now();
     std::chrono::steady_clock::time_point first, last;
     size_t nTasks = microTasks.getQueueInfo(first, last);
     BOOST_CHECK(nTasks == 0);
 
-    for (int i = 0; i < 100; ++i) {
-        auto t = now + std::chrono::microseconds(randomMsec(rng));
-        auto tReschedule = now + std::chrono::microseconds(500 + randomMsec(rng));
-        int whichCounter = zeroToNine(rng);
-        CScheduler::Function f = std::bind(&microTask, std::ref(microTasks),
-                                             std::ref(counterMutex[whichCounter]), std::ref(counter[whichCounter]),
-                                             randomDelta(rng), tReschedule);
-        microTasks.schedule(f, t);
-    }
+    schedule_batch(now);
     nTasks = microTasks.getQueueInfo(first, last);
     BOOST_CHECK(nTasks == 100);
     BOOST_CHECK(first < last);
@@ -81,15 +83,7 @@ BOOST_AUTO_TEST_CASE(manythreads)
     // More threads and more tasks:
     for (int i = 0; i < 5; i++)
         microThreads.emplace_back(std::bind(&CScheduler::serviceQueue, &microTasks));
-    for (int i = 0; i < 100; i++) {
-        auto t = now + std::chrono::microseconds(randomMsec(rng));
-        auto tReschedule = now + std::chrono::microseconds(500 + randomMsec(rng));
-        int whichCounter = zeroToNine(rng);
-        CScheduler::Function f = std::bind(&microTask, std::ref(microTasks),
-                                             std::ref(counterMutex[whichCounter]), std::ref(counter[whichCounter]),
-                                             randomDelta(rng), tReschedule);
-        microTasks.schedule(f, t);
-    }
+    schedule_batch(now);
 
     // Drain the task queue then exit threads
     microTasks.StopWhenDrained();

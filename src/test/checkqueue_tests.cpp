@@ -176,32 +176,12 @@ static void Correct_Queue_range(std::vector<size_t> range)
     }
 }
 
-/** Test that 0 checks is correct
- */
-BOOST_AUTO_TEST_CASE(test_CheckQueue_Correct_Zero)
-{
-    std::vector<size_t> range;
-    range.push_back(size_t{0});
-    Correct_Queue_range(range);
-}
-/** Test that 1 check is correct
- */
-BOOST_AUTO_TEST_CASE(test_CheckQueue_Correct_One)
-{
-    std::vector<size_t> range;
-    range.push_back(size_t{1});
-    Correct_Queue_range(range);
-}
-/** Test that MAX check is correct
- */
-BOOST_AUTO_TEST_CASE(test_CheckQueue_Correct_Max)
-{
-    std::vector<size_t> range;
-    range.push_back(100000);
-    Correct_Queue_range(range);
-}
-/** Test that random numbers of checks are correct
- */
+BOOST_AUTO_TEST_CASE(test_CheckQueue_Correct_Zero) { Correct_Queue_range({0}); }
+
+BOOST_AUTO_TEST_CASE(test_CheckQueue_Correct_One) { Correct_Queue_range({1}); }
+
+BOOST_AUTO_TEST_CASE(test_CheckQueue_Correct_Max) { Correct_Queue_range({100000}); }
+
 BOOST_AUTO_TEST_CASE(test_CheckQueue_Correct_Random)
 {
     std::vector<size_t> range;

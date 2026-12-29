@@ -63,40 +63,22 @@ BOOST_AUTO_TEST_CASE(setting_args)
       });
     };
 
-    set_foo("str");
-    BOOST_CHECK_EQUAL(args.GetSetting("foo").write(), "\"str\"");
-    BOOST_CHECK_EQUAL(args.GetArg("foo", "default"), "str");
-    BOOST_CHECK_EQUAL(args.GetIntArg("foo", 100), 0);
-    BOOST_CHECK_EQUAL(args.GetBoolArg("foo", true), false);
-    BOOST_CHECK_EQUAL(args.GetBoolArg("foo", false), false);
-
-    set_foo("99");
-    BOOST_CHECK_EQUAL(args.GetSetting("foo").write(), "\"99\"");
-    BOOST_CHECK_EQUAL(args.GetArg("foo", "default"), "99");
-    BOOST_CHECK_EQUAL(args.GetIntArg("foo", 100), 99);
-    BOOST_CHECK_EQUAL(args.GetBoolArg("foo", true), true);
-    BOOST_CHECK_EQUAL(args.GetBoolArg("foo", false), true);
-
-    set_foo("3.25");
-    BOOST_CHECK_EQUAL(args.GetSetting("foo").write(), "\"3.25\"");
-    BOOST_CHECK_EQUAL(args.GetArg("foo", "default"), "3.25");
-    BOOST_CHECK_EQUAL(args.GetIntArg("foo", 100), 3);
-    BOOST_CHECK_EQUAL(args.GetBoolArg("foo", true), true);
-    BOOST_CHECK_EQUAL(args.GetBoolArg("foo", false), true);
-
-    set_foo("0");
-    BOOST_CHECK_EQUAL(args.GetSetting("foo").write(), "\"0\"");
-    BOOST_CHECK_EQUAL(args.GetArg("foo", "default"), "0");
-    BOOST_CHECK_EQUAL(args.GetIntArg("foo", 100), 0);
-    BOOST_CHECK_EQUAL(args.GetBoolArg("foo", true), false);
-    BOOST_CHECK_EQUAL(args.GetBoolArg("foo", false), false);
-
-    set_foo("");
-    BOOST_CHECK_EQUAL(args.GetSetting("foo").write(), "\"\"");
-    BOOST_CHECK_EQUAL(args.GetArg("foo", "default"), "");
-    BOOST_CHECK_EQUAL(args.GetIntArg("foo", 100), 0);
-    BOOST_CHECK_EQUAL(args.GetBoolArg("foo", true), true);
-    BOOST_CHECK_EQUAL(args.GetBoolArg("foo", false), true);
+    const auto check_string = [&](const char* input, const char* json, int expected_int, bool expected_bool) {
+        BOOST_TEST_CONTEXT("foo = " << json)
+        {
+            set_foo(input);
+            BOOST_CHECK_EQUAL(args.GetSetting("foo").write(), json);
+            BOOST_CHECK_EQUAL(args.GetArg("foo", "default"), input);
+            BOOST_CHECK_EQUAL(args.GetIntArg("foo", 100), expected_int);
+            BOOST_CHECK_EQUAL(args.GetBoolArg("foo", true), expected_bool);
+            BOOST_CHECK_EQUAL(args.GetBoolArg("foo", false), expected_bool);
+        }
+    };
+    check_string("str", "\"str\"", 0, false);
+    check_string("99", "\"99\"", 99, true);
+    check_string("3.25", "\"3.25\"", 3, true);
+    check_string("0", "\"0\"", 0, false);
+    check_string("", "\"\"", 0, true);
 
     set_foo(99);
     BOOST_CHECK_EQUAL(args.GetSetting("foo").write(), "99");
@@ -276,89 +258,49 @@ BOOST_AUTO_TEST_CASE(patharg)
     ResetArgs(local_args, "");
     BOOST_CHECK_EQUAL(local_args.GetPathArg("-dir"), fs::path{});
 
+    const auto check_path = [&](const std::string& arg, const fs::path& expected) {
+        BOOST_TEST_CONTEXT(arg)
+        {
+            ResetArgs(local_args, arg);
+            BOOST_CHECK_EQUAL(local_args.GetPathArg("-dir"), expected);
+        }
+    };
+
     const fs::path root_path{"/"};
-    ResetArgs(local_args, "-dir=/");
-    BOOST_CHECK_EQUAL(local_args.GetPathArg("-dir"), root_path);
-
-    ResetArgs(local_args, "-dir=/.");
-    BOOST_CHECK_EQUAL(local_args.GetPathArg("-dir"), root_path);
-
-    ResetArgs(local_args, "-dir=/./");
-    BOOST_CHECK_EQUAL(local_args.GetPathArg("-dir"), root_path);
-
-    ResetArgs(local_args, "-dir=/.//");
-    BOOST_CHECK_EQUAL(local_args.GetPathArg("-dir"), root_path);
+    check_path("-dir=/", root_path);
+    check_path("-dir=/.", root_path);
+    check_path("-dir=/./", root_path);
+    check_path("-dir=/.//", root_path);
 
 #ifdef WIN32
     const fs::path win_root_path{"C:\\"};
-    ResetArgs(local_args, "-dir=C:\\");
-    BOOST_CHECK_EQUAL(local_args.GetPathArg("-dir"), win_root_path);
-
-    ResetArgs(local_args, "-dir=C:/");
-    BOOST_CHECK_EQUAL(local_args.GetPathArg("-dir"), win_root_path);
-
-    ResetArgs(local_args, "-dir=C:\\\\");
-    BOOST_CHECK_EQUAL(local_args.GetPathArg("-dir"), win_root_path);
-
-    ResetArgs(local_args, "-dir=C:\\.");
-    BOOST_CHECK_EQUAL(local_args.GetPathArg("-dir"), win_root_path);
-
-    ResetArgs(local_args, "-dir=C:\\.\\");
-    BOOST_CHECK_EQUAL(local_args.GetPathArg("-dir"), win_root_path);
-
-    ResetArgs(local_args, "-dir=C:\\.\\\\");
-    BOOST_CHECK_EQUAL(local_args.GetPathArg("-dir"), win_root_path);
+    check_path("-dir=C:\\", win_root_path);
+    check_path("-dir=C:/", win_root_path);
+    check_path("-dir=C:\\\\", win_root_path);
+    check_path("-dir=C:\\.", win_root_path);
+    check_path("-dir=C:\\.\\", win_root_path);
+    check_path("-dir=C:\\.\\\\", win_root_path);
 #endif
 
     const fs::path absolute_path{"/home/user/.bitcoin"};
-    ResetArgs(local_args, "-dir=/home/user/.bitcoin");
-    BOOST_CHECK_EQUAL(local_args.GetPathArg("-dir"), absolute_path);
-
-    ResetArgs(local_args, "-dir=/root/../home/user/.bitcoin");
-    BOOST_CHECK_EQUAL(local_args.GetPathArg("-dir"), absolute_path);
-
-    ResetArgs(local_args, "-dir=/home/./user/.bitcoin");
-    BOOST_CHECK_EQUAL(local_args.GetPathArg("-dir"), absolute_path);
-
-    ResetArgs(local_args, "-dir=/home/user/.bitcoin/");
-    BOOST_CHECK_EQUAL(local_args.GetPathArg("-dir"), absolute_path);
-
-    ResetArgs(local_args, "-dir=/home/user/.bitcoin//");
-    BOOST_CHECK_EQUAL(local_args.GetPathArg("-dir"), absolute_path);
-
-    ResetArgs(local_args, "-dir=/home/user/.bitcoin/.");
-    BOOST_CHECK_EQUAL(local_args.GetPathArg("-dir"), absolute_path);
-
-    ResetArgs(local_args, "-dir=/home/user/.bitcoin/./");
-    BOOST_CHECK_EQUAL(local_args.GetPathArg("-dir"), absolute_path);
-
-    ResetArgs(local_args, "-dir=/home/user/.bitcoin/.//");
-    BOOST_CHECK_EQUAL(local_args.GetPathArg("-dir"), absolute_path);
+    check_path("-dir=/home/user/.bitcoin", absolute_path);
+    check_path("-dir=/root/../home/user/.bitcoin", absolute_path);
+    check_path("-dir=/home/./user/.bitcoin", absolute_path);
+    check_path("-dir=/home/user/.bitcoin/", absolute_path);
+    check_path("-dir=/home/user/.bitcoin//", absolute_path);
+    check_path("-dir=/home/user/.bitcoin/.", absolute_path);
+    check_path("-dir=/home/user/.bitcoin/./", absolute_path);
+    check_path("-dir=/home/user/.bitcoin/.//", absolute_path);
 
     const fs::path relative_path{"user/.bitcoin"};
-    ResetArgs(local_args, "-dir=user/.bitcoin");
-    BOOST_CHECK_EQUAL(local_args.GetPathArg("-dir"), relative_path);
-
-    ResetArgs(local_args, "-dir=somewhere/../user/.bitcoin");
-    BOOST_CHECK_EQUAL(local_args.GetPathArg("-dir"), relative_path);
-
-    ResetArgs(local_args, "-dir=user/./.bitcoin");
-    BOOST_CHECK_EQUAL(local_args.GetPathArg("-dir"), relative_path);
-
-    ResetArgs(local_args, "-dir=user/.bitcoin/");
-    BOOST_CHECK_EQUAL(local_args.GetPathArg("-dir"), relative_path);
-
-    ResetArgs(local_args, "-dir=user/.bitcoin//");
-    BOOST_CHECK_EQUAL(local_args.GetPathArg("-dir"), relative_path);
-
-    ResetArgs(local_args, "-dir=user/.bitcoin/.");
-    BOOST_CHECK_EQUAL(local_args.GetPathArg("-dir"), relative_path);
-
-    ResetArgs(local_args, "-dir=user/.bitcoin/./");
-    BOOST_CHECK_EQUAL(local_args.GetPathArg("-dir"), relative_path);
-
-    ResetArgs(local_args, "-dir=user/.bitcoin/.//");
-    BOOST_CHECK_EQUAL(local_args.GetPathArg("-dir"), relative_path);
+    check_path("-dir=user/.bitcoin", relative_path);
+    check_path("-dir=somewhere/../user/.bitcoin", relative_path);
+    check_path("-dir=user/./.bitcoin", relative_path);
+    check_path("-dir=user/.bitcoin/", relative_path);
+    check_path("-dir=user/.bitcoin//", relative_path);
+    check_path("-dir=user/.bitcoin/.", relative_path);
+    check_path("-dir=user/.bitcoin/./", relative_path);
+    check_path("-dir=user/.bitcoin/.//", relative_path);
 
     // Check negated and default argument handling. Specifying an empty argument
     // is the same as not specifying the argument. This is convenient for
