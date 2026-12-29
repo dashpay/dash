@@ -46,9 +46,9 @@ bool HidingSigningProvider::GetKeyOrigin(const CKeyID& keyid, KeyOriginInfo& inf
     return m_provider->GetKeyOrigin(keyid, info);
 }
 
-bool HidingSigningProvider::GetTaprootSpendData(const PQMerkleRoot& output, TaprootSpendData& spenddata) const
+bool HidingSigningProvider::GetScriptTreeSpendData(const PQMerkleRoot& output, ScriptTreeSpendData& spenddata) const
 {
-    return m_provider->GetTaprootSpendData(output, spenddata);
+    return m_provider->GetScriptTreeSpendData(output, spenddata);
 }
 
 bool FlatSigningProvider::GetCScript(const CScriptID& scriptid, CScript& script) const { return LookupHelper(scripts, scriptid, script); }
@@ -61,10 +61,10 @@ bool FlatSigningProvider::GetKeyOrigin(const CKeyID& keyid, KeyOriginInfo& info)
     return ret;
 }
 bool FlatSigningProvider::GetKey(const CKeyID& keyid, CKey& key) const { return LookupHelper(keys, keyid, key); }
-bool FlatSigningProvider::GetTaprootSpendData(const PQMerkleRoot& output, TaprootSpendData& spenddata) const
+bool FlatSigningProvider::GetScriptTreeSpendData(const PQMerkleRoot& output, ScriptTreeSpendData& spenddata) const
 {
-    TaprootBuilder builder;
-    if (LookupHelper(tr_trees, output, builder)) {
+    ScriptTreeBuilder builder;
+    if (LookupHelper(script_trees, output, builder)) {
         spenddata = builder.GetSpendData();
         return true;
     }
@@ -77,7 +77,7 @@ FlatSigningProvider& FlatSigningProvider::Merge(FlatSigningProvider&& b)
     pubkeys.merge(b.pubkeys);
     keys.merge(b.keys);
     origins.merge(b.origins);
-    tr_trees.merge(b.tr_trees);
+    script_trees.merge(b.script_trees);
     return *this;
 }
 
@@ -213,15 +213,15 @@ bool MultiSigningProvider::GetKey(const CKeyID& keyid, CKey& key) const
     return false;
 }
 
-bool MultiSigningProvider::GetTaprootSpendData(const PQMerkleRoot& output, TaprootSpendData& spenddata) const
+bool MultiSigningProvider::GetScriptTreeSpendData(const PQMerkleRoot& output, ScriptTreeSpendData& spenddata) const
 {
     for (const auto& provider: m_providers) {
-        if (provider->GetTaprootSpendData(output, spenddata)) return true;
+        if (provider->GetScriptTreeSpendData(output, spenddata)) return true;
     }
     return false;
 }
 
-/*static*/ TaprootBuilder::NodeInfo TaprootBuilder::Combine(NodeInfo&& a, NodeInfo&& b)
+/*static*/ ScriptTreeBuilder::NodeInfo ScriptTreeBuilder::Combine(NodeInfo&& a, NodeInfo&& b)
 {
     NodeInfo ret;
     /* Iterate over all tracked leaves in a, add b's hash to their Merkle branch, and move them to ret. */
@@ -238,7 +238,7 @@ bool MultiSigningProvider::GetTaprootSpendData(const PQMerkleRoot& output, Tapro
     return ret;
 }
 
-void TaprootBuilder::Insert(TaprootBuilder::NodeInfo&& node, int depth)
+void ScriptTreeBuilder::Insert(ScriptTreeBuilder::NodeInfo&& node, int depth)
 {
     assert(depth >= 0 && (size_t)depth <= PQ_CONTROL_MAX_NODE_COUNT);
     /* We cannot insert a leaf at a lower depth while a deeper branch is unfinished. Doing
@@ -264,7 +264,7 @@ void TaprootBuilder::Insert(TaprootBuilder::NodeInfo&& node, int depth)
     }
 }
 
-/*static*/ bool TaprootBuilder::ValidDepths(const std::vector<int>& depths)
+/*static*/ bool ScriptTreeBuilder::ValidDepths(const std::vector<int>& depths)
 {
     std::vector<bool> branch;
     for (int depth : depths) {
@@ -287,7 +287,7 @@ void TaprootBuilder::Insert(TaprootBuilder::NodeInfo&& node, int depth)
     return branch.size() == 1 && branch[0];
 }
 
-TaprootBuilder& TaprootBuilder::Add(int depth, Span<const unsigned char> script, int leaf_version, bool track)
+ScriptTreeBuilder& ScriptTreeBuilder::Add(int depth, Span<const unsigned char> script, int leaf_version, bool track)
 {
     assert((leaf_version & ~PQ_LEAF_MASK) == 0);
     if (!IsValid()) return *this;
@@ -300,7 +300,7 @@ TaprootBuilder& TaprootBuilder::Add(int depth, Span<const unsigned char> script,
     return *this;
 }
 
-TaprootBuilder& TaprootBuilder::AddOmitted(int depth, const uint256& hash)
+ScriptTreeBuilder& ScriptTreeBuilder::AddOmitted(int depth, const uint256& hash)
 {
     if (!IsValid()) return *this;
     /* Construct NodeInfo object with the hash directly, and insert it into the branch. */
@@ -310,16 +310,16 @@ TaprootBuilder& TaprootBuilder::AddOmitted(int depth, const uint256& hash)
     return *this;
 }
 
-PQMerkleRoot TaprootBuilder::GetOutput() const
+PQMerkleRoot ScriptTreeBuilder::GetOutput() const
 {
     assert(IsComplete());
     return PQMerkleRoot{m_branch[0]->hash};
 }
 
-TaprootSpendData TaprootBuilder::GetSpendData() const
+ScriptTreeSpendData ScriptTreeBuilder::GetSpendData() const
 {
     assert(IsComplete());
-    TaprootSpendData spd;
+    ScriptTreeSpendData spd;
     spd.merkle_root = m_branch[0]->hash;
     // All script paths have been combined into the root m_branch[0] by now. Compute the
     // control block for each of its tracked leaves, and put them in spd.scripts.
@@ -337,7 +337,7 @@ TaprootSpendData TaprootBuilder::GetSpendData() const
     return spd;
 }
 
-std::optional<std::vector<std::tuple<int, std::vector<unsigned char>, int>>> InferTaprootTree(const TaprootSpendData& spenddata, const PQMerkleRoot& output)
+std::optional<std::vector<std::tuple<int, std::vector<unsigned char>, int>>> InferScriptTree(const ScriptTreeSpendData& spenddata, const PQMerkleRoot& output)
 {
     // Verify that the output matches the assumed Merkle root.
     if (PQMerkleRoot{spenddata.merkle_root} != output) return std::nullopt;

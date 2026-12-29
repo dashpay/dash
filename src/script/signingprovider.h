@@ -32,7 +32,7 @@ struct ShortestVectorFirstComparator
     }
 };
 
-struct TaprootSpendData
+struct ScriptTreeSpendData
 {
     /** The Merkle root of the script tree. */
     uint256 merkle_root;
@@ -45,8 +45,8 @@ struct TaprootSpendData
     std::map<std::pair<std::vector<unsigned char>, int>, std::set<std::vector<unsigned char>, ShortestVectorFirstComparator>> scripts;
 };
 
-/** Utility class to construct Taproot outputs from a script tree. */
-class TaprootBuilder
+/** Utility class to construct post-quantum outputs from a script tree. */
+class ScriptTreeBuilder
 {
 private:
     /** Information about a tracked leaf in the Merkle tree. */
@@ -115,9 +115,9 @@ public:
     /** Add a new script at a certain depth in the tree. Add() operations must be called
      *  in depth-first traversal order of binary tree. If track is true, it will be included in
      *  the GetSpendData() output. */
-    TaprootBuilder& Add(int depth, Span<const unsigned char> script, int leaf_version, bool track = true);
+    ScriptTreeBuilder& Add(int depth, Span<const unsigned char> script, int leaf_version, bool track = true);
     /** Like Add(), but for a Merkle node with a given hash to the tree. */
-    TaprootBuilder& AddOmitted(int depth, const uint256& hash);
+    ScriptTreeBuilder& AddOmitted(int depth, const uint256& hash);
 
     /** Return true if so far all input was valid. */
     bool IsValid() const { return m_valid; }
@@ -128,16 +128,16 @@ public:
     /** Check if a list of depths is legal (will lead to IsComplete()). */
     static bool ValidDepths(const std::vector<int>& depths);
     /** Compute spending data (when IsComplete() is true). */
-    TaprootSpendData GetSpendData() const;
+    ScriptTreeSpendData GetSpendData() const;
 };
 
-/** Given a TaprootSpendData and the output, reconstruct its script tree.
+/** Given a ScriptTreeSpendData and the output, reconstruct its script tree.
  *
  * If the output doesn't match the spenddata, or if the data in spenddata is incomplete,
  * std::nullopt is returned. Otherwise, a vector of (depth, script, leaf_ver) tuples is
  * returned, corresponding to a depth-first traversal of the script tree.
  */
-std::optional<std::vector<std::tuple<int, std::vector<unsigned char>, int>>> InferTaprootTree(const TaprootSpendData& spenddata, const PQMerkleRoot& output);
+std::optional<std::vector<std::tuple<int, std::vector<unsigned char>, int>>> InferScriptTree(const ScriptTreeSpendData& spenddata, const PQMerkleRoot& output);
 
 /** An interface to be implemented by keystores that support signing. */
 class SigningProvider
@@ -150,7 +150,7 @@ public:
     virtual bool GetKey(const CKeyID &address, CKey& key) const { return false; }
     virtual bool HaveKey(const CKeyID &address) const { return false; }
     virtual bool GetKeyOrigin(const CKeyID& keyid, KeyOriginInfo& info) const { return false; }
-    virtual bool GetTaprootSpendData(const PQMerkleRoot& output, TaprootSpendData& spenddata) const { return false; }
+    virtual bool GetScriptTreeSpendData(const PQMerkleRoot& output, ScriptTreeSpendData& spenddata) const { return false; }
 };
 
 extern const SigningProvider& DUMMY_SIGNING_PROVIDER;
@@ -168,7 +168,7 @@ public:
     bool GetPubKey(const CKeyID& keyid, CPubKey& pubkey) const override;
     bool GetKey(const CKeyID& keyid, CKey& key) const override;
     bool GetKeyOrigin(const CKeyID& keyid, KeyOriginInfo& info) const override;
-    bool GetTaprootSpendData(const PQMerkleRoot& output, TaprootSpendData& spenddata) const override;
+    bool GetScriptTreeSpendData(const PQMerkleRoot& output, ScriptTreeSpendData& spenddata) const override;
 };
 
 struct FlatSigningProvider final : public SigningProvider
@@ -177,13 +177,13 @@ struct FlatSigningProvider final : public SigningProvider
     std::map<CKeyID, CPubKey> pubkeys;
     std::map<CKeyID, std::pair<CPubKey, KeyOriginInfo>> origins;
     std::map<CKeyID, CKey> keys;
-    std::map<PQMerkleRoot, TaprootBuilder> tr_trees; /** Map from output to Taproot tree (which can then make the TaprootSpendData) */
+    std::map<PQMerkleRoot, ScriptTreeBuilder> script_trees; /** Map from output to script tree (which can then make the ScriptTreeSpendData) */
 
     bool GetCScript(const CScriptID& scriptid, CScript& script) const override;
     bool GetPubKey(const CKeyID& keyid, CPubKey& pubkey) const override;
     bool GetKeyOrigin(const CKeyID& keyid, KeyOriginInfo& info) const override;
     bool GetKey(const CKeyID& keyid, CKey& key) const override;
-    bool GetTaprootSpendData(const PQMerkleRoot& output, TaprootSpendData& spenddata) const override;
+    bool GetScriptTreeSpendData(const PQMerkleRoot& output, ScriptTreeSpendData& spenddata) const override;
 
     FlatSigningProvider& Merge(FlatSigningProvider&& b) LIFETIMEBOUND;
 };
@@ -273,7 +273,7 @@ public:
     bool GetPubKey(const CKeyID& keyid, CPubKey& pubkey) const override;
     bool GetKeyOrigin(const CKeyID& keyid, KeyOriginInfo& info) const override;
     bool GetKey(const CKeyID& keyid, CKey& key) const override;
-    bool GetTaprootSpendData(const PQMerkleRoot& output, TaprootSpendData& spenddata) const override;
+    bool GetScriptTreeSpendData(const PQMerkleRoot& output, ScriptTreeSpendData& spenddata) const override;
 };
 
 #endif // BITCOIN_SCRIPT_SIGNINGPROVIDER_H

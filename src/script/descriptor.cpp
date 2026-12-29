@@ -979,21 +979,21 @@ public:
     }
 };
 
-/** A parsed tr(...) descriptor. */
-class TRDescriptor final : public DescriptorImpl
+/** A parsed mr(...) descriptor. */
+class MRDescriptor final : public DescriptorImpl
 {
     std::vector<int> m_depths;
 protected:
     std::vector<CScript> MakeScripts(const std::vector<CPubKey>& keys, Span<const CScript> scripts, FlatSigningProvider& out) const override
     {
-        TaprootBuilder builder;
+        ScriptTreeBuilder builder;
         assert(m_depths.size() == scripts.size());
         for (size_t pos = 0; pos < m_depths.size(); ++pos) {
             builder.Add(m_depths[pos], scripts[pos], PQ_LEAF_VERSION);
         }
         if (!builder.IsComplete()) return {};
         PQMerkleRoot output = builder.GetOutput();
-        out.tr_trees[output] = builder;
+        out.script_trees[output] = builder;
         return Vector(GetScriptForDestination(output));
     }
     bool ToStringSubScriptHelper(const SigningProvider* arg, std::string& ret, const StringType type, const DescriptorCache* cache = nullptr) const override
@@ -1017,8 +1017,8 @@ protected:
         return true;
     }
 public:
-    TRDescriptor(std::vector<std::unique_ptr<DescriptorImpl>> descs, std::vector<int> depths) :
-        DescriptorImpl({}, std::move(descs), "tr"), m_depths(std::move(depths))
+    MRDescriptor(std::vector<std::unique_ptr<DescriptorImpl>> descs, std::vector<int> depths) :
+        DescriptorImpl({}, std::move(descs), "mr"), m_depths(std::move(depths))
     {
         assert(m_subdescriptor_args.size() == m_depths.size());
     }
@@ -1138,7 +1138,7 @@ public:
 enum class ParseScriptContext {
     TOP,     //!< Top-level context (script goes directly in scriptPubKey)
     P2SH,    //!< Inside sh() (script becomes P2SH redeemScript)
-    P2TR,    //!< Inside tr() (script leaf)
+    P2MR,    //!< Inside mr() (script leaf)
 };
 
 /**
@@ -1528,9 +1528,9 @@ bool CheckP2SHMiniscript(const miniscript::Node<uint32_t>& node, size_t n_keys, 
 std::unique_ptr<DescriptorImpl> ParseScript(uint32_t& key_exp_index, Span<const char>& sp, ParseScriptContext ctx, FlatSigningProvider& out, std::string& error)
 {
     using namespace spanparsing;
-    Assume(ctx == ParseScriptContext::TOP || ctx == ParseScriptContext::P2SH || ctx == ParseScriptContext::P2TR);
+    Assume(ctx == ParseScriptContext::TOP || ctx == ParseScriptContext::P2SH || ctx == ParseScriptContext::P2MR);
     auto expr = Expr(sp);
-    if (ctx == ParseScriptContext::P2TR) {
+    if (ctx == ParseScriptContext::P2MR) {
         for (const auto& type : LEAF_KEY_TYPES) {
             if (!Func(type.name, expr)) continue;
             const std::string str(expr.begin(), expr.end());
@@ -1540,7 +1540,7 @@ std::unique_ptr<DescriptorImpl> ParseScript(uint32_t& key_exp_index, Span<const 
             }
             return std::make_unique<LeafKeyDescriptor>(type, ParseHex(str));
         }
-        error = strprintf("tr(): '%s' is not a valid leaf", std::string(expr.begin(), expr.end()));
+        error = strprintf("mr(): '%s' is not a valid leaf", std::string(expr.begin(), expr.end()));
         return nullptr;
     }
     bool sorted_multi = false;
@@ -1642,7 +1642,7 @@ std::unique_ptr<DescriptorImpl> ParseScript(uint32_t& key_exp_index, Span<const 
         error = "Can only have addr() at top level";
         return nullptr;
     }
-    if (ctx == ParseScriptContext::TOP && Func("tr", expr)) {
+    if (ctx == ParseScriptContext::TOP && Func("mr", expr)) {
         std::vector<std::unique_ptr<DescriptorImpl>> subscripts; //!< list of script subexpressions
         std::vector<int> depths; //!< depth in the tree of each subexpression (same length subscripts)
         /** The path from the top of the tree to what we're currently processing.
@@ -1656,19 +1656,19 @@ std::unique_ptr<DescriptorImpl> ParseScript(uint32_t& key_exp_index, Span<const 
             while (Const("{", expr)) {
                 branches.push_back(false); // new left branch
                 if (branches.size() > PQ_CONTROL_MAX_NODE_COUNT) {
-                    error = strprintf("tr() supports at most %i nesting levels", PQ_CONTROL_MAX_NODE_COUNT);
+                    error = strprintf("mr() supports at most %i nesting levels", PQ_CONTROL_MAX_NODE_COUNT);
                     return nullptr;
                 }
             }
             // Process the actual script expression.
             auto sarg = Expr(expr);
-            subscripts.emplace_back(ParseScript(key_exp_index, sarg, ParseScriptContext::P2TR, out, error));
+            subscripts.emplace_back(ParseScript(key_exp_index, sarg, ParseScriptContext::P2MR, out, error));
             if (!subscripts.back()) return nullptr;
             depths.push_back(branches.size());
             // Process closing braces; one is expected for every right branch we were in.
             while (branches.size() && branches.back()) {
                 if (!Const("}", expr)) {
-                    error = strprintf("tr(): expected '}' after script expression");
+                    error = strprintf("mr(): expected '}' after script expression");
                     return nullptr;
                 }
                 branches.pop_back(); // move up one level after encountering '}'
@@ -1676,7 +1676,7 @@ std::unique_ptr<DescriptorImpl> ParseScript(uint32_t& key_exp_index, Span<const 
             // If after that, we're at the end of a left branch, expect a comma.
             if (branches.size() && !branches.back()) {
                 if (!Const(",", expr)) {
-                    error = strprintf("tr(): expected ',' after script expression");
+                    error = strprintf("mr(): expected ',' after script expression");
                     return nullptr;
                 }
                 branches.back() = true; // And now we're in a right branch.
@@ -1684,13 +1684,13 @@ std::unique_ptr<DescriptorImpl> ParseScript(uint32_t& key_exp_index, Span<const 
         } while (branches.size());
         // After we've explored a whole tree, we must be at the end of the expression.
         if (expr.size()) {
-            error = strprintf("tr(): expected ')' after script expression");
+            error = strprintf("mr(): expected ')' after script expression");
             return nullptr;
         }
-        assert(TaprootBuilder::ValidDepths(depths));
-        return std::make_unique<TRDescriptor>(std::move(subscripts), std::move(depths));
-    } else if (Func("tr", expr)) {
-        error = "Can only have tr at top level";
+        assert(ScriptTreeBuilder::ValidDepths(depths));
+        return std::make_unique<MRDescriptor>(std::move(subscripts), std::move(depths));
+    } else if (Func("mr", expr)) {
+        error = "Can only have mr() at top level";
         return nullptr;
     }
     if (ctx == ParseScriptContext::TOP && Func("raw", expr)) {
@@ -1760,7 +1760,7 @@ std::unique_ptr<DescriptorImpl> ParseScript(uint32_t& key_exp_index, Span<const 
 
 std::unique_ptr<DescriptorImpl> InferScript(const CScript& script, ParseScriptContext ctx, const SigningProvider& provider)
 {
-    if (ctx == ParseScriptContext::P2TR) {
+    if (ctx == ParseScriptContext::P2MR) {
         CScript::const_iterator pc{script.begin()};
         opcodetype opcode;
         std::vector<unsigned char> pubkey;
@@ -1817,10 +1817,10 @@ std::unique_ptr<DescriptorImpl> InferScript(const CScript& script, ParseScriptCo
         // Extract Merkle root from output.
         PQMerkleRoot output{uint256{data[0]}};
         // Request spending data.
-        TaprootSpendData tap;
-        if (provider.GetTaprootSpendData(output, tap)) {
+        ScriptTreeSpendData tap;
+        if (provider.GetScriptTreeSpendData(output, tap)) {
             // If found, convert it back to tree form.
-            auto tree = InferTaprootTree(tap, output);
+            auto tree = InferScriptTree(tap, output);
             if (tree) {
                 // If that works, try to infer subdescriptors for all leaves.
                 bool ok = true;
@@ -1829,7 +1829,7 @@ std::unique_ptr<DescriptorImpl> InferScript(const CScript& script, ParseScriptCo
                 for (const auto& [depth, script, leaf_ver] : *tree) {
                     std::unique_ptr<DescriptorImpl> subdesc;
                     if (leaf_ver == PQ_LEAF_VERSION) {
-                        subdesc = InferScript(CScript(script.begin(), script.end()), ParseScriptContext::P2TR, provider);
+                        subdesc = InferScript(CScript(script.begin(), script.end()), ParseScriptContext::P2MR, provider);
                     }
                     if (!subdesc) {
                         ok = false;
@@ -1840,7 +1840,7 @@ std::unique_ptr<DescriptorImpl> InferScript(const CScript& script, ParseScriptCo
                     }
                 }
                 if (ok) {
-                    return std::make_unique<TRDescriptor>(std::move(subscripts), std::move(depths));
+                    return std::make_unique<MRDescriptor>(std::move(subscripts), std::move(depths));
                 }
             }
         }
