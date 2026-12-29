@@ -200,13 +200,20 @@ def deser_vector(f, c, deser_function_name=None):
 # ser_function_name: Allow for an alternate serialization function on the
 # entries in the vector (we use this for serializing addrv2 messages).
 def ser_vector(l, ser_function_name=None):
-    r = ser_compact_size(len(l))
+    size = len(l)
+    prefix = ser_compact_size(size)
+    if size <= 2 and not ser_function_name:
+        for i in l:
+            prefix += i.serialize()
+        return prefix
+    r = BytesIO()
+    r.write(prefix)
     for i in l:
         if ser_function_name:
-            r += getattr(i, ser_function_name)()
+            r.write(getattr(i, ser_function_name)())
         else:
-            r += i.serialize()
-    return r
+            r.write(i.serialize())
+    return r.getvalue()
 
 
 def deser_uint256_vector(f):
@@ -861,6 +868,10 @@ class CompressibleBlockHeader:
         self.sha256 = None
 
     def deserialize(self, f):
+        self.deserialize_compressed(f)
+        self.rehash()
+
+    def deserialize_compressed(self, f):
         self.bitfield = int.from_bytes(f.read(1), "little")
         if self.bitfield & self.BITMASK_VERSION == 0:
             self.nVersion = int.from_bytes(f.read(4), "little", signed=True)
@@ -874,7 +885,6 @@ class CompressibleBlockHeader:
         if self.bitfield & self.FLAG_NBITS:
             self.nBits = int.from_bytes(f.read(4), "little")
         self.nNonce = int.from_bytes(f.read(4), "little")
-        self.rehash()
 
     def serialize(self):
         r = b""
@@ -924,8 +934,8 @@ class CompressibleBlockHeader:
         # Move version to the front of the list
         last_unique_versions.insert(0, last_unique_versions.pop(version_idx))
 
-    def compress(self, last_blocks, last_unique_versions):
-        if not last_blocks:
+    def compress(self, previous_block, last_unique_versions):
+        if previous_block is None:
             # First block, everything must be uncompressed
             self.bitfield &= (~CompressibleBlockHeader.BITMASK_VERSION)
             self.bitfield |= CompressibleBlockHeader.FLAG_PREV_BLOCK_HASH
@@ -944,26 +954,22 @@ class CompressibleBlockHeader:
         except ValueError:
             self.__save_version_as_most_recent(last_unique_versions)
 
-        # We have the previous block
-        last_block = last_blocks[-1]
-
         # Compress time
-        self.timeOffset = self.nTime - last_block.nTime
+        self.timeOffset = self.nTime - previous_block.nTime
         if self.timeOffset > 32767 or self.timeOffset < -32768:
             # Time diff overflows, we have to send it as 4 bytes (uncompressed)
             self.bitfield |= CompressibleBlockHeader.FLAG_TIMESTAMP
 
         # If nBits doesn't match previous block, we have to send it
-        if self.nBits != last_block.nBits:
+        if self.nBits != previous_block.nBits:
             self.bitfield |= CompressibleBlockHeader.FLAG_NBITS
 
-    def uncompress(self, last_compressed_blocks, last_unique_versions):
-        if not last_compressed_blocks:
+    def uncompress(self, previous_block, last_unique_versions):
+        if previous_block is None:
             # First block header is always uncompressed
             self.__save_version_as_most_recent(last_unique_versions)
+            self.rehash()
             return
-
-        previous_block = last_compressed_blocks[-1]
 
         # Uncompress version
         version_idx = self.bitfield & self.BITMASK_VERSION
@@ -2360,15 +2366,19 @@ class msg_headers2:
         self.headers = headers if headers is not None else []
 
     def deserialize(self, f):
-        self.headers = deser_vector(f, CompressibleBlockHeader)
+        self.headers = deser_vector(f, CompressibleBlockHeader, "deserialize_compressed")
         last_unique_versions = []
-        for idx in range(len(self.headers)):
-            self.headers[idx].uncompress(self.headers[:idx], last_unique_versions)
+        previous = None
+        for header in self.headers:
+            header.uncompress(previous, last_unique_versions)
+            previous = header
 
     def serialize(self):
         last_unique_versions = []
-        for idx in range(len(self.headers)):
-            self.headers[idx].compress(self.headers[:idx], last_unique_versions)
+        previous = None
+        for header in self.headers:
+            header.compress(previous, last_unique_versions)
+            previous = header
         return ser_vector(self.headers)
 
     def __repr__(self):

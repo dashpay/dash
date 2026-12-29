@@ -319,8 +319,8 @@ class InvalidMessagesTest(BitcoinTestFramework):
         self.test_oversized_msg(msg_headers([CBlockHeader()] * size), size)
 
     def test_oversized_headers2_msg(self):
-        # Serializing msg_headers2 is quadratic in the header count, so build the payloads from a short message:
-        # after the first header, every further null header compresses to the same bytes
+        # Reuse serialized null headers to avoid constructing and hashing a full batch.
+        # After the first header, every further null header compresses to the same bytes.
         first = msg_headers2([CompressibleBlockHeader(CBlockHeader())]).serialize()[1:]
         further = msg_headers2([CompressibleBlockHeader(CBlockHeader()) for _ in range(2)]).serialize()[1 + len(first):]
         assert_equal(msg_headers2([CompressibleBlockHeader(CBlockHeader()) for _ in range(3)]).serialize(), ser_compact_size(3) + first + further * 2)
