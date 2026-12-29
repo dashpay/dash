@@ -1916,6 +1916,7 @@ std::unique_ptr<Descriptor> Parse(const std::string& descriptor, FlatSigningProv
     uint32_t key_exp_index = 0;
     auto ret = ParseScript(key_exp_index, sp, ParseScriptContext::TOP, out, error);
     if (sp.size() == 0 && ret) return std::unique_ptr<Descriptor>(std::move(ret));
+    if (ret) error = strprintf("Unexpected '%s' after the descriptor", std::string(sp.begin(), sp.end()));
     return nullptr;
 }
 
