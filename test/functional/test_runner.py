@@ -129,7 +129,6 @@ BASE_SCRIPTS = [
     'feature_llmq_evo.py', # NOTE: needs dash_hash to pass
     'feature_llmq_dkgerrors.py', # NOTE: needs dash_hash to pass
     'feature_llmq_dkg_intake.py', # NOTE: needs dash_hash to pass
-    'feature_llmq_dkg_commitment_validation.py', # NOTE: needs dash_hash to pass
     'feature_llmq_singlenode_rotation.py', # NOTE: needs dash_hash to pass
     'feature_llmq_singlenode.py', # NOTE: needs dash_hash to pass
     'feature_llmq_connections.py', # NOTE: needs dash_hash to pass

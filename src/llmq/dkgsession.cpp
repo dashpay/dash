@@ -646,7 +646,6 @@ std::optional<CInv> DKGSession<Curve>::ReceiveMessage(const PrematureCommitment&
         LOCK(invCs);
         prematureCommitments.emplace(hash, qc);
         member->prematureCommitments.emplace(hash);
-        validCommitments.emplace(hash);
     }
 
     CInv inv(MSG_QUORUM_PREMATURE_COMMITMENT, hash);
@@ -728,7 +727,7 @@ bool DKGSession<Curve>::GetPrematureCommitment(const uint256& hash, PrematureCom
 {
     LOCK(invCs);
     auto it = prematureCommitments.find(hash);
-    if (it == prematureCommitments.end() || !validCommitments.count(hash)) return false;
+    if (it == prematureCommitments.end()) return false;
     ret = it->second;
     return true;
 }

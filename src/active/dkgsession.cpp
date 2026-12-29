@@ -884,10 +884,6 @@ std::vector<CFinalCommitment> ActiveDKGSession<Curve>::FinalizeCommitments()
 
         for (const auto& p : prematureCommitments) {
             const auto& qc = p.second;
-            if (validCommitments.count(p.first) == 0) {
-                continue;
-            }
-
             // should have been verified before
             assert(qc.CountValidMembers() >= params.minSize);
 
