@@ -83,7 +83,7 @@ protected:
     };
 
     /** Map from wtxid to orphan transaction record. Limited by
-     *  -maxorphantx/DEFAULT_MAX_ORPHAN_TRANSACTIONS */
+     *  -maxorphantxsize/DEFAULT_MAX_ORPHAN_TRANSACTIONS_SIZE */
     std::map<Wtxid, OrphanTx> m_orphans GUARDED_BY(m_mutex);
 
     /** Which peer provided the orphans that need to be reconsidered */

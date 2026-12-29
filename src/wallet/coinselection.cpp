@@ -20,6 +20,7 @@
 #include <queue>
 
 namespace wallet {
+// Common selection error across the algorithms
 static util::Result<SelectionResult> ErrorMaxWeightExceeded()
 {
     return util::Error{_("The inputs size exceeds the maximum weight. "
@@ -578,6 +579,7 @@ util::Result<SelectionResult> SelectCoinsSRD(const std::vector<OutputGroup>& utx
         const OutputGroup& group = utxo_pool.at(i);
         Assume(group.GetSelectionAmount() > 0);
 
+        // Add group to selection
         heap.push(group);
         selected_eff_value += group.GetSelectionAmount();
         weight += GetSelectionWeight(group);
@@ -592,7 +594,9 @@ util::Result<SelectionResult> SelectCoinsSRD(const std::vector<OutputGroup>& utx
             } while (!heap.empty() && weight > max_weight);
         }
 
+        // Now check if we are above the target
         if (selected_eff_value >= target_value) {
+            // Result found, add it.
             while (!heap.empty()) {
                 result.AddInput(heap.top());
                 heap.pop();

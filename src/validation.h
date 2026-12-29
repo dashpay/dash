@@ -97,13 +97,13 @@ static const signed int DEFAULT_CHECKBLOCKS = 6;
 static constexpr int DEFAULT_CHECKLEVEL{3};
 
 // Require that user allocate at least 945 MiB for block & undo files (blk???.dat and rev???.dat)
-// At 2B MiB per block, 288 blocks = 576 MiB.
+// At 2 MiB per block, 288 blocks = 576 MiB.
 // Add 15% for Undo data = 662 MiB
 // Add 20% for Orphan block rate = 794 MiB
 // We want the low water mark after pruning to be at least 794 MiB and since we prune in
 // full block file chunks, we need the high water mark which triggers the prune to be
 // one 128 MiB block file + added 15% undo data = 147 MiB greater for a total of 941 MiB
-// Setting the target to > than 945 MiB will make it likely we can respect the target.
+// Setting the target to >= 945 MiB will make it likely we can respect the target.
 static const uint64_t MIN_DISK_SPACE_FOR_BLOCK_FILES = 945 * 1024 * 1024;
 
 /** Current sync state passed to tip changed callbacks. */
@@ -529,7 +529,7 @@ enum class CoinsCacheSizeState
  * current best chain.
  *
  * Eventually, the API here is targeted at being exposed externally as a
- * consumable libconsensus library, so any functions added must only call
+ * consumable library, so any functions added must only call
  * other class member functions, pure functions in other parts of the consensus
  * library, callbacks via the validation interface, or read/write-to-disk
  * functions (eventually this will also be via callbacks).

@@ -165,4 +165,4 @@ unexpectedly or otherwise misses any scripts, please create an issue on GitHub. 
 original wallet can be found in the wallet directory with the name `<name>_<timestamp>.legacy.bak`.
 
 The backup can be restored using the `restorewallet` command as discussed in the
-[Restoring the Wallet From a Backup](#16-restoring-the-wallet-from-a-backup) section
+[Restoring the Wallet From a Backup](#16-restoring-the-wallet-from-a-backup) section.
