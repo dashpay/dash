@@ -383,10 +383,8 @@ BOOST_AUTO_TEST_CASE(class_methods)
 }
 
 namespace {
-// Element formatter that counts Unser invocations, so a test can prove the
-// bounded reader rejected an oversized wire count *before* touching any
-// element. Ser delegates to the default Serialize so wire compatibility is
-// preserved.
+// Count element reads to verify that oversized vectors are rejected before
+// decoding any elements. Use default serialization for wire compatibility.
 struct CountingFormatter
 {
     static inline size_t unser_calls = 0;
@@ -402,11 +400,6 @@ struct CountingFormatter
         Unserialize(s, t);
     }
 };
-
-bool IsLimitExceededFailure(const std::ios_base::failure& e)
-{
-    return std::string_view{e.what()}.find("Vector length limit exceeded") != std::string_view::npos;
-}
 
 // Struct with a compile-time bounded vector member, so the compile-time
 // formatter can be exercised end-to-end via ordinary << / >> and READWRITE.
@@ -555,7 +548,7 @@ BOOST_AUTO_TEST_CASE(limited_vector_formatter_compile_time)
         DataStream ss;
         ss << std::vector<int>{1, 2, 3, 4, 5, 6};
         LimitedVecFive round;
-        BOOST_CHECK_EXCEPTION(ss >> round, std::ios_base::failure, IsLimitExceededFailure);
+        BOOST_CHECK_EXCEPTION(ss >> round, std::ios_base::failure, HasReason{"Vector length limit exceeded"});
         BOOST_CHECK(round.v.empty());
     }
 
@@ -684,13 +677,7 @@ public:
     }
 };
 
-//! Test creating a stream with multiple parameters and making sure
-//! serialization code requiring different parameters can retrieve them. Also
-//! test that earlier parameters take precedence if the same parameter type is
-//! specified twice. (Choice of whether earlier or later values take precedence
-//! or multiple values of the same type are allowed was arbitrary, and just
-//! decided based on what would require smallest amount of ugly C++ template
-//! code. Intent of the test is to just ensure there is no unexpected behavior.)
+//! Retrieve parameters by type. If a type is supplied twice, the earlier value takes precedence.
 BOOST_AUTO_TEST_CASE(with_params_multi)
 {
     const OtherParam other_param_used{.param = 0x10};
@@ -739,8 +726,6 @@ BOOST_AUTO_TEST_CASE(with_params_base)
     stream >> RAW(b);
     BOOST_CHECK_EQUAL(b.m_base_data, 0x0F);
 
-    stream.clear();
-
     stream << HEX(b);
     BOOST_CHECK_EQUAL(stream.str(), "0f");
 
@@ -763,8 +748,6 @@ BOOST_AUTO_TEST_CASE(with_params_vector_of_base)
     stream >> RAW(v);
     BOOST_CHECK_EQUAL(v[0].m_base_data, 0x0F);
     BOOST_CHECK_EQUAL(v[1].m_base_data, 0xFF);
-
-    stream.clear();
 
     stream << HEX(v);
     BOOST_CHECK_EQUAL(stream.str(), "\x02"

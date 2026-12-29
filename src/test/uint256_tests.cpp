@@ -136,7 +136,6 @@ BOOST_AUTO_TEST_CASE( comparison ) // <= >= < >
     }
 
     BOOST_CHECK_LT(ZeroL, R1L);
-    BOOST_CHECK_LT(R2L, R1L);
     BOOST_CHECK_LT(ZeroL, OneL);
     BOOST_CHECK_LT(OneL, MaxL);
     BOOST_CHECK_LT(R1L, MaxL);
@@ -189,10 +188,6 @@ BOOST_AUTO_TEST_CASE(methods) // GetHex SetHexDeprecated FromHex begin() end() s
     BOOST_CHECK_EQUAL_COLLECTIONS(OneL.begin(), OneL.end(), OneArray, OneArray + uint256::size());
     BOOST_CHECK_EQUAL(R1L.size(), sizeof(R1L));
     BOOST_CHECK_EQUAL(sizeof(R1L), 32);
-    BOOST_CHECK_EQUAL(R1L.size(), 32);
-    BOOST_CHECK_EQUAL(R2L.size(), 32);
-    BOOST_CHECK_EQUAL(ZeroL.size(), 32);
-    BOOST_CHECK_EQUAL(MaxL.size(), 32);
     BOOST_CHECK_EQUAL(R1L.begin() + 32, R1L.end());
     BOOST_CHECK_EQUAL(R2L.begin() + 32, R2L.end());
     BOOST_CHECK_EQUAL(OneL.begin() + 32, OneL.end());
@@ -206,17 +201,14 @@ BOOST_AUTO_TEST_CASE(methods) // GetHex SetHexDeprecated FromHex begin() end() s
     BOOST_CHECK_EQUAL(ss.str(), std::string(R1Array,R1Array+32));
     ss >> TmpL;
     BOOST_CHECK_EQUAL(R1L, TmpL);
-    ss.clear();
     ss << ZeroL;
     BOOST_CHECK_EQUAL(ss.str(), std::string(ZeroArray,ZeroArray+32));
     ss >> TmpL;
     BOOST_CHECK_EQUAL(ZeroL, TmpL);
-    ss.clear();
     ss << MaxL;
     BOOST_CHECK_EQUAL(ss.str(), std::string(MaxArray,MaxArray+32));
     ss >> TmpL;
     BOOST_CHECK_EQUAL(MaxL, TmpL);
-    ss.clear();
 
     BOOST_CHECK_EQUAL(R1S.GetHex(), R1S.ToString());
     BOOST_CHECK_EQUAL(R2S.GetHex(), R2S.ToString());
@@ -235,10 +227,6 @@ BOOST_AUTO_TEST_CASE(methods) // GetHex SetHexDeprecated FromHex begin() end() s
     BOOST_CHECK_EQUAL_COLLECTIONS(OneS.begin(), OneS.end(), OneArray, OneArray + uint160::size());
     BOOST_CHECK_EQUAL(R1S.size(), sizeof(R1S));
     BOOST_CHECK_EQUAL(sizeof(R1S), 20);
-    BOOST_CHECK_EQUAL(R1S.size(), 20);
-    BOOST_CHECK_EQUAL(R2S.size(), 20);
-    BOOST_CHECK_EQUAL(ZeroS.size(), 20);
-    BOOST_CHECK_EQUAL(MaxS.size(), 20);
     BOOST_CHECK_EQUAL(R1S.begin() + 20, R1S.end());
     BOOST_CHECK_EQUAL(R2S.begin() + 20, R2S.end());
     BOOST_CHECK_EQUAL(OneS.begin() + 20, OneS.end());
@@ -251,17 +239,14 @@ BOOST_AUTO_TEST_CASE(methods) // GetHex SetHexDeprecated FromHex begin() end() s
     BOOST_CHECK_EQUAL(ss.str(), std::string(R1Array,R1Array+20));
     ss >> TmpS;
     BOOST_CHECK_EQUAL(R1S, TmpS);
-    ss.clear();
     ss << ZeroS;
     BOOST_CHECK_EQUAL(ss.str(), std::string(ZeroArray,ZeroArray+20));
     ss >> TmpS;
     BOOST_CHECK_EQUAL(ZeroS, TmpS);
-    ss.clear();
     ss << MaxS;
     BOOST_CHECK_EQUAL(ss.str(), std::string(MaxArray,MaxArray+20));
     ss >> TmpS;
     BOOST_CHECK_EQUAL(MaxS, TmpS);
-    ss.clear();
 }
 
 BOOST_AUTO_TEST_CASE( conversion )

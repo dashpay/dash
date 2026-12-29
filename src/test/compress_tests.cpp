@@ -65,7 +65,6 @@ BOOST_AUTO_TEST_CASE(compress_amounts)
 
 BOOST_AUTO_TEST_CASE(compress_script_to_ckey_id)
 {
-    // case CKeyID
     CKey key = GenerateRandomKey();
     CPubKey pubkey = key.GetPubKey();
 
@@ -73,10 +72,8 @@ BOOST_AUTO_TEST_CASE(compress_script_to_ckey_id)
     BOOST_CHECK_EQUAL(script.size(), 25U);
 
     CompressedScript out;
-    bool done = CompressScript(script, out);
-    BOOST_CHECK_EQUAL(done, true);
+    BOOST_CHECK_EQUAL(CompressScript(script, out), true);
 
-    // Check compressed script
     BOOST_CHECK_EQUAL(out.size(), 21U);
     BOOST_CHECK_EQUAL(out[0], 0x00);
     BOOST_CHECK_EQUAL(memcmp(out.data() + 1, script.data() + 3, 20), 0); // compare the 20 relevant chars of the CKeyId in the script
@@ -84,16 +81,13 @@ BOOST_AUTO_TEST_CASE(compress_script_to_ckey_id)
 
 BOOST_AUTO_TEST_CASE(compress_script_to_cscript_id)
 {
-    // case CScriptID
     CScript script, redeemScript;
     script << OP_HASH160 << ToByteVector(CScriptID(redeemScript)) << OP_EQUAL;
     BOOST_CHECK_EQUAL(script.size(), 23U);
 
     CompressedScript out;
-    bool done = CompressScript(script, out);
-    BOOST_CHECK_EQUAL(done, true);
+    BOOST_CHECK_EQUAL(CompressScript(script, out), true);
 
-    // Check compressed script
     BOOST_CHECK_EQUAL(out.size(), 21U);
     BOOST_CHECK_EQUAL(out[0], 0x01);
     BOOST_CHECK_EQUAL(memcmp(out.data() + 1, script.data() + 2, 20), 0); // compare the 20 relevant chars of the CScriptId in the script
@@ -107,10 +101,8 @@ BOOST_AUTO_TEST_CASE(compress_script_to_compressed_pubkey_id)
     BOOST_CHECK_EQUAL(script.size(), 35U);
 
     CompressedScript out;
-    bool done = CompressScript(script, out);
-    BOOST_CHECK_EQUAL(done, true);
+    BOOST_CHECK_EQUAL(CompressScript(script, out), true);
 
-    // Check compressed script
     BOOST_CHECK_EQUAL(out.size(), 33U);
     BOOST_CHECK_EQUAL(memcmp(out.data(), script.data() + 1, 1), 0);
     BOOST_CHECK_EQUAL(memcmp(out.data() + 1, script.data() + 2, 32), 0); // compare the 32 chars of the compressed CPubKey
@@ -123,10 +115,8 @@ BOOST_AUTO_TEST_CASE(compress_script_to_uncompressed_pubkey_id)
     BOOST_CHECK_EQUAL(script.size(), 67U);                   // 1 char code + 65 char pubkey + OP_CHECKSIG
 
     CompressedScript out;
-    bool done = CompressScript(script, out);
-    BOOST_CHECK_EQUAL(done, true);
+    BOOST_CHECK_EQUAL(CompressScript(script, out), true);
 
-    // Check compressed script
     BOOST_CHECK_EQUAL(out.size(), 33U);
     BOOST_CHECK_EQUAL(memcmp(out.data() + 1, script.data() + 2, 32), 0); // first 32 chars of CPubKey are copied into out[1:]
     BOOST_CHECK_EQUAL(out[0], 0x04 | (script[65] & 0x01)); // least significant bit (lsb) of last char of pubkey is mapped into out[0]
@@ -153,16 +143,14 @@ BOOST_AUTO_TEST_CASE(compress_p2pk_scripts_not_on_curve)
     BOOST_CHECK_EQUAL(script.size(), 67U);
 
     CompressedScript out;
-    bool done = CompressScript(script, out);
-    BOOST_CHECK_EQUAL(done, false);
+    BOOST_CHECK_EQUAL(CompressScript(script, out), false);
 
     // Check that compressed P2PK script with uncompressed pubkey that is not fully
     // valid (i.e. x coordinate of the pubkey is not on curve) can't be decompressed
     CompressedScript compressed_script(x_not_on_curve.begin(), x_not_on_curve.end());
     for (unsigned int compression_id : {4, 5}) {
         CScript uncompressed_script;
-        bool success = DecompressScript(uncompressed_script, compression_id, compressed_script);
-        BOOST_CHECK_EQUAL(success, false);
+        BOOST_CHECK_EQUAL(DecompressScript(uncompressed_script, compression_id, compressed_script), false);
     }
 }
 

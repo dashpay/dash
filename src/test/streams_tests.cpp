@@ -179,57 +179,27 @@ BOOST_AUTO_TEST_CASE(streams_vector_writer)
     unsigned char a(1);
     unsigned char b(2);
     unsigned char bytes[] = {3, 4, 5, 6};
-    std::vector<unsigned char> vch;
-
     // Each test runs twice. Serializing a second time at the same starting
     // point should yield the same results, even if the first test grew the
     // vector.
+    const auto check_writer = [](std::vector<unsigned char> vch, size_t offset,
+                                 const std::vector<unsigned char>& expected, auto&... args) {
+        for (int pass : {1, 2}) {
+            BOOST_TEST_CONTEXT("offset = " << offset << ", expected = " << HexStr(expected) << ", pass = " << pass)
+            {
+                VectorWriter{vch, offset, args...};
+                BOOST_CHECK_EQUAL_COLLECTIONS(vch.begin(), vch.end(), expected.begin(), expected.end());
+            }
+        }
+    };
 
-    VectorWriter{vch, 0, a, b};
-    BOOST_CHECK((vch == std::vector<unsigned char>{{1, 2}}));
-    VectorWriter{vch, 0, a, b};
-    BOOST_CHECK((vch == std::vector<unsigned char>{{1, 2}}));
-    vch.clear();
-
-    VectorWriter{vch, 2, a, b};
-    BOOST_CHECK((vch == std::vector<unsigned char>{{0, 0, 1, 2}}));
-    VectorWriter{vch, 2, a, b};
-    BOOST_CHECK((vch == std::vector<unsigned char>{{0, 0, 1, 2}}));
-    vch.clear();
-
-    vch.resize(5, 0);
-    VectorWriter{vch, 2, a, b};
-    BOOST_CHECK((vch == std::vector<unsigned char>{{0, 0, 1, 2, 0}}));
-    VectorWriter{vch, 2, a, b};
-    BOOST_CHECK((vch == std::vector<unsigned char>{{0, 0, 1, 2, 0}}));
-    vch.clear();
-
-    vch.resize(4, 0);
-    VectorWriter{vch, 3, a, b};
-    BOOST_CHECK((vch == std::vector<unsigned char>{{0, 0, 0, 1, 2}}));
-    VectorWriter{vch, 3, a, b};
-    BOOST_CHECK((vch == std::vector<unsigned char>{{0, 0, 0, 1, 2}}));
-    vch.clear();
-
-    vch.resize(4, 0);
-    VectorWriter{vch, 4, a, b};
-    BOOST_CHECK((vch == std::vector<unsigned char>{{0, 0, 0, 0, 1, 2}}));
-    VectorWriter{vch, 4, a, b};
-    BOOST_CHECK((vch == std::vector<unsigned char>{{0, 0, 0, 0, 1, 2}}));
-    vch.clear();
-
-    VectorWriter{vch, 0, bytes};
-    BOOST_CHECK((vch == std::vector<unsigned char>{{3, 4, 5, 6}}));
-    VectorWriter{vch, 0, bytes};
-    BOOST_CHECK((vch == std::vector<unsigned char>{{3, 4, 5, 6}}));
-    vch.clear();
-
-    vch.resize(4, 8);
-    VectorWriter{vch, 2, a, bytes, b};
-    BOOST_CHECK((vch == std::vector<unsigned char>{{8, 8, 1, 3, 4, 5, 6, 2}}));
-    VectorWriter{vch, 2, a, bytes, b};
-    BOOST_CHECK((vch == std::vector<unsigned char>{{8, 8, 1, 3, 4, 5, 6, 2}}));
-    vch.clear();
+    check_writer({}, 0, {1, 2}, a, b);
+    check_writer({}, 2, {0, 0, 1, 2}, a, b);
+    check_writer({0, 0, 0, 0, 0}, 2, {0, 0, 1, 2, 0}, a, b);
+    check_writer({0, 0, 0, 0}, 3, {0, 0, 0, 1, 2}, a, b);
+    check_writer({0, 0, 0, 0}, 4, {0, 0, 0, 0, 1, 2}, a, b);
+    check_writer({}, 0, {3, 4, 5, 6}, bytes);
+    check_writer({8, 8, 8, 8}, 2, {8, 8, 1, 3, 4, 5, 6, 2}, a, bytes, b);
 }
 
 BOOST_AUTO_TEST_CASE(streams_vector_reader)
@@ -349,26 +319,24 @@ BOOST_AUTO_TEST_CASE(streams_serializedata_xor)
     }
 }
 
+static void WriteOffsetBytes(AutoFile& file, size_t size)
+{
+    for (size_t offset{0}; offset < size; ++offset) {
+        file << static_cast<uint8_t>(offset);
+    }
+    file.seek(0, SEEK_SET);
+}
+
 BOOST_AUTO_TEST_CASE(streams_buffered_file)
 {
     fs::path streams_test_filename = m_args.GetDataDirBase() / "streams_test_tmp";
     AutoFile file{fsbridge::fopen(streams_test_filename, "w+b")};
-
-    // The value at each offset is the offset.
-    for (uint8_t j = 0; j < 40; ++j) {
-        file << j;
-    }
-    file.seek(0, SEEK_SET);
+    WriteOffsetBytes(file, 40);
 
     // The buffer size (second arg) must be greater than the rewind
     // amount (third arg).
-    try {
-        BufferedFile bfbad{file, 25, 25};
-        BOOST_CHECK(false);
-    } catch (const std::exception& e) {
-        BOOST_CHECK(strstr(e.what(),
-                        "Rewind limit must be less than buffer size") != nullptr);
-    }
+    BOOST_CHECK_EXCEPTION((BufferedFile{file, 25, 25}), std::exception,
+                          HasReason{"Rewind limit must be less than buffer size"});
 
     // The buffer is 25 bytes, allow rewinding 10 bytes.
     BufferedFile bf{file, 25, 10};
@@ -393,18 +361,9 @@ BOOST_AUTO_TEST_CASE(streams_buffered_file)
     bf >> i;
     BOOST_CHECK_EQUAL(i, 2);
 
-    // If you know the maximum number of bytes that should be
-    // read to deserialize the variable, you can limit the read
-    // extent. The current file offset is 3, so the following
-    // SetLimit() allows zero bytes to be read.
+    // A limit at the current offset allows zero bytes to be read.
     BOOST_CHECK(bf.SetLimit(3));
-    try {
-        bf >> i;
-        BOOST_CHECK(false);
-    } catch (const std::exception& e) {
-        BOOST_CHECK(strstr(e.what(),
-                           "Attempt to position past buffer limit") != nullptr);
-    }
+    BOOST_CHECK_EXCEPTION(bf >> i, std::exception, HasReason{"Attempt to position past buffer limit"});
     // The default argument removes the limit completely.
     BOOST_CHECK(bf.SetLimit());
     // The read position should still be at 3 (no change).
@@ -423,9 +382,7 @@ BOOST_AUTO_TEST_CASE(streams_buffered_file)
     bf >> i;
     BOOST_CHECK_EQUAL(i, 0);
 
-    // We can set the position forward again up to the farthest
-    // into the stream we've been, but no farther. (Attempting
-    // to go farther may succeed, but it's not guaranteed.)
+    // Forward positioning is guaranteed only up to the farthest offset read.
     BOOST_CHECK(bf.SetPos(10));
     bf >> i;
     BOOST_CHECK_EQUAL(i, 10);
@@ -451,13 +408,7 @@ BOOST_AUTO_TEST_CASE(streams_buffered_file)
     BOOST_CHECK_EQUAL(bf.GetPos(), 40U);
 
     // We've read the entire file, the next read should throw.
-    try {
-        bf >> i;
-        BOOST_CHECK(false);
-    } catch (const std::exception& e) {
-        BOOST_CHECK(strstr(e.what(),
-                        "BufferedFile::Fill: end of file") != nullptr);
-    }
+    BOOST_CHECK_EXCEPTION(bf >> i, std::exception, HasReason{"BufferedFile::Fill: end of file"});
     // Attempting to read beyond the end sets the EOF indicator.
     BOOST_CHECK(bf.eof());
 
@@ -484,11 +435,7 @@ BOOST_AUTO_TEST_CASE(streams_buffered_file_skip)
 {
     fs::path streams_test_filename = m_args.GetDataDirBase() / "streams_test_tmp";
     AutoFile file{fsbridge::fopen(streams_test_filename, "w+b")};
-    // The value at each offset is the byte offset (e.g. byte 1 in the file has the value 0x01).
-    for (uint8_t j = 0; j < 40; ++j) {
-        file << j;
-    }
-    file.seek(0, SEEK_SET);
+    WriteOffsetBytes(file, 40);
 
     // The buffer is 25 bytes, allow rewinding 10 bytes.
     BufferedFile bf{file, 25, 10};
@@ -514,12 +461,7 @@ BOOST_AUTO_TEST_CASE(streams_buffered_file_skip)
 
     // SkipTo() honors the transfer limit; we can't position beyond the limit.
     bf.SetLimit(13);
-    try {
-        bf.SkipTo(14);
-        BOOST_CHECK(false);
-    } catch (const std::exception& e) {
-        BOOST_CHECK(strstr(e.what(), "Attempt to position past buffer limit") != nullptr);
-    }
+    BOOST_CHECK_EXCEPTION(bf.SkipTo(14), std::exception, HasReason{"Attempt to position past buffer limit"});
 
     // We can position exactly to the transfer limit.
     bf.SkipTo(13);
@@ -538,10 +480,7 @@ BOOST_AUTO_TEST_CASE(streams_buffered_file_rand)
     for (int rep = 0; rep < 50; ++rep) {
         AutoFile file{fsbridge::fopen(streams_test_filename, "w+b")};
         size_t fileSize = InsecureRandRange(256);
-        for (uint8_t i = 0; i < fileSize; ++i) {
-            file << i;
-        }
-        file.seek(0, SEEK_SET);
+        WriteOffsetBytes(file, fileSize);
 
         size_t bufSize = InsecureRandRange(300) + 1;
         size_t rewindSize = InsecureRandRange(bufSize);
@@ -556,10 +495,7 @@ BOOST_AUTO_TEST_CASE(streams_buffered_file_rand)
             BOOST_CHECK(!bf.eof());
             BOOST_CHECK_EQUAL(bf.GetPos(), currentPos);
 
-            // Pretend the file consists of a series of objects of varying
-            // sizes; the boundaries of the objects can interact arbitrarily
-            // with the CBufferFile's internal buffer. These first three
-            // cases simulate objects of various sizes (1, 2, 5 bytes).
+            // Simulate 1-, 2- and 5-byte objects that may cross BufferedFile's buffer boundaries.
             switch (InsecureRandRange(6)) {
             case 0: {
                 uint8_t a[1];
@@ -598,8 +534,7 @@ BOOST_AUTO_TEST_CASE(streams_buffered_file_rand)
                 break;
             }
             case 3: {
-                // SkipTo is similar to the "read" cases above, except
-                // we don't receive the data.
+                // SkipTo reads without returning the data.
                 size_t skip_length{static_cast<size_t>(InsecureRandRange(5))};
                 if (currentPos + skip_length > fileSize) continue;
                 bf.SetLimit(currentPos + skip_length);
@@ -627,10 +562,7 @@ BOOST_AUTO_TEST_CASE(streams_buffered_file_rand)
             case 5: {
                 size_t requestPos = InsecureRandRange(maxPos + 4);
                 bool okay = bf.SetPos(requestPos);
-                // The new position may differ from the requested position
-                // because we may not be able to rewind beyond the rewind
-                // window, and we may not be able to move forward beyond the
-                // farthest position we've reached so far.
+                // SetPos may clamp requests outside the rewind window or past the farthest offset read.
                 currentPos = bf.GetPos();
                 BOOST_CHECK_EQUAL(okay, currentPos == requestPos);
                 // Check that we can position within the rewind window.
@@ -659,10 +591,8 @@ BOOST_AUTO_TEST_CASE(buffered_reader_matches_autofile_random_content)
     const FlatFileSeq test_file{m_args.GetDataDirBase(), "buffered_file_test_random", node::BLOCKFILE_CHUNK_SIZE};
     const Obfuscation obfuscation{g_insecure_rand_ctx.randbytes<Obfuscation::KEY_SIZE>()};
 
-    // Write out the file with random content
-    {
-        AutoFile{test_file.Open(pos, /*read_only=*/false), obfuscation}.write(g_insecure_rand_ctx.randbytes<std::byte>(file_size));
-    }
+    AutoFile{test_file.Open(pos, /*read_only=*/false), obfuscation}.write(
+        g_insecure_rand_ctx.randbytes<std::byte>(file_size));
     BOOST_CHECK_EQUAL(fs::file_size(test_file.FileName(pos)), file_size);
 
     {
@@ -688,15 +618,9 @@ BOOST_AUTO_TEST_CASE(buffered_reader_matches_autofile_random_content)
             total_read += read;
         }
 
-        {
-            DataBuffer excess_byte{1};
-            BOOST_CHECK_EXCEPTION(direct_file.read(excess_byte), std::ios_base::failure, HasReason{"end of file"});
-        }
-
-        {
-            DataBuffer excess_byte{1};
-            BOOST_CHECK_EXCEPTION(buffered_reader.read(excess_byte), std::ios_base::failure, HasReason{"end of file"});
-        }
+        DataBuffer excess_byte{1};
+        BOOST_CHECK_EXCEPTION(direct_file.read(excess_byte), std::ios_base::failure, HasReason{"end of file"});
+        BOOST_CHECK_EXCEPTION(buffered_reader.read(excess_byte), std::ios_base::failure, HasReason{"end of file"});
     }
 
     fs::remove(test_file.FileName(pos));
@@ -732,24 +656,19 @@ BOOST_AUTO_TEST_CASE(buffered_writer_matches_autofile_random_content)
         // Destructors of AutoFile and BufferedWriter will flush/close here
     }
 
-    // Compare the resulting files
-    DataBuffer direct_result{file_size};
-    {
-        AutoFile verify_direct{test_direct.Open(pos, /*read_only=*/true), obfuscation};
-        verify_direct.read(direct_result);
-
-        DataBuffer excess_byte{1};
-        BOOST_CHECK_EXCEPTION(verify_direct.read(excess_byte), std::ios_base::failure, HasReason{"end of file"});
-    }
-
-    DataBuffer buffered_result{file_size};
-    {
-        AutoFile verify_buffered{test_buffered.Open(pos, /*read_only=*/true), obfuscation};
-        verify_buffered.read(buffered_result);
-
-        DataBuffer excess_byte{1};
-        BOOST_CHECK_EXCEPTION(verify_buffered.read(excess_byte), std::ios_base::failure, HasReason{"end of file"});
-    }
+    const auto read_result = [&](const FlatFileSeq& seq) {
+        DataBuffer result{file_size};
+        BOOST_TEST_CONTEXT(fs::PathToString(seq.FileName(pos)))
+        {
+            AutoFile file{seq.Open(pos, /*read_only=*/true), obfuscation};
+            file.read(result);
+            DataBuffer excess_byte{1};
+            BOOST_CHECK_EXCEPTION(file.read(excess_byte), std::ios_base::failure, HasReason{"end of file"});
+        }
+        return result;
+    };
+    const auto direct_result = read_result(test_direct);
+    const auto buffered_result = read_result(test_buffered);
 
     BOOST_CHECK_EQUAL_COLLECTIONS(
         direct_result.begin(), direct_result.end(),
