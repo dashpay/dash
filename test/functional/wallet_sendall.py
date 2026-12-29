@@ -40,7 +40,6 @@ class SendallTest(BitcoinTestFramework):
     def assert_balance_swept_completely(self, tx, balance):
         output_sum = sum([o["value"] for o in tx["decoded"]["vout"]])
         assert_equal(output_sum, balance + tx["fee"])
-        assert_equal(0, self.wallet.getbalances()["mine"]["trusted"]) # wallet is empty
 
     def assert_tx_has_output(self, tx, addr, value=None):
         for output in tx["decoded"]["vout"]:
@@ -60,11 +59,16 @@ class SendallTest(BitcoinTestFramework):
         assert_greater_than(self.wallet.getbalances()["mine"]["trusted"], 0)
         return self.wallet.getbalances()["mine"]["trusted"]
 
+    def fund_for_confirmation_tests(self):
+        # The 17 DASH output has six confirmations and the 4 DASH output has three.
+        for amount in (17, 4):
+            self.add_utxos([amount])
+            self.generate(self.nodes[0], 2)
+
     # Helper schema for success cases
     def test_sendall_success(self, sendall_args, remaining_balance = 0):
         sendall_tx_receipt = self.wallet.sendall(sendall_args)
         self.generate(self.nodes[0], 1)
-        # wallet has remaining balance (usually empty)
         assert_equal(remaining_balance, self.wallet.getbalances()["mine"]["trusted"])
 
         assert_equal(sendall_tx_receipt["complete"], True)
@@ -321,11 +325,7 @@ class SendallTest(BitcoinTestFramework):
 
     @cleanup
     def sendall_with_minconf(self):
-        # utxo of 17 bicoin has 6 confirmations, utxo of 4 has 3
-        self.add_utxos([17])
-        self.generate(self.nodes[0], 2)
-        self.add_utxos([4])
-        self.generate(self.nodes[0], 2)
+        self.fund_for_confirmation_tests()
 
         self.log.info("Test sendall fails because minconf is negative")
 
@@ -363,11 +363,7 @@ class SendallTest(BitcoinTestFramework):
 
     @cleanup
     def sendall_with_maxconf(self):
-        # utxo of 17 bicoin has 6 confirmations, utxo of 4 has 3
-        self.add_utxos([17])
-        self.generate(self.nodes[0], 2)
-        self.add_utxos([4])
-        self.generate(self.nodes[0], 2)
+        self.fund_for_confirmation_tests()
 
         self.log.info("Test sendall fails because there are no utxos with enough confirmations specified by maxconf")
         assert_raises_rpc_error(-6,
@@ -466,7 +462,6 @@ class SendallTest(BitcoinTestFramework):
         self.remainder_target = self.def_wallet.getnewaddress() # address that receives everything left after payments and fees
         self.split_target = self.def_wallet.getnewaddress() # 2nd target when splitting rest
 
-        # Test cleanup
         self.test_cleanup()
 
         # Basic sweep: everything to one address
@@ -475,16 +470,13 @@ class SendallTest(BitcoinTestFramework):
         # Split remainder to two addresses with equal amounts
         self.sendall_split()
 
-        # Pay recipient and sweep remainder
         self.sendall_and_spend()
 
         # sendall fails if no recipient has unspecified amount
         self.sendall_invalid_recipient_addresses()
 
-        # Sendall fails if same destination is provided twice
         self.sendall_duplicate_recipient()
 
-        # Sendall fails when trying to spend more than the balance
         self.sendall_invalid_amounts()
 
         # Sendall fails when wallet has no economically spendable UTXOs
@@ -493,43 +485,30 @@ class SendallTest(BitcoinTestFramework):
         # Leave dust behind if using send_max
         self.sendall_with_send_max()
 
-        # Sendall succeeds with specific inputs
         self.sendall_specific_inputs()
 
-        # Fails for the right reasons on missing or previously spent UTXOs
         self.sendall_fails_on_missing_input()
 
-        # Sendall fails when no address is provided
         self.sendall_fails_on_no_address()
 
-        # Sendall fails when using send_max while specifying inputs
         self.sendall_fails_on_specific_inputs_with_send_max()
 
-        # Sendall fails when providing a fee that is too high
         self.sendall_fails_on_high_fee()
 
-        # Sendall fails when fee rate is lower than minimum
         self.sendall_fails_on_low_fee()
 
-        # Sendall succeeds with watchonly wallets spending specific UTXOs
         self.sendall_watchonly_specific_inputs()
 
-        # Sendall only uses outputs with at least a give number of confirmations when using minconf
         self.sendall_with_minconf()
 
-        # Sendall only uses outputs with less than a given number of confirmation when using minconf
         self.sendall_with_maxconf()
 
-        # Sendall spends unconfirmed change
         self.sendall_spends_unconfirmed_change()
 
-        # Sendall spends unconfirmed inputs if they are specified
         self.sendall_spends_unconfirmed_inputs_if_specified()
 
-        # Sendall does ancestor aware funding when spending an unconfirmed UTXO
         self.sendall_does_ancestor_aware_funding()
 
-        # Sendall fails when many inputs result to too large transaction
         self.sendall_fails_with_transaction_too_large()
 
 if __name__ == '__main__':

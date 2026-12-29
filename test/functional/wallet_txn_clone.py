@@ -100,12 +100,9 @@ class TxnMallTest(BitcoinTestFramework):
         expected += tx2["amount"] + tx2["fee"]
         assert_equal(self.nodes[0].getbalance(), expected)
 
-        if self.options.mine_block:
-            assert_equal(tx1["confirmations"], 1)
-            assert_equal(tx2["confirmations"], 1)
-        else:
-            assert_equal(tx1["confirmations"], 0)
-            assert_equal(tx2["confirmations"], 0)
+        expected_confirmations = int(self.options.mine_block)
+        assert_equal(tx1["confirmations"], expected_confirmations)
+        assert_equal(tx2["confirmations"], expected_confirmations)
 
         # Send clone and its parent to miner
         self.nodes[2].sendrawtransaction(node0_tx1["hex"])

@@ -83,9 +83,7 @@ class RawTransactionsTest(BitcoinTestFramework):
         """
         Unlock all UTXOs except the watchonly one
         """
-        to_keep = []
-        if self.watchonly_utxo is not None:
-            to_keep.append(self.watchonly_utxo)
+        to_keep = [self.watchonly_utxo] if self.watchonly_utxo is not None else []
         wallet.lockunspent(True)
         wallet.lockunspent(False, to_keep)
 

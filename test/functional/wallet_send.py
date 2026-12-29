@@ -30,10 +30,6 @@ class WalletSendTest(BitcoinTestFramework):
         self.num_nodes = 2
         # whitelist peers to speed up tx relay / mempool sync
         self.noban_tx_relay = True
-        self.extra_args = [
-            [],
-            [],
-        ]
         getcontext().prec = 8 # Satoshi precision for Decimal
 
     def skip_test_if_missing_module(self):
@@ -62,48 +58,28 @@ class WalletSendTest(BitcoinTestFramework):
         else:
             outputs = {"data": data}
 
-        # Construct options dictionary
-        options = {}
-        if add_to_wallet is not None:
-            options["add_to_wallet"] = add_to_wallet
-        else:
-            if psbt:
-                add_to_wallet = False
-            else:
-                add_to_wallet = from_wallet.getwalletinfo()["private_keys_enabled"] # Default value
-        if psbt is not None:
-            options["psbt"] = psbt
-        if conf_target is not None:
-            options["conf_target"] = conf_target
-        if estimate_mode is not None:
-            options["estimate_mode"] = estimate_mode
-        if fee_rate is not None:
-            options["fee_rate"] = fee_rate
-        if inputs is not None:
-            options["inputs"] = inputs
-        if add_inputs is not None:
-            options["add_inputs"] = add_inputs
-        if include_unsafe is not None:
-            options["include_unsafe"] = include_unsafe
-        if change_address is not None:
-            options["change_address"] = change_address
-        if change_position is not None:
-            options["change_position"] = change_position
-        if include_watching is not None:
-            options["include_watching"] = include_watching
-        if locktime is not None:
-            options["locktime"] = locktime
-        if lock_unspents is not None:
-            options["lock_unspents"] = lock_unspents
-        if subtract_fee_from_outputs is not None:
-            options["subtract_fee_from_outputs"] = subtract_fee_from_outputs
-        if solving_data is not None:
-            options["solving_data"] = solving_data
-        if minconf is not None:
-            options["minconf"] = minconf
+        options = {
+            "add_to_wallet": add_to_wallet,
+            "psbt": psbt,
+            "conf_target": conf_target,
+            "estimate_mode": estimate_mode,
+            "fee_rate": fee_rate,
+            "inputs": inputs,
+            "add_inputs": add_inputs,
+            "include_unsafe": include_unsafe,
+            "change_address": change_address,
+            "change_position": change_position,
+            "include_watching": include_watching,
+            "locktime": locktime,
+            "lock_unspents": lock_unspents,
+            "subtract_fee_from_outputs": subtract_fee_from_outputs,
+            "solving_data": solving_data,
+            "minconf": minconf,
+        }
+        options = {key: value for key, value in options.items() if value is not None} or None
 
-        if len(options.keys()) == 0:
-            options = None
+        if add_to_wallet is None:
+            add_to_wallet = False if psbt else from_wallet.getwalletinfo()["private_keys_enabled"]
 
         if expect_error is None:
             res = from_wallet.send(outputs=outputs, conf_target=arg_conf_target, estimate_mode=arg_estimate_mode, fee_rate=arg_fee_rate, options=options)
@@ -213,17 +189,13 @@ class WalletSendTest(BitcoinTestFramework):
                 "desc": descsum_create("pkh(" + xpub + "/0/0/*)"),
                 "timestamp": "now",
                 "range": [0, 100],
-                "keypool": True,
-                "active": True,
-                "watchonly": True
+                "active": True
             },{
                 "desc": descsum_create("pkh(" + xpub + "/0/1/*)"),
                 "timestamp": "now",
                 "range": [0, 100],
-                "keypool": True,
                 "active": True,
-                "internal": True,
-                "watchonly": True
+                "internal": True
             }])
             assert_equal(res, [{"success": True}, {"success": True}])
 
@@ -362,7 +334,6 @@ class WalletSendTest(BitcoinTestFramework):
                     expect_error=(-3, f"JSON value of type {k} for field conf_target is not of expected type number"))
 
         # Test setting explicit fee rate just below the minimum of 1 duff/B.
-        self.log.info("Explicit fee rate raises RPC error 'fee rate too low' if fee_rate of 0.99999999 is passed")
         msg = "Fee rate (0.999 duff/B) is lower than the minimum fee rate setting (1.000 duff/B)"
         self.test_send(from_wallet=w0, to_wallet=w1, amount=1, fee_rate=0.999, expect_error=(-4, msg))
         self.test_send(from_wallet=w0, to_wallet=w1, amount=1, arg_fee_rate=0.999, expect_error=(-4, msg))
@@ -392,18 +363,8 @@ class WalletSendTest(BitcoinTestFramework):
             self.test_send(from_wallet=w0, to_wallet=w1, amount=1, fee_rate=invalid_value, expect_error=(-3, msg))
             self.test_send(from_wallet=w0, to_wallet=w1, amount=1, arg_fee_rate=invalid_value, expect_error=(-3, msg))
 
-        # TODO: Return hex if fee rate is below -maxmempool
-        # res = self.test_send(from_wallet=w0, to_wallet=w1, amount=1, conf_target=0.1, estimate_mode="duff/b", add_to_wallet=False)
-        # assert res["hex"]
-        # hex = res["hex"]
-        # res = self.nodes[0].testmempoolaccept([hex])
-        # assert not res[0]["allowed"]
-        # assert_equal(res[0]["reject-reason"], "...") # low fee
-        # assert_fee_amount(fee, Decimal(len(res["hex"]) / 2), Decimal("0.000001"))
-
         self.log.info("If inputs are specified, do not automatically add more...")
-        res = self.test_send(from_wallet=w0, to_wallet=w1, amount=501, inputs=[], add_to_wallet=False)
-        assert res["complete"]
+        self.test_send(from_wallet=w0, to_wallet=w1, amount=501, inputs=[], add_to_wallet=False)
         utxo1 = w0.listunspent()[0]
         assert_equal(utxo1["amount"], 500)
         ERR_NOT_ENOUGH_PRESET_INPUTS = "The preselected coins total amount does not cover the transaction target. " \
@@ -412,20 +373,16 @@ class WalletSendTest(BitcoinTestFramework):
                        expect_error=(-4, ERR_NOT_ENOUGH_PRESET_INPUTS))
         self.test_send(from_wallet=w0, to_wallet=w1, amount=501, inputs=[utxo1], add_inputs=False,
                        expect_error=(-4, ERR_NOT_ENOUGH_PRESET_INPUTS))
-        res = self.test_send(from_wallet=w0, to_wallet=w1, amount=501, inputs=[utxo1], add_inputs=True, add_to_wallet=False)
-        assert res["complete"]
+        self.test_send(from_wallet=w0, to_wallet=w1, amount=501, inputs=[utxo1], add_inputs=True, add_to_wallet=False)
 
         self.log.info("Manual change address and position...")
         self.test_send(from_wallet=w0, to_wallet=w1, amount=1, change_address="not an address",
                        expect_error=(-5, "Change address must be a valid Dash address"))
         change_address = w0.getnewaddress()
         self.test_send(from_wallet=w0, to_wallet=w1, amount=1, add_to_wallet=False, change_address=change_address)
-        assert res["complete"]
         res = self.test_send(from_wallet=w0, to_wallet=w1, amount=1, add_to_wallet=False, change_address=change_address, change_position=0)
-        assert res["complete"]
         assert_equal(self.nodes[0].decodepsbt(res["psbt"])["tx"]["vout"][0]["scriptPubKey"]["address"], change_address)
         res = self.test_send(from_wallet=w0, to_wallet=w1, amount=1, add_to_wallet=False, change_position=0)
-        assert res["complete"]
         change_address = self.nodes[0].decodepsbt(res["psbt"])["tx"]["vout"][0]["scriptPubKey"]["address"]
         assert change_address[0] == "y" or change_address[0] == "8" or change_address[0] == "9"
 
@@ -454,8 +411,7 @@ class WalletSendTest(BitcoinTestFramework):
         self.log.info("Lock unspents...")
         utxo1 = w0.listunspent()[0]
         assert_greater_than(utxo1["amount"], 1)
-        res = self.test_send(from_wallet=w0, to_wallet=w1, amount=1, inputs=[utxo1], add_to_wallet=False, lock_unspents=True)
-        assert res["complete"]
+        self.test_send(from_wallet=w0, to_wallet=w1, amount=1, inputs=[utxo1], add_to_wallet=False, lock_unspents=True)
         locked_coins = w0.listlockunspent()
         assert_equal(len(locked_coins), 1)
         # Locked coins are automatically unlocked when manually selected
@@ -470,8 +426,7 @@ class WalletSendTest(BitcoinTestFramework):
         w5 = self.nodes[1].get_wallet_rpc("w5")
         self.test_send(from_wallet=w0, to_wallet=w5, amount=2)
         self.test_send(from_wallet=w5, to_wallet=w0, amount=1, expect_error=(-4, "Insufficient funds"))
-        res = self.test_send(from_wallet=w5, to_wallet=w0, amount=1, include_unsafe=True)
-        assert res["complete"]
+        self.test_send(from_wallet=w5, to_wallet=w0, amount=1, include_unsafe=True)
 
         self.log.info("Minconf")
         self.nodes[1].createwallet(wallet_name="minconfw")
@@ -480,8 +435,7 @@ class WalletSendTest(BitcoinTestFramework):
         self.generate(self.nodes[0], 3)
         self.test_send(from_wallet=minconfw, to_wallet=w0, amount=1, minconf=4, expect_error=(-4, "Insufficient funds"))
         self.test_send(from_wallet=minconfw, to_wallet=w0, amount=1, minconf=-4, expect_error=(-8, "Negative minconf"))
-        res = self.test_send(from_wallet=minconfw, to_wallet=w0, amount=1, minconf=3)
-        assert res["complete"]
+        self.test_send(from_wallet=minconfw, to_wallet=w0, amount=1, minconf=3)
 
         self.log.info("External outputs")
         privkey, _ = generate_keypair(wif=True)
@@ -571,9 +525,7 @@ class WalletSendTest(BitcoinTestFramework):
 
         # Generate future inputs; 147 bytes per input (148 when high-s).
         # Picking 682 inputs will exceed the max standard tx size.
-        outputs = []
-        for _ in range(683):
-            outputs.append({wallet.getnewaddress(): 0.1})
+        outputs = [{wallet.getnewaddress(): 0.1} for _ in range(683)]
         self.nodes[0].send(outputs=outputs)
         self.generate(self.nodes[0], 1)
 

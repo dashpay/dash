@@ -25,9 +25,6 @@ class SimulateTxTest(BitcoinTestFramework):
     def skip_test_if_missing_module(self):
         self.skip_if_no_wallet()
 
-    def setup_network(self, split=False):
-        self.setup_nodes()
-
     def run_test(self):
         node = self.nodes[0]
 
@@ -91,11 +88,9 @@ class SimulateTxTest(BitcoinTestFramework):
         # tx4 spends new w1 UTXO paying to w1
         tx4 = node.createrawtransaction([{"txid": tx1hex, "vout": tx1vout}], {w1.getnewaddress(): 4.9999})
 
-        # on their own, both should fail due to missing input(s)
-        assert_raises_rpc_error(-8, "One or more transaction inputs are missing or have been spent already", w0.simulaterawtransaction, [tx3])
-        assert_raises_rpc_error(-8, "One or more transaction inputs are missing or have been spent already", w1.simulaterawtransaction, [tx3])
-        assert_raises_rpc_error(-8, "One or more transaction inputs are missing or have been spent already", w0.simulaterawtransaction, [tx4])
-        assert_raises_rpc_error(-8, "One or more transaction inputs are missing or have been spent already", w1.simulaterawtransaction, [tx4])
+        for tx in (tx3, tx4):
+            for wallet in (w0, w1):
+                assert_raises_rpc_error(-8, "One or more transaction inputs are missing or have been spent already", wallet.simulaterawtransaction, [tx])
 
         # they should succeed when including tx1:
         #       wallet                  tx3                             tx4
@@ -106,14 +101,12 @@ class SimulateTxTest(BitcoinTestFramework):
         assert_approx(w0.simulaterawtransaction([tx1, tx4])["balance_change"], -Decimal("5") - bitcoin_fee)
         assert_approx(w1.simulaterawtransaction([tx1, tx4])["balance_change"], Decimal("4.9999"))
 
-        # they should fail if attempting to include both tx3 and tx4
-        assert_raises_rpc_error(-8, "Transaction(s) are spending the same output more than once", w0.simulaterawtransaction, [tx1, tx3, tx4])
-        assert_raises_rpc_error(-8, "Transaction(s) are spending the same output more than once", w1.simulaterawtransaction, [tx1, tx3, tx4])
+        for wallet in (w0, w1):
+            assert_raises_rpc_error(-8, "Transaction(s) are spending the same output more than once", wallet.simulaterawtransaction, [tx1, tx3, tx4])
 
         # send tx1 to avoid reusing same UTXO below
         node.sendrawtransaction(w0.signrawtransactionwithwallet(tx1)["hex"])
-        self.generate(node, 1, sync_fun=self.no_op) # Confirm tx to trigger error below
-        self.sync_all()
+        self.generate(node, 1)  # Confirm tx to trigger error below
 
         # w0 funds transaction 2; it should now see a decrease in (tx fee and payment), and w1 should see the same as above
         funding = w0.fundrawtransaction(tx2)
@@ -124,9 +117,8 @@ class SimulateTxTest(BitcoinTestFramework):
         assert_approx(w2.simulaterawtransaction([tx2])["balance_change"], 0)
 
         # w0-w2 error due to tx1 already being mined
-        assert_raises_rpc_error(-8, "One or more transaction inputs are missing or have been spent already", w0.simulaterawtransaction, [tx1, tx2])
-        assert_raises_rpc_error(-8, "One or more transaction inputs are missing or have been spent already", w1.simulaterawtransaction, [tx1, tx2])
-        assert_raises_rpc_error(-8, "One or more transaction inputs are missing or have been spent already", w2.simulaterawtransaction, [tx1, tx2])
+        for wallet in (w0, w1, w2):
+            assert_raises_rpc_error(-8, "One or more transaction inputs are missing or have been spent already", wallet.simulaterawtransaction, [tx1, tx2])
 
 if __name__ == '__main__':
     SimulateTxTest().main()

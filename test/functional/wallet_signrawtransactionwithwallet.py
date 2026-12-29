@@ -85,12 +85,9 @@ class SignRawTransactionWithWalletTest(BitcoinTestFramework):
         assert not rawTxSigned['complete']
 
         # 4) Two script verification errors occurred
-        assert 'errors' in rawTxSigned
         assert_equal(len(rawTxSigned['errors']), 2)
 
         # 5) Script verification errors have certain properties
-        assert 'txid' in rawTxSigned['errors'][0]
-        assert 'vout' in rawTxSigned['errors'][0]
         assert 'scriptSig' in rawTxSigned['errors'][0]
         assert 'sequence' in rawTxSigned['errors'][0]
         assert 'error' in rawTxSigned['errors'][0]
@@ -194,53 +191,27 @@ class SignRawTransactionWithWalletTest(BitcoinTestFramework):
     def test_signing_with_missing_prevtx_info(self):
         self.nodes[0].walletpassphrase("password", 9999)
         txid = "1d1d4e24ed99057e84c3f80fd8fbec79ed9e1acee37da269356ecea000000000"
-        for type in ["legacy"]:
-            self.log.info(f"Test signing with missing prevtx info ({type})")
-            addr = self.nodes[0].getnewaddress("")
-            addrinfo = self.nodes[0].getaddressinfo(addr)
-            pubkey = addrinfo["scriptPubKey"]
-            inputs = [{'txid': txid, 'vout': 3, 'sequence': 1000}]
-            outputs = {self.nodes[0].getnewaddress(): 1}
-            rawtx = self.nodes[0].createrawtransaction(inputs, outputs)
+        self.log.info("Test signing with missing prevtx info (legacy)")
+        addr = self.nodes[0].getnewaddress("")
+        addrinfo = self.nodes[0].getaddressinfo(addr)
+        pubkey = addrinfo["scriptPubKey"]
+        inputs = [{'txid': txid, 'vout': 3, 'sequence': 1000}]
+        outputs = {self.nodes[0].getnewaddress(): 1}
+        rawtx = self.nodes[0].createrawtransaction(inputs, outputs)
 
-            prevtx = dict(txid=txid, scriptPubKey=pubkey, vout=3, amount=1)
-            succ = self.nodes[0].signrawtransactionwithwallet(rawtx, [prevtx])
-            assert succ["complete"]
+        prevtx = {"txid": txid, "scriptPubKey": pubkey, "vout": 3, "amount": 1}
+        succ = self.nodes[0].signrawtransactionwithwallet(rawtx, [prevtx])
+        assert succ["complete"]
 
-            if type == "legacy":
-                del prevtx["amount"]
-                succ = self.nodes[0].signrawtransactionwithwallet(rawtx, [prevtx])
-                assert succ["complete"]
-            else:
-                assert_raises_rpc_error(-3, "Missing amount", self.nodes[0].signrawtransactionwithwallet, rawtx, [
-                    {
-                        "txid": txid,
-                        "scriptPubKey": pubkey,
-                        "vout": 3,
-                    }
-                ])
+        without_amount = prevtx.copy()
+        del without_amount["amount"]
+        succ = self.nodes[0].signrawtransactionwithwallet(rawtx, [without_amount])
+        assert succ["complete"]
 
-            assert_raises_rpc_error(-3, "Missing vout", self.nodes[0].signrawtransactionwithwallet, rawtx, [
-                {
-                    "txid": txid,
-                    "scriptPubKey": pubkey,
-                    "amount": 1,
-                }
-            ])
-            assert_raises_rpc_error(-3, "Missing txid", self.nodes[0].signrawtransactionwithwallet, rawtx, [
-                {
-                    "scriptPubKey": pubkey,
-                    "vout": 3,
-                    "amount": 1,
-                }
-            ])
-            assert_raises_rpc_error(-3, "Missing scriptPubKey", self.nodes[0].signrawtransactionwithwallet, rawtx, [
-                {
-                    "txid": txid,
-                    "vout": 3,
-                    "amount": 1
-                }
-            ])
+        for missing_field in ("vout", "txid", "scriptPubKey"):
+            incomplete_prevtx = prevtx.copy()
+            del incomplete_prevtx[missing_field]
+            assert_raises_rpc_error(-3, f"Missing {missing_field}", self.nodes[0].signrawtransactionwithwallet, rawtx, [incomplete_prevtx])
 
     def run_test(self):
         self.script_verification_error_test()

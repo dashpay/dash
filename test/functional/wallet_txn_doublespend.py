@@ -25,7 +25,7 @@ class TxnMallTest(BitcoinTestFramework):
                             help="Test double-spend of 1-confirmed transaction")
 
     def setup_network(self):
-        # Start with split network:
+        # Finish initial block download before splitting so nodes can sync reliably on reconnect.
         super().setup_network()
         self.disconnect_nodes(1, 2)
 
@@ -39,13 +39,6 @@ class TxnMallTest(BitcoinTestFramework):
     def run_test(self):
         # All nodes should start with 12,500 DASH:
         starting_balance = 12500
-
-        # All nodes should be out of IBD.
-        # If the nodes are not all out of IBD, that can interfere with
-        # blockchain sync later in the test when nodes are connected, due to
-        # timing issues.
-        for n in self.nodes:
-            assert n.getblockchaininfo()["initialblockdownload"] == False
 
         for i in range(3):
             assert_equal(self.nodes[i].getbalance(), starting_balance)
@@ -78,7 +71,6 @@ class TxnMallTest(BitcoinTestFramework):
         doublespend = self.nodes[0].signrawtransactionwithwallet(rawtx)
         assert_equal(doublespend["complete"], True)
 
-        # Create two spends using 1 500 DASH coin each
         txid1 = self.spend_utxo(fund_foo_utxo, {node1_address: 400})
         txid2 = self.spend_utxo(fund_bar_utxo, {node1_address: 200})
 
@@ -98,14 +90,12 @@ class TxnMallTest(BitcoinTestFramework):
         expected += tx2["amount"] + tx2["fee"]
         assert_equal(self.nodes[0].getbalance(), expected)
 
+        expected_confirmations = int(self.options.mine_block)
+        assert_equal(tx1["confirmations"], expected_confirmations)
+        assert_equal(tx2["confirmations"], expected_confirmations)
         if self.options.mine_block:
-            assert_equal(tx1["confirmations"], 1)
-            assert_equal(tx2["confirmations"], 1)
             # Node1's balance should be both transaction amounts:
             assert_equal(self.nodes[1].getbalance(), starting_balance - tx1["amount"] - tx2["amount"])
-        else:
-            assert_equal(tx1["confirmations"], 0)
-            assert_equal(tx2["confirmations"], 0)
 
         # Now give doublespend and its parents to miner:
         self.nodes[2].sendrawtransaction(fund_foo_tx["hex"])

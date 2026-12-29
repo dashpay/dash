@@ -43,13 +43,8 @@ class UnconfirmedInputTest(BitcoinTestFramework):
         return fees / sizes
 
     def assert_spends_only_parents(self, tx, parent_txids):
-        parent_checklist = parent_txids.copy()
-        number_inputs = len(tx["decoded"]["vin"])
-        assert_equal(number_inputs, len(parent_txids))
-        for i in range(number_inputs):
-            txid_of_input = tx["decoded"]["vin"][i]["txid"]
-            assert txid_of_input in parent_checklist
-            parent_checklist.remove(txid_of_input)
+        input_txids = [txin["txid"] for txin in tx["decoded"]["vin"]]
+        assert_equal(sorted(input_txids), sorted(parent_txids))
 
     def assert_undershoots_target(self, tx):
         resulting_fee_rate = self.calc_fee_rate(tx)
@@ -58,6 +53,11 @@ class UnconfirmedInputTest(BitcoinTestFramework):
     def assert_beats_target(self, tx):
         resulting_fee_rate = self.calc_fee_rate(tx)
         assert_greater_than_or_equal(resulting_fee_rate, self.target_fee_rate)
+
+    def assert_ancestry_fee_rate(self, txs):
+        resulting_fee_rate = self.calc_set_fee_rate(txs)
+        assert_greater_than_or_equal(resulting_fee_rate, self.target_fee_rate)
+        assert_greater_than_or_equal(self.target_fee_rate * 1.01, resulting_fee_rate)
 
     # Meta-Test: try feerate testing function on confirmed UTXO
     def test_target_feerate_confirmed(self):
@@ -106,9 +106,7 @@ class UnconfirmedInputTest(BitcoinTestFramework):
         self.assert_spends_only_parents(ancestor_aware_tx, [parent_txid])
 
         self.assert_beats_target(ancestor_aware_tx)
-        resulting_ancestry_fee_rate = self.calc_set_fee_rate([parent_tx, ancestor_aware_tx])
-        assert_greater_than_or_equal(resulting_ancestry_fee_rate, self.target_fee_rate)
-        assert_greater_than_or_equal(self.target_fee_rate*1.01, resulting_ancestry_fee_rate)
+        self.assert_ancestry_fee_rate([parent_tx, ancestor_aware_tx])
 
         wallet.unloadwallet()
 
@@ -133,9 +131,7 @@ class UnconfirmedInputTest(BitcoinTestFramework):
         self.assert_spends_only_parents(ancestor_aware_tx, [parent_txid])
 
         self.assert_beats_target(ancestor_aware_tx)
-        resulting_ancestry_fee_rate = self.calc_set_fee_rate([gp_tx, p_tx, ancestor_aware_tx])
-        assert_greater_than_or_equal(resulting_ancestry_fee_rate, self.target_fee_rate)
-        assert_greater_than_or_equal(self.target_fee_rate*1.01, resulting_ancestry_fee_rate)
+        self.assert_ancestry_fee_rate([gp_tx, p_tx, ancestor_aware_tx])
 
         wallet.unloadwallet()
 
@@ -161,9 +157,7 @@ class UnconfirmedInputTest(BitcoinTestFramework):
         self.assert_spends_only_parents(ancestor_aware_tx, [parent_one_txid, parent_two_txid])
 
         self.assert_beats_target(ancestor_aware_tx)
-        resulting_ancestry_fee_rate = self.calc_set_fee_rate([p_one_tx, p_two_tx, ancestor_aware_tx])
-        assert_greater_than_or_equal(resulting_ancestry_fee_rate, self.target_fee_rate)
-        assert_greater_than_or_equal(self.target_fee_rate*1.01, resulting_ancestry_fee_rate)
+        self.assert_ancestry_fee_rate([p_one_tx, p_two_tx, ancestor_aware_tx])
 
         wallet.unloadwallet()
 
@@ -194,9 +188,7 @@ class UnconfirmedInputTest(BitcoinTestFramework):
         resulting_ancestry_fee_rate = self.calc_set_fee_rate([p_high_tx, p_low_tx, ancestor_aware_tx])
         assert_greater_than_or_equal(resulting_ancestry_fee_rate, self.target_fee_rate)
 
-        resulting_bumped_ancestry_fee_rate = self.calc_set_fee_rate([p_low_tx, ancestor_aware_tx])
-        assert_greater_than_or_equal(resulting_bumped_ancestry_fee_rate, self.target_fee_rate)
-        assert_greater_than_or_equal(self.target_fee_rate*1.01, resulting_bumped_ancestry_fee_rate)
+        self.assert_ancestry_fee_rate([p_low_tx, ancestor_aware_tx])
 
         wallet.unloadwallet()
 
@@ -220,9 +212,7 @@ class UnconfirmedInputTest(BitcoinTestFramework):
         self.assert_spends_only_parents(ancestor_aware_tx, [parent_txid])
 
         self.assert_beats_target(ancestor_aware_tx)
-        resulting_ancestry_fee_rate = self.calc_set_fee_rate([p_tx, ancestor_aware_tx])
-        assert_greater_than_or_equal(resulting_ancestry_fee_rate, self.target_fee_rate)
-        assert_greater_than_or_equal(self.target_fee_rate*1.01, resulting_ancestry_fee_rate)
+        self.assert_ancestry_fee_rate([p_tx, ancestor_aware_tx])
         resulting_ancestry_fee_rate_with_high_feerate_gp = self.calc_set_fee_rate([gp_tx, p_tx, ancestor_aware_tx])
         # Check that we bumped the parent without relying on the grandparent
         assert_greater_than_or_equal(resulting_ancestry_fee_rate_with_high_feerate_gp, self.target_fee_rate*1.1)
@@ -251,9 +241,7 @@ class UnconfirmedInputTest(BitcoinTestFramework):
         self.assert_spends_only_parents(ancestor_aware_tx, [parent_txid])
 
         self.assert_beats_target(ancestor_aware_tx)
-        resulting_ancestry_fee_rate = self.calc_set_fee_rate([gp_tx, p_tx, ancestor_aware_tx])
-        assert_greater_than_or_equal(resulting_ancestry_fee_rate, self.target_fee_rate)
-        assert_greater_than_or_equal(self.target_fee_rate*1.01, resulting_ancestry_fee_rate)
+        self.assert_ancestry_fee_rate([gp_tx, p_tx, ancestor_aware_tx])
 
         wallet.unloadwallet()
 
@@ -273,9 +261,7 @@ class UnconfirmedInputTest(BitcoinTestFramework):
         self.assert_spends_only_parents(ancestor_aware_tx, [parent_txid])
 
         self.assert_beats_target(ancestor_aware_tx)
-        resulting_ancestry_fee_rate = self.calc_set_fee_rate([parent_tx, ancestor_aware_tx])
-        assert_greater_than_or_equal(resulting_ancestry_fee_rate, self.target_fee_rate)
-        assert_greater_than_or_equal(self.target_fee_rate*1.01, resulting_ancestry_fee_rate)
+        self.assert_ancestry_fee_rate([parent_tx, ancestor_aware_tx])
 
         wallet.unloadwallet()
 
@@ -299,9 +285,7 @@ class UnconfirmedInputTest(BitcoinTestFramework):
         self.assert_spends_only_parents(ancestor_aware_tx, [parent_txid])
 
         self.assert_beats_target(ancestor_aware_tx)
-        resulting_ancestry_fee_rate = self.calc_set_fee_rate([parent_tx, ancestor_aware_tx])
-        assert_greater_than_or_equal(resulting_ancestry_fee_rate, self.target_fee_rate)
-        assert_greater_than_or_equal(self.target_fee_rate*1.01, resulting_ancestry_fee_rate)
+        self.assert_ancestry_fee_rate([parent_tx, ancestor_aware_tx])
 
         wallet.unloadwallet()
 
@@ -321,9 +305,7 @@ class UnconfirmedInputTest(BitcoinTestFramework):
         self.assert_spends_only_parents(ancestor_aware_tx, [parent_txid, parent_txid])
 
         self.assert_beats_target(ancestor_aware_tx)
-        resulting_ancestry_fee_rate = self.calc_set_fee_rate([two_output_parent_tx, ancestor_aware_tx])
-        assert_greater_than_or_equal(resulting_ancestry_fee_rate, self.target_fee_rate)
-        assert_greater_than_or_equal(self.target_fee_rate*1.01, resulting_ancestry_fee_rate)
+        self.assert_ancestry_fee_rate([two_output_parent_tx, ancestor_aware_tx])
 
         wallet.unloadwallet()
 
@@ -342,16 +324,13 @@ class UnconfirmedInputTest(BitcoinTestFramework):
         sibling_tx = wallet.gettransaction(txid=sibling_txid, verbose=True)
         self.assert_undershoots_target(sibling_tx)
 
-        # spend both outputs from parent transaction
         ancestor_aware_txid = wallet.sendtoaddress(address=self.def_wallet.getnewaddress(), amount=0.5, fee_rate=self.target_fee_rate)
         ancestor_aware_tx = wallet.gettransaction(txid=ancestor_aware_txid, verbose=True)
 
         self.assert_spends_only_parents(ancestor_aware_tx, [parent_txid])
 
         self.assert_beats_target(ancestor_aware_tx)
-        resulting_ancestry_fee_rate = self.calc_set_fee_rate([parent_tx, ancestor_aware_tx])
-        assert_greater_than_or_equal(resulting_ancestry_fee_rate, self.target_fee_rate)
-        assert_greater_than_or_equal(self.target_fee_rate*1.01, resulting_ancestry_fee_rate)
+        self.assert_ancestry_fee_rate([parent_tx, ancestor_aware_tx])
 
         wallet.unloadwallet()
 
@@ -369,7 +348,6 @@ class UnconfirmedInputTest(BitcoinTestFramework):
         sibling_tx = wallet.gettransaction(txid=sibling_txid, verbose=True)
         self.assert_beats_target(sibling_tx)
 
-        # spend both outputs from parent transaction
         ancestor_aware_txid = wallet.sendtoaddress(address=self.def_wallet.getnewaddress(), amount=0.5, fee_rate=self.target_fee_rate)
         ancestor_aware_tx = wallet.gettransaction(txid=ancestor_aware_txid, verbose=True)
 
@@ -427,15 +405,12 @@ class UnconfirmedInputTest(BitcoinTestFramework):
         self.assert_spends_only_parents(ancestor_aware_tx, [parent_txid])
 
         self.assert_beats_target(ancestor_aware_tx)
-        resulting_ancestry_fee_rate = self.calc_set_fee_rate([parent_tx, ancestor_aware_tx])
-        assert_greater_than_or_equal(resulting_ancestry_fee_rate, self.target_fee_rate)
-        assert_greater_than_or_equal(self.target_fee_rate*1.01, resulting_ancestry_fee_rate)
+        self.assert_ancestry_fee_rate([parent_tx, ancestor_aware_tx])
 
         wallet.unloadwallet()
 
 
     def run_test(self):
-        self.log.info("Starting UnconfirmedInputTest!")
         self.target_fee_rate = 30
         self.def_wallet  = self.nodes[0].get_wallet_rpc(self.default_wallet_name)
         self.generate(self.nodes[0], 110)
