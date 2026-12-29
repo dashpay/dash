@@ -90,7 +90,6 @@ public:
             free_blocks.emplace_back(resource.m_available_memory_it, num_available_bytes);
         }
 
-        // collect all chunks
         std::vector<PtrAndBytes> chunks;
         for (const std::byte* ptr : resource.m_allocated_chunks) {
             chunks.emplace_back(ptr, resource.ChunkSizeBytes());
@@ -106,7 +105,6 @@ public:
         auto chunk_size_remaining = chunk_it->size;
         for (const auto& free_block : free_blocks) {
             if (chunk_size_remaining == 0) {
-                assert(chunk_it != chunks.end());
                 ++chunk_it;
                 assert(chunk_it != chunks.end());
                 chunk_ptr_remaining = chunk_it->ptr;

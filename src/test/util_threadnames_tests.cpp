@@ -44,10 +44,6 @@ std::set<std::string> RenameEnMasse(int num_threads)
     return names;
 }
 
-/**
- * Rename a bunch of threads with the same basename (expect_multiple=true), ensuring suffixes are
- * applied properly.
- */
 BOOST_AUTO_TEST_CASE(util_threadnames_test_rename_threaded)
 {
     std::set<std::string> names = RenameEnMasse(100);

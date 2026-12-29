@@ -776,11 +776,6 @@ BOOST_AUTO_TEST_CASE(test_LocaleIndependentAtoi)
     BOOST_CHECK_EQUAL(LocaleIndependentAtoi<int32_t>("-32482348723847471234"), -2'147'483'647 - 1);
     BOOST_CHECK_EQUAL(LocaleIndependentAtoi<int32_t>("32482348723847471234"), 2'147'483'647);
 
-    BOOST_CHECK_EQUAL(LocaleIndependentAtoi<int64_t>("-9223372036854775809"), -9'223'372'036'854'775'807LL - 1LL);
-    BOOST_CHECK_EQUAL(LocaleIndependentAtoi<int64_t>("-9223372036854775808"), -9'223'372'036'854'775'807LL - 1LL);
-    BOOST_CHECK_EQUAL(LocaleIndependentAtoi<int64_t>("9223372036854775807"), 9'223'372'036'854'775'807);
-    BOOST_CHECK_EQUAL(LocaleIndependentAtoi<int64_t>("9223372036854775808"), 9'223'372'036'854'775'807);
-
     std::map<std::string, int64_t> atoi64_test_pairs = {
         {"-9223372036854775809", std::numeric_limits<int64_t>::min()},
         {"-9223372036854775808", -9'223'372'036'854'775'807LL - 1LL},
@@ -793,6 +788,7 @@ BOOST_AUTO_TEST_CASE(test_LocaleIndependentAtoi)
     };
 
     for (const auto& pair : atoi64_test_pairs) {
+        BOOST_TEST_INFO("input = " << pair.first);
         BOOST_CHECK_EQUAL(LocaleIndependentAtoi<int64_t>(pair.first), pair.second);
     }
 
@@ -873,7 +869,6 @@ BOOST_AUTO_TEST_CASE(test_ParseUInt8)
     BOOST_CHECK(ParseUInt8("0", &n) && n == 0);
     BOOST_CHECK(ParseUInt8("255", &n) && n == 255);
     BOOST_CHECK(ParseUInt8("0255", &n) && n == 255); // no octal
-    BOOST_CHECK(ParseUInt8("255", &n) && n == static_cast<uint8_t>(255));
     BOOST_CHECK(ParseUInt8("+255", &n) && n == 255);
     BOOST_CHECK(ParseUInt8("00000000000000000012", &n) && n == 12);
     BOOST_CHECK(ParseUInt8("00000000000000000000", &n) && n == 0);
@@ -1623,7 +1618,6 @@ BOOST_AUTO_TEST_CASE(test_spanparsing)
     BOOST_CHECK_EQUAL(results.size(), 1);
     BOOST_CHECK_EQUAL(SpanToStr(results[0]), "one#two#three");
 
-    input = "one#two#three";
     results = Split(input, '#');
     BOOST_CHECK_EQUAL(results.size(), 3);
     BOOST_CHECK_EQUAL(SpanToStr(results[0]), "one");
@@ -1641,55 +1635,18 @@ BOOST_AUTO_TEST_CASE(test_spanparsing)
 
 BOOST_AUTO_TEST_CASE(test_SplitString)
 {
-    // Empty string.
-    {
-        std::vector<std::string> result = SplitString("", '-');
-        BOOST_CHECK_EQUAL(result.size(), 1);
-        BOOST_CHECK_EQUAL(result[0], "");
-    }
-
-    // Empty items.
-    {
-        std::vector<std::string> result = SplitString("-", '-');
-        BOOST_CHECK_EQUAL(result.size(), 2);
-        BOOST_CHECK_EQUAL(result[0], "");
-        BOOST_CHECK_EQUAL(result[1], "");
-    }
-
-    // More empty items.
-    {
-        std::vector<std::string> result = SplitString("--", '-');
-        BOOST_CHECK_EQUAL(result.size(), 3);
-        BOOST_CHECK_EQUAL(result[0], "");
-        BOOST_CHECK_EQUAL(result[1], "");
-        BOOST_CHECK_EQUAL(result[2], "");
-    }
-
-    // Separator is not present.
-    {
-        std::vector<std::string> result = SplitString("abc", '-');
-        BOOST_CHECK_EQUAL(result.size(), 1);
-        BOOST_CHECK_EQUAL(result[0], "abc");
-    }
-
-    // Basic behavior.
-    {
-        std::vector<std::string> result = SplitString("a-b", '-');
-        BOOST_CHECK_EQUAL(result.size(), 2);
-        BOOST_CHECK_EQUAL(result[0], "a");
-        BOOST_CHECK_EQUAL(result[1], "b");
-    }
+    using V = std::vector<std::string>;
+    BOOST_TEST(SplitString("", '-') == V({""}));
+    BOOST_TEST(SplitString("-", '-') == V({"", ""}));
+    BOOST_TEST(SplitString("--", '-') == V({"", "", ""}));
+    BOOST_TEST(SplitString("abc", '-') == V({"abc"}));
+    BOOST_TEST(SplitString("a-b", '-') == V({"a", "b"}));
 
     // Case-sensitivity of the separator.
-    {
-        std::vector<std::string> result = SplitString("AAA", 'a');
-        BOOST_CHECK_EQUAL(result.size(), 1);
-        BOOST_CHECK_EQUAL(result[0], "AAA");
-    }
+    BOOST_TEST(SplitString("AAA", 'a') == V({"AAA"}));
 
     // multiple split characters
     {
-        using V = std::vector<std::string>;
         BOOST_TEST(SplitString("a,b.c:d;e", ",;") == V({"a", "b.c:d", "e"}));
         BOOST_TEST(SplitString("a,b.c:d;e", ",;:.") == V({"a", "b", "c", "d", "e"}));
         BOOST_TEST(SplitString("a,b.c:d;e", "") == V({"a,b.c:d;e"}));
@@ -1954,8 +1911,6 @@ BOOST_AUTO_TEST_CASE(padding_test)
 {
     /* By default strings will be padded to the left */
     BOOST_CHECK_EQUAL(PadString("example", 8), " example");
-
-    /* Check padding works on the correct side */
     BOOST_CHECK_EQUAL(PadString("example", 8, /*left=*/true),  " example");
     BOOST_CHECK_EQUAL(PadString("example", 8, /*left=*/false), "example ");
 
@@ -1965,10 +1920,7 @@ BOOST_AUTO_TEST_CASE(padding_test)
     /* Padding equal to the string size should return the string */
     BOOST_CHECK_EQUAL(PadString("example", 7), "example");
 
-    /* Padding an empty string with zero length should return an empty string */
     BOOST_CHECK(PadString("", 0).empty());
-
-    /* An empty string should be padded if non-zero length specified */
     BOOST_CHECK_EQUAL(PadString("", 1), " ");
 }
 

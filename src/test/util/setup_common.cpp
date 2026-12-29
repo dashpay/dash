@@ -123,23 +123,11 @@ const std::function<std::string(const char*)> G_TRANSLATION_FUN = nullptr;
 /** Random context to get unique temp data dirs. Separate from g_insecure_rand_ctx, which can be seeded from a const env var */
 static FastRandomContext g_insecure_rand_ctx_temp_path;
 
-std::ostream& operator<<(std::ostream& os, const arith_uint256& num)
-{
-    os << num.ToString();
-    return os;
-}
+std::ostream& operator<<(std::ostream& os, const arith_uint256& num) { return os << num.ToString(); }
 
-std::ostream& operator<<(std::ostream& os, const uint160& num)
-{
-    os << num.ToString();
-    return os;
-}
+std::ostream& operator<<(std::ostream& os, const uint160& num) { return os << num.ToString(); }
 
-std::ostream& operator<<(std::ostream& os, const uint256& num)
-{
-    os << num.ToString();
-    return os;
-}
+std::ostream& operator<<(std::ostream& os, const uint256& num) { return os << num.ToString(); }
 
 std::unique_ptr<PeerManager> MakePeerManager(CConnman& connman,
                                              NodeContext& node,
@@ -578,7 +566,6 @@ TestChainSetup::TestChainSetup(
         {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1}};
     coinbaseKey.Set(vchKey.begin(), vchKey.end(), true);
 
-    // Generate a num_blocks length chain:
     this->mineBlocks(num_blocks);
 
     CCheckpointData checkpoints{
@@ -649,8 +636,7 @@ void TestChainSetup::mineBlocks(int num_blocks)
 {
     CScript scriptPubKey = GetScriptForRawPubKey(coinbaseKey.GetPubKey());
     for (int i = 0; i < num_blocks; i++) {
-        std::vector<CMutableTransaction> noTxns;
-        CBlock b = CreateAndProcessBlock(noTxns, scriptPubKey);
+        CBlock b = CreateAndProcessBlock({}, scriptPubKey);
         SetMockTime(GetTime() + 1);
         m_coinbase_txns.push_back(b.vtx[0]);
     }
@@ -692,7 +678,6 @@ CBlock TestChainSetup::CreateBlock(const std::vector<CMutableTransaction>& txns,
 
     // Replace mempool-selected txns with just coinbase plus passed-in txns:
     block.vtx.resize(1);
-    Assert(block.vtx.size() == 1);
 
     // Re-add quorum commitments
     block.vtx.insert(block.vtx.end(), llmqCommitments.begin(), llmqCommitments.end());
@@ -747,8 +732,7 @@ CBlock TestChainSetup::CreateBlock(const std::vector<CMutableTransaction>& txns,
 
     while (!CheckProofOfWork(block.GetHash(), block.nBits, m_node.chainman->GetConsensus())) ++block.nNonce;
 
-    CBlock result = block;
-    return result;
+    return block;
 }
 
 CMutableTransaction TestChainSetup::CreateValidMempoolTransaction(CTransactionRef input_transaction,
@@ -759,15 +743,12 @@ CMutableTransaction TestChainSetup::CreateValidMempoolTransaction(CTransactionRe
                                                                   CAmount output_amount,
                                                                   bool submit)
 {
-    // Transaction we will submit to the mempool
     CMutableTransaction mempool_txn;
 
-    // Create an input
     COutPoint outpoint_to_spend(input_transaction->GetHash(), input_vout);
     CTxIn input(outpoint_to_spend);
     mempool_txn.vin.push_back(input);
 
-    // Create an output
     CTxOut output(output_amount, output_destination);
     mempool_txn.vout.push_back(output);
 
@@ -790,7 +771,6 @@ CMutableTransaction TestChainSetup::CreateValidMempoolTransaction(CTransactionRe
     std::map<int, bilingual_str> input_errors;
     assert(SignTransaction(mempool_txn, &keystore, input_coins, nHashType, input_errors));
 
-    // If submit=true, add transaction to the mempool.
     if (submit) {
         LOCK(cs_main);
         const MempoolAcceptResult result = m_node.chainman->ProcessTransaction(MakeTransactionRef(mempool_txn));
