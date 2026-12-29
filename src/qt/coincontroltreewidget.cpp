@@ -9,11 +9,7 @@
 #include <QStyleOptionViewItem>
 #include <QTreeWidgetItemIterator>
 
-CoinControlTreeWidget::CoinControlTreeWidget(QWidget *parent) :
-    QTreeWidget(parent)
-{
-
-}
+static constexpr int COLUMN_CHECKBOX{0};
 
 void CoinControlTreeWidget::resetAnchor()
 {
@@ -26,7 +22,6 @@ void CoinControlTreeWidget::keyPressEvent(QKeyEvent *event)
     {
         event->ignore();
         if (this->currentItem()) {
-            int COLUMN_CHECKBOX = 0;
             this->currentItem()->setCheckState(COLUMN_CHECKBOX, ((this->currentItem()->checkState(COLUMN_CHECKBOX) == Qt::Checked) ? Qt::Unchecked : Qt::Checked));
         }
     }
@@ -51,8 +46,6 @@ static bool isLeafItem(QTreeWidgetItem* item)
 
 bool CoinControlTreeWidget::isCheckboxClick(QTreeWidgetItem* item, const QPoint& pos) const
 {
-    int COLUMN_CHECKBOX = 0;
-
     if (!item || columnAt(pos.x()) != COLUMN_CHECKBOX) {
         return false;
     }
@@ -73,8 +66,6 @@ bool CoinControlTreeWidget::isCheckboxClick(QTreeWidgetItem* item, const QPoint&
 
 void CoinControlTreeWidget::mouseReleaseEvent(QMouseEvent *event)
 {
-    int COLUMN_CHECKBOX = 0;
-
     QTreeWidgetItem* clickedItem = itemAt(event->pos());
     const bool isCheckboxInteraction = isCheckboxClick(clickedItem, event->pos());
 

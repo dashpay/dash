@@ -34,8 +34,6 @@ DonutChart::DonutChart(QWidget* parent)
     setAttribute(Qt::WA_Hover);
 }
 
-DonutChart::~DonutChart() = default;
-
 void DonutChart::setData(std::vector<Slice>&& slices, double total_capacity, CenterText&& default_text)
 {
     m_slices = std::move(slices);
@@ -142,14 +140,12 @@ void DonutChart::paintEvent(QPaintEvent* /*event*/)
     // Line 1 (name or allocated amount) - larger
     font.setPointSize(primary_font_size);
     font.setBold(true);
-    painter.setFont(font);
     QFontMetrics fm1{font};
     QString elided_line1{fm1.elidedText(line1, Qt::ElideRight, max_text_width)};
 
     // Lines 2 and 3 - smaller
     font.setPointSize(secondary_font_size);
     font.setBold(false);
-    painter.setFont(font);
     QFontMetrics fm2{font};
 
     const int line_height{fm2.height()};

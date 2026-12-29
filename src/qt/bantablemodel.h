@@ -36,10 +36,7 @@ private:
     Qt::SortOrder order;
 };
 
-/**
-   Qt model providing information about banned peers, similar to the
-   "getpeerinfo" RPC call. Used by the rpc console UI.
- */
+/** Model for the RPC console's table of banned peers. */
 class BanTableModel : public QAbstractTableModel
 {
     Q_OBJECT
@@ -47,8 +44,6 @@ class BanTableModel : public QAbstractTableModel
 public:
     explicit BanTableModel(interfaces::Node& node, QObject* parent);
     ~BanTableModel();
-    void startAutoRefresh();
-    void stopAutoRefresh();
 
     enum ColumnIndex {
         Address = 0,

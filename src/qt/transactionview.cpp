@@ -325,12 +325,7 @@ void TransactionView::chooseDate(int idx)
         dateRangeChanged();
         break;
     }
-    // Persist new date settings
     settings.setValue("transactionDate", idx);
-    if (dateWidget->itemData(idx).toInt() == Range){
-        settings.setValue("transactionDateFrom", dateFrom->date().toString(PERSISTENCE_DATE_FORMAT));
-        settings.setValue("transactionDateTo", dateTo->date().toString(PERSISTENCE_DATE_FORMAT));
-    }
 }
 
 void TransactionView::chooseType(int idx)
@@ -339,7 +334,6 @@ void TransactionView::chooseType(int idx)
         return;
     transactionProxyModel->setTypeFilter(
         typeWidget->itemData(idx).toUInt());
-    // Persist settings
     QSettings settings;
     settings.setValue("transactionTypeFilter", typeWidget->itemData(idx).toUInt());
 }
@@ -710,7 +704,6 @@ void TransactionView::dateRangeChanged()
     if(!transactionProxyModel)
         return;
 
-    // Persist new date range
     QSettings settings;
     settings.setValue("transactionDateFrom", dateFrom->date().toString(PERSISTENCE_DATE_FORMAT));
     settings.setValue("transactionDateTo", dateTo->date().toString(PERSISTENCE_DATE_FORMAT));

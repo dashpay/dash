@@ -21,12 +21,7 @@ void CSVModelWriter::setModel(const QAbstractItemModel *_model)
 
 void CSVModelWriter::addColumn(const QString &title, int column, int role)
 {
-    Column col;
-    col.title = title;
-    col.column = column;
-    col.role = role;
-
-    columns.append(col);
+    columns.append(Column{title, column, role});
 }
 
 static void writeValue(QTextStream &f, const QString &value)
@@ -34,16 +29,6 @@ static void writeValue(QTextStream &f, const QString &value)
     QString escaped = value;
     escaped.replace('"', "\"\"");
     f << "\"" << escaped << "\"";
-}
-
-static void writeSep(QTextStream &f)
-{
-    f << ",";
-}
-
-static void writeNewline(QTextStream &f)
-{
-    f << "\n";
 }
 
 bool CSVModelWriter::write()
@@ -62,27 +47,21 @@ bool CSVModelWriter::write()
     // Header row
     for(int i=0; i<columns.size(); ++i)
     {
-        if(i!=0)
-        {
-            writeSep(out);
-        }
+        if (i != 0) out << ",";
         writeValue(out, columns[i].title);
     }
-    writeNewline(out);
+    out << "\n";
 
     // Data rows
     for(int j=0; j<numRows; ++j)
     {
         for(int i=0; i<columns.size(); ++i)
         {
-            if(i!=0)
-            {
-                writeSep(out);
-            }
+            if (i != 0) out << ",";
             QVariant data = model->index(j, columns[i].column).data(columns[i].role);
             writeValue(out, data.toString());
         }
-        writeNewline(out);
+        out << "\n";
     }
 
     file.close();

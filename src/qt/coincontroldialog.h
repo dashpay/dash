@@ -7,7 +7,6 @@
 
 #include <consensus/amount.h>
 
-#include <QAbstractButton>
 #include <QAction>
 #include <QDialog>
 #include <QList>
@@ -70,6 +69,7 @@ private:
 
     void sortView(int, Qt::SortOrder);
     void updateView();
+    void copyColumn(int column);
 
     enum
     {
@@ -93,8 +93,6 @@ private:
 private Q_SLOTS:
     void showMenu(const QPoint &);
     void copyAmount();
-    void copyLabel();
-    void copyAddress();
     void copyTransactionOutpoint();
     void lockCoin();
     void unlockCoin();
@@ -104,11 +102,8 @@ private Q_SLOTS:
     void clipboardAfterFee();
     void clipboardBytes();
     void clipboardChange();
-    void radioTreeMode(bool);
-    void radioListMode(bool);
     void viewItemChanged(QTreeWidgetItem*, int);
     void headerSectionClicked(int);
-    void buttonBoxClicked(QAbstractButton*);
     void buttonSelectAllClicked();
     void buttonLockAllClicked();
     void updateLabelLocked();

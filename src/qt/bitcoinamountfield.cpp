@@ -200,8 +200,6 @@ BitcoinAmountField::BitcoinAmountField(QWidget* parent)
     layout->setMargin(0);
     layout->addWidget(amount);
 
-    setLayout(layout);
-
     setFocusPolicy(Qt::TabFocus);
     setFocusProxy(amount);
 

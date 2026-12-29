@@ -14,7 +14,7 @@ class CoinControlTreeWidget : public QTreeWidget
     Q_OBJECT
 
 public:
-    explicit CoinControlTreeWidget(QWidget *parent = nullptr);
+    using QTreeWidget::QTreeWidget;
     void resetAnchor();
 
 protected:

@@ -53,10 +53,7 @@ public:
         cachedBanlist.reserve(banMap.size());
         for (const auto& entry : banMap)
         {
-            CCombinedBan banEntry;
-            banEntry.subnet = entry.first;
-            banEntry.banEntry = entry.second;
-            cachedBanlist.append(banEntry);
+            cachedBanlist.append(CCombinedBan{entry.first, entry.second});
         }
 
         if (sortColumn >= 0)
@@ -120,8 +117,7 @@ QVariant BanTableModel::data(const QModelIndex &index, int role) const
         case Address:
             return QString::fromStdString(rec->subnet.ToString());
         case Bantime:
-            QDateTime date = QDateTime::fromMSecsSinceEpoch(0);
-            date = date.addSecs(rec->banEntry.nBanUntil);
+            const QDateTime date = QDateTime::fromSecsSinceEpoch(rec->banEntry.nBanUntil);
             return QLocale::system().toString(date, QLocale::LongFormat);
         } // no default case, so the compiler can warn about missing cases
         assert(false);
@@ -146,8 +142,7 @@ Qt::ItemFlags BanTableModel::flags(const QModelIndex &index) const
 {
     if (!index.isValid()) return Qt::NoItemFlags;
 
-    Qt::ItemFlags retval = Qt::ItemIsSelectable | Qt::ItemIsEnabled;
-    return retval;
+    return Qt::ItemIsSelectable | Qt::ItemIsEnabled;
 }
 
 QModelIndex BanTableModel::index(int row, int column, const QModelIndex &parent) const

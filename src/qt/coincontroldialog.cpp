@@ -70,8 +70,8 @@ CoinControlDialog::CoinControlDialog(CCoinControl& coin_control, WalletModel* _m
 
     // context menu
     contextMenu = new QMenu(this);
-    contextMenu->addAction(tr("&Copy address"), this, &CoinControlDialog::copyAddress);
-    contextMenu->addAction(tr("Copy &label"), this, &CoinControlDialog::copyLabel);
+    contextMenu->addAction(tr("&Copy address"), this, [this] { copyColumn(COLUMN_ADDRESS); });
+    contextMenu->addAction(tr("Copy &label"), this, [this] { copyColumn(COLUMN_LABEL); });
     contextMenu->addAction(tr("Copy &amount"), this, &CoinControlDialog::copyAmount);
     m_copy_transaction_outpoint_action = contextMenu->addAction(tr("Copy transaction &ID and output index"), this, &CoinControlDialog::copyTransactionOutpoint);
     contextMenu->addSeparator();
@@ -102,8 +102,11 @@ CoinControlDialog::CoinControlDialog(CCoinControl& coin_control, WalletModel* _m
     ui->labelCoinControlChange->addAction(clipboardChangeAction);
 
     // toggle tree/list mode
-    connect(ui->radioTreeMode, &QRadioButton::toggled, this, &CoinControlDialog::radioTreeMode);
-    connect(ui->radioListMode, &QRadioButton::toggled, this, &CoinControlDialog::radioListMode);
+    const auto modeChanged = [this](bool checked) {
+        if (checked && model) updateView();
+    };
+    connect(ui->radioTreeMode, &QRadioButton::toggled, this, modeChanged);
+    connect(ui->radioListMode, &QRadioButton::toggled, this, modeChanged);
 
     // click on checkbox
     connect(ui->treeWidget, &QTreeWidget::itemChanged, this, &CoinControlDialog::viewItemChanged);
@@ -112,8 +115,7 @@ CoinControlDialog::CoinControlDialog(CCoinControl& coin_control, WalletModel* _m
     ui->treeWidget->header()->setSectionsClickable(true);
     connect(ui->treeWidget->header(), &QHeaderView::sectionClicked, this, &CoinControlDialog::headerSectionClicked);
 
-    // ok button
-    connect(ui->buttonBox, &QDialogButtonBox::clicked, this, &CoinControlDialog::buttonBoxClicked);
+    connect(ui->buttonBox, &QDialogButtonBox::accepted, this, &QDialog::accept);
 
     // (un)select all
     connect(ui->pushButtonSelectAll, &QPushButton::clicked, this, &CoinControlDialog::buttonSelectAllClicked);
@@ -164,13 +166,6 @@ CoinControlDialog::~CoinControlDialog()
 void CoinControlDialog::refreshLabels()
 {
     CoinControlDialog::updateLabels(m_coin_control, model, this);
-}
-
-// ok button
-void CoinControlDialog::buttonBoxClicked(QAbstractButton* button)
-{
-    if (ui->buttonBox->buttonRole(button) == QDialogButtonBox::AcceptRole)
-        done(QDialog::Accepted); // closes the dialog
 }
 
 // (un)select all
@@ -275,22 +270,13 @@ void CoinControlDialog::copyAmount()
     GUIUtil::setClipboard(BitcoinUnits::removeSpaces(contextMenuItem->text(COLUMN_AMOUNT)));
 }
 
-// context menu action: copy label
-void CoinControlDialog::copyLabel()
+void CoinControlDialog::copyColumn(int column)
 {
-    if (ui->radioTreeMode->isChecked() && contextMenuItem->text(COLUMN_LABEL).length() == 0 && contextMenuItem->parent())
-        GUIUtil::setClipboard(contextMenuItem->parent()->text(COLUMN_LABEL));
-    else
-        GUIUtil::setClipboard(contextMenuItem->text(COLUMN_LABEL));
-}
-
-// context menu action: copy address
-void CoinControlDialog::copyAddress()
-{
-    if (ui->radioTreeMode->isChecked() && contextMenuItem->text(COLUMN_ADDRESS).length() == 0 && contextMenuItem->parent())
-        GUIUtil::setClipboard(contextMenuItem->parent()->text(COLUMN_ADDRESS));
-    else
-        GUIUtil::setClipboard(contextMenuItem->text(COLUMN_ADDRESS));
+    QString text = contextMenuItem->text(column);
+    if (ui->radioTreeMode->isChecked() && text.isEmpty() && contextMenuItem->parent()) {
+        text = contextMenuItem->parent()->text(column);
+    }
+    GUIUtil::setClipboard(text);
 }
 
 // context menu action: copy transaction id and vout index
@@ -390,20 +376,6 @@ void CoinControlDialog::headerSectionClicked(int logicalIndex)
 
         sortView(sortColumn, sortOrder);
     }
-}
-
-// toggle tree mode
-void CoinControlDialog::radioTreeMode(bool checked)
-{
-    if (checked && model)
-        updateView();
-}
-
-// toggle list mode
-void CoinControlDialog::radioListMode(bool checked)
-{
-    if (checked && model)
-        updateView();
 }
 
 // checkbox clicked by user
@@ -733,14 +705,8 @@ void CoinControlDialog::updateView()
                 // tooltip from where the change comes from
                 itemOutput->setToolTip(COLUMN_LABEL, tr("change from %1 (%2)").arg(sWalletLabel).arg(sWalletAddress));
                 itemOutput->setText(COLUMN_LABEL, tr("(change)"));
-            }
-            else if (!treeMode)
-            {
-                QString sLabel = model->getAddressTableModel()->labelForAddress(sAddress);
-                if (sLabel.isEmpty()) {
-                    sLabel = tr("(no label)");
-                }
-                itemOutput->setText(COLUMN_LABEL, sLabel);
+            } else if (!treeMode) {
+                itemOutput->setText(COLUMN_LABEL, sWalletLabel);
             }
 
             // amount

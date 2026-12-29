@@ -33,7 +33,6 @@ public:
     };
 
     explicit DonutChart(QWidget* parent = nullptr);
-    ~DonutChart() override;
 
     void setData(std::vector<Slice>&& slices, double total_capacity, CenterText&& default_text);
     void clear();

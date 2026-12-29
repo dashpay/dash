@@ -53,7 +53,7 @@ struct AddressTableEntryLessThan
 };
 
 /* Determine address type from address purpose */
-constexpr AddressTableEntry::Type translateTransactionType(wallet::AddressPurpose purpose, bool isMine)
+constexpr AddressTableEntry::Type translateTransactionType(wallet::AddressPurpose purpose)
 {
     // "refund" addresses aren't shown, and change addresses aren't returned by getAddresses at all.
     switch (purpose) {
@@ -77,15 +77,10 @@ public:
     void refreshAddressTable(interfaces::Wallet& wallet)
     {
         cachedAddressTable.clear();
-        {
-            for (const auto& address : wallet.getAddresses())
-            {
-                AddressTableEntry::Type addressType = translateTransactionType(
-                        address.purpose, address.is_mine);
-                cachedAddressTable.append(AddressTableEntry(addressType,
-                                  QString::fromStdString(address.name),
-                                  QString::fromStdString(EncodeDestination(address.dest))));
-            }
+        for (const auto& address : wallet.getAddresses()) {
+            cachedAddressTable.append(AddressTableEntry(translateTransactionType(address.purpose),
+                                                        QString::fromStdString(address.name),
+                                                        QString::fromStdString(EncodeDestination(address.dest))));
         }
         // std::lower_bound() and std::upper_bound() require our cachedAddressTable list to be sorted in asc order
         // Even though the map is already sorted this re-sorting step is needed because the originating map
@@ -93,7 +88,7 @@ public:
         std::sort(cachedAddressTable.begin(), cachedAddressTable.end(), AddressTableEntryLessThan());
     }
 
-    void updateEntry(const QString &address, const QString &label, bool isMine, wallet::AddressPurpose purpose, int status)
+    void updateEntry(const QString &address, const QString &label, wallet::AddressPurpose purpose, int status)
     {
         // Find address / label in model
         QList<AddressTableEntry>::iterator lower = std::lower_bound(
@@ -103,7 +98,7 @@ public:
         int lowerIndex = (lower - cachedAddressTable.begin());
         int upperIndex = (upper - cachedAddressTable.begin());
         bool inModel = (lower != upper);
-        AddressTableEntry::Type newEntryType = translateTransactionType(purpose, isMine);
+        AddressTableEntry::Type newEntryType = translateTransactionType(purpose);
 
         switch(status)
         {
@@ -147,14 +142,7 @@ public:
 
     AddressTableEntry *index(int idx)
     {
-        if(idx >= 0 && idx < cachedAddressTable.size())
-        {
-            return &cachedAddressTable[idx];
-        }
-        else
-        {
-            return nullptr;
-        }
+        return idx >= 0 && idx < cachedAddressTable.size() ? &cachedAddressTable[idx] : nullptr;
     }
 };
 
@@ -320,21 +308,14 @@ QModelIndex AddressTableModel::index(int row, int column, const QModelIndex &par
 {
     Q_UNUSED(parent);
     AddressTableEntry *data = priv->index(row);
-    if(data)
-    {
-        return createIndex(row, column, priv->index(row));
-    }
-    else
-    {
-        return QModelIndex();
-    }
+    return data ? createIndex(row, column, data) : QModelIndex();
 }
 
 void AddressTableModel::updateEntry(const QString &address,
-        const QString &label, bool isMine, wallet::AddressPurpose purpose, int status)
+        const QString &label, bool /*isMine*/, wallet::AddressPurpose purpose, int status)
 {
     // Update address book model from Dash core
-    priv->updateEntry(address, label, isMine, purpose, status);
+    priv->updateEntry(address, label, purpose, status);
 }
 
 QString AddressTableModel::addRow(const QString &type, const QString &label, const QString &address)
