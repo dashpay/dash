@@ -333,10 +333,8 @@ static void test_cache_generations()
     const size_t bytes = megabytes * (1 << 20);
     const uint32_t n_insert = static_cast<uint32_t>(load * (bytes / sizeof(uint256)));
 
-    std::vector<block_activity> hashes;
     Cache set{};
     set.setup_bytes(bytes);
-    hashes.reserve(n_insert / BLOCK_SIZE);
     std::deque<block_activity> last_few;
     uint32_t out_of_tight_tolerance = 0;
     uint32_t total = n_insert / BLOCK_SIZE;

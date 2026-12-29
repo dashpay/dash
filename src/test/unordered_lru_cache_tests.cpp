@@ -4,16 +4,13 @@
 
 #include <unordered_lru_cache.h>
 
-#include <saltedhasher.h>
-#include <test/util/setup_common.h>
-
 #include <boost/test/unit_test.hpp>
 
 #include <functional>
 
 using IntCache = unordered_lru_cache<int, int, std::hash<int>>;
 
-BOOST_FIXTURE_TEST_SUITE(unordered_lru_cache_tests, BasicTestingSetup)
+BOOST_AUTO_TEST_SUITE(unordered_lru_cache_tests)
 
 BOOST_AUTO_TEST_CASE(no_truncation_below_threshold)
 {
