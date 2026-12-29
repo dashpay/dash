@@ -318,19 +318,15 @@ BOOST_AUTO_TEST_CASE(peer_discouragement)
 
     banman->ClearBanned();
     NodeId id{0};
-    nodes[0] = new CNode{id++,
-                         /*sock=*/nullptr,
-                         addr[0],
-                         /*nKeyedNetGroupIn=*/0,
-                         /*nLocalHostNonceIn=*/0,
-                         CAddress(),
-                         /*addrNameIn=*/"",
-                         ConnectionType::INBOUND,
-                         /*inbound_onion=*/false};
-    nodes[0]->SetCommonVersion(PROTOCOL_VERSION);
-    peerLogic->InitializeNode(*nodes[0], NODE_NETWORK);
-    nodes[0]->fSuccessfullyConnected = true;
-    connman->AddTestNode(*nodes[0]);
+    const auto add_connected_node = [&](size_t i, uint64_t group, uint64_t nonce, ConnectionType type) {
+        nodes[i] = new CNode{id++, nullptr, addr[i], group, nonce, CAddress{}, "", type, /*inbound_onion=*/false};
+        nodes[i]->SetCommonVersion(PROTOCOL_VERSION);
+        peerLogic->InitializeNode(*nodes[i], NODE_NETWORK);
+        nodes[i]->fSuccessfullyConnected = true;
+        connman->AddTestNode(*nodes[i]);
+    };
+
+    add_connected_node(0, /*group=*/0, /*nonce=*/0, ConnectionType::INBOUND);
     BOOST_CHECK(!peerLogic->PeerShouldBeDiscouraged(nodes[0]->GetId()));
     peerLogic->UnitTestMisbehaving(nodes[0]->GetId(), DISCOURAGEMENT_THRESHOLD); // Should be discouraged
     BOOST_CHECK(peerLogic->PeerShouldBeDiscouraged(nodes[0]->GetId()));
@@ -340,19 +336,7 @@ BOOST_AUTO_TEST_CASE(peer_discouragement)
     BOOST_CHECK(nodes[0]->fDisconnect);
     BOOST_CHECK(!banman->IsDiscouraged(other_addr)); // Different address, not discouraged
 
-    nodes[1] = new CNode{id++,
-                         /*sock=*/nullptr,
-                         addr[1],
-                         /*nKeyedNetGroupIn=*/1,
-                         /*nLocalHostNonceIn=*/1,
-                         CAddress(),
-                         /*addrNameIn=*/"",
-                         ConnectionType::INBOUND,
-                         /*inbound_onion=*/false};
-    nodes[1]->SetCommonVersion(PROTOCOL_VERSION);
-    peerLogic->InitializeNode(*nodes[1], NODE_NETWORK);
-    nodes[1]->fSuccessfullyConnected = true;
-    connman->AddTestNode(*nodes[1]);
+    add_connected_node(1, /*group=*/1, /*nonce=*/1, ConnectionType::INBOUND);
     peerLogic->UnitTestMisbehaving(nodes[1]->GetId(), DISCOURAGEMENT_THRESHOLD - 1);
     BOOST_CHECK(!peerLogic->PeerShouldBeDiscouraged(nodes[1]->GetId()));
     BOOST_CHECK(peerLogic->SendMessages(nodes[1]));
@@ -371,20 +355,7 @@ BOOST_AUTO_TEST_CASE(peer_discouragement)
     BOOST_CHECK(nodes[1]->fDisconnect);
 
     // Make sure non-IP peers are discouraged and disconnected properly.
-
-    nodes[2] = new CNode{id++,
-                         /*sock=*/nullptr,
-                         addr[2],
-                         /*nKeyedNetGroupIn=*/1,
-                         /*nLocalHostNonceIn=*/1,
-                         CAddress(),
-                         /*addrNameIn=*/"",
-                         ConnectionType::OUTBOUND_FULL_RELAY,
-                         /*inbound_onion=*/false};
-    nodes[2]->SetCommonVersion(PROTOCOL_VERSION);
-    peerLogic->InitializeNode(*nodes[2], NODE_NETWORK);
-    nodes[2]->fSuccessfullyConnected = true;
-    connman->AddTestNode(*nodes[2]);
+    add_connected_node(2, /*group=*/1, /*nonce=*/1, ConnectionType::OUTBOUND_FULL_RELAY);
 
     nodes[3] = new CNode{/*id=*/id++,
                          /*sock=*/nullptr,

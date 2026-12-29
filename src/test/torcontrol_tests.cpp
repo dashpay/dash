@@ -3,6 +3,8 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 //
 
+#include <util/string.h>
+
 #include <boost/test/unit_test.hpp>
 
 #include <map>
@@ -58,15 +60,12 @@ BOOST_AUTO_TEST_CASE(util_SplitTorReplyLine)
 
 static void CheckParseTorReplyMapping(std::string input, std::map<std::string,std::string> expected)
 {
-    auto ret = ParseTorReplyMapping(input);
-    BOOST_CHECK_EQUAL(ret.size(), expected.size());
-    auto r_it = ret.begin();
-    auto e_it = expected.begin();
-    while (r_it != ret.end() && e_it != expected.end()) {
-        BOOST_CHECK_EQUAL(r_it->first, e_it->first);
-        BOOST_CHECK_EQUAL(r_it->second, e_it->second);
-        r_it++;
-        e_it++;
+    const auto actual = ParseTorReplyMapping(input);
+    const auto format = [](const auto& item) { return item.first + "=" + item.second; };
+    BOOST_TEST_CONTEXT("input=" << input)
+    {
+        BOOST_CHECK_MESSAGE(actual == expected, "actual={" << Join(actual, ", ", format) << "} expected={"
+                                                           << Join(expected, ", ", format) << "}");
     }
 }
 
@@ -176,22 +175,15 @@ BOOST_AUTO_TEST_CASE(util_ParseTorReplyMapping)
     BOOST_CHECK_EQUAL(r_it->second.size(), 1U);
     BOOST_CHECK_EQUAL(r_it->second[0], '\0');
 
-    // A more complex valid grammar. PROTOCOLINFO accepts a VersionLine that
-    // takes a key=value pair followed by an OptArguments, making this valid.
-    // Because an OptArguments contains no semantic data, there is no point in
-    // parsing it.
+    // A PROTOCOLINFO VersionLine can have OptArguments after its key=value pair.
+    // OptArguments carry no semantic data, so the parser ignores them.
     CheckParseTorReplyMapping(
         "SOME=args,here MORE optional=arguments  here", {
             {"SOME", "args,here"},
         });
 
-    // Inputs that are effectively invalid under the target grammar.
-    // PROTOCOLINFO accepts an OtherLine that is just an OptArguments, which
-    // would make these inputs valid. However,
-    // - This parser is never used in that situation, because the
-    //   SplitTorReplyLine parser enables OtherLine to be skipped.
-    // - Even if these were valid, an OptArguments contains no semantic data,
-    //   so there is no point in parsing it.
+    // An OtherLine can consist entirely of OptArguments. SplitTorReplyLine
+    // lets the caller skip those lines before parsing mappings.
     CheckParseTorReplyMapping("ARGS", {});
     CheckParseTorReplyMapping("MORE ARGS", {});
     CheckParseTorReplyMapping("MORE  ARGS", {});

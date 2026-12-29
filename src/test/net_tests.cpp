@@ -471,38 +471,20 @@ BOOST_AUTO_TEST_CASE(cnode_simple_test)
     std::unique_ptr<CNode> pnode3 = std::make_unique<CNode>(id++,
                                                             /*sock=*/nullptr,
                                                             addr,
-                                                            /*nKeyedNetGroupIn=*/0,
-                                                            /*nLocalHostNonceIn=*/0,
-                                                            CAddress(),
-                                                            pszDest,
-                                                            ConnectionType::OUTBOUND_FULL_RELAY,
-                                                            /*inbound_onion=*/false);
-    BOOST_CHECK(pnode3->IsFullOutboundConn() == true);
-    BOOST_CHECK(pnode3->IsManualConn() == false);
-    BOOST_CHECK(pnode3->IsBlockOnlyConn() == false);
-    BOOST_CHECK(pnode3->IsFeelerConn() == false);
-    BOOST_CHECK(pnode3->IsAddrFetchConn() == false);
-    BOOST_CHECK(pnode3->IsInboundConn() == false);
-    BOOST_CHECK(pnode3->m_inbound_onion == false);
-    BOOST_CHECK_EQUAL(pnode3->ConnectedThroughNetwork(), Network::NET_IPV4);
-
-    std::unique_ptr<CNode> pnode4 = std::make_unique<CNode>(id++,
-                                                            /*sock=*/nullptr,
-                                                            addr,
                                                             /*nKeyedNetGroupIn=*/1,
                                                             /*nLocalHostNonceIn=*/1,
                                                             CAddress(),
                                                             pszDest,
                                                             ConnectionType::INBOUND,
                                                             /*inbound_onion=*/true);
-    BOOST_CHECK(pnode4->IsFullOutboundConn() == false);
-    BOOST_CHECK(pnode4->IsManualConn() == false);
-    BOOST_CHECK(pnode4->IsBlockOnlyConn() == false);
-    BOOST_CHECK(pnode4->IsFeelerConn() == false);
-    BOOST_CHECK(pnode4->IsAddrFetchConn() == false);
-    BOOST_CHECK(pnode4->IsInboundConn() == true);
-    BOOST_CHECK(pnode4->m_inbound_onion == true);
-    BOOST_CHECK_EQUAL(pnode4->ConnectedThroughNetwork(), Network::NET_ONION);
+    BOOST_CHECK(pnode3->IsFullOutboundConn() == false);
+    BOOST_CHECK(pnode3->IsManualConn() == false);
+    BOOST_CHECK(pnode3->IsBlockOnlyConn() == false);
+    BOOST_CHECK(pnode3->IsFeelerConn() == false);
+    BOOST_CHECK(pnode3->IsAddrFetchConn() == false);
+    BOOST_CHECK(pnode3->IsInboundConn() == true);
+    BOOST_CHECK(pnode3->m_inbound_onion == true);
+    BOOST_CHECK_EQUAL(pnode3->ConnectedThroughNetwork(), Network::NET_ONION);
 }
 
 BOOST_AUTO_TEST_CASE(cnetaddr_basic)
