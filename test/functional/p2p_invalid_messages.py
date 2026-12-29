@@ -85,6 +85,7 @@ class InvalidMessagesTest(BitcoinTestFramework):
         self.test_oversized_getdata_msg()
         self.test_oversized_headers_msg()
         self.test_oversized_headers2_msg()
+        self.test_pushversion()
         self.test_noncontinuous_headers_msg()
         self.test_resource_exhaustion()
         # Last: it leaves the node with 8000 headers whose blocks it does not have
@@ -345,6 +346,13 @@ class InvalidMessagesTest(BitcoinTestFramework):
             with self.nodes[0].assert_debug_log(['Misbehaving', f'headers message size = {limit + 1}']):
                 peer.send_and_ping(msg_headers2_raw(limit + 1))
             self.nodes[0].disconnect_p2ps()
+
+    def test_pushversion(self):
+        self.log.info("Test a node with -pushversion sends no message newer than the version it reports")
+        self.restart_node(0, extra_args=self.extra_args[0] + ["-pushversion=70234"])
+        peer = self.connect_with_version(P2P_VERSION)
+        assert 'sendhdrs32k' not in peer.last_message
+        self.restart_node(0)
 
     def test_headers2_batch_from_peer_ignoring_sendhdrs32k(self):
         self.log.info("Test the node asks for more headers after a full batch of 8000 from a peer that ignored sendhdrs32k")
