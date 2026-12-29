@@ -237,10 +237,10 @@ static RPCHelpMan generatetodescriptor()
             {"maxtries", RPCArg::Type::NUM, RPCArg::Default{DEFAULT_MAX_TRIES}, "How many iterations to try."},
         },
         RPCResult{
-            RPCResult::Type::ARR, "", "",
-                {
-                        {RPCResult::Type::STR_HEX, "blockhashes", "hashes of blocks generated"},
-                }
+            RPCResult::Type::ARR, "", "hashes of blocks generated",
+            {
+                {RPCResult::Type::STR_HEX, "", "blockhash"},
+            }
         },
         RPCExamples{
             "\nGenerate 11 blocks to mydesc\n" + HelpExampleCli("generatetodescriptor", "11 \"mydesc\"")},
