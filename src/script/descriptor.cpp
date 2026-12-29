@@ -5,12 +5,15 @@
 #include <script/descriptor.h>
 
 #include <key_io.h>
+#include <mldsa/mldsa65.h>
 #include <policy/policy.h>
 #include <pubkey.h>
+#include <script/interpreter.h>
 #include <script/miniscript.h>
 #include <script/script.h>
 #include <script/signingprovider.h>
 #include <script/solver.h>
+#include <slhdsa/slhdsa128s.h>
 
 #include <common/args.h>
 #include <common/system.h>
@@ -554,6 +557,7 @@ protected:
 public:
     DescriptorImpl(std::vector<std::unique_ptr<PubkeyProvider>> pubkeys, const std::string& name) : m_pubkey_args(std::move(pubkeys)), m_name(name), m_subdescriptor_args() {}
     DescriptorImpl(std::vector<std::unique_ptr<PubkeyProvider>> pubkeys, std::unique_ptr<DescriptorImpl> script, const std::string& name) : m_pubkey_args(std::move(pubkeys)), m_name(name), m_subdescriptor_args(Vector(std::move(script))) {}
+    DescriptorImpl(std::vector<std::unique_ptr<PubkeyProvider>> pubkeys, std::vector<std::unique_ptr<DescriptorImpl>> scripts, const std::string& name) : m_pubkey_args(std::move(pubkeys)), m_name(name), m_subdescriptor_args(std::move(scripts)) {}
 
     enum class StringType
     {
@@ -944,6 +948,85 @@ public:
     bool IsSingleType() const final { return false; }
 };
 
+/** A signature scheme of the leaf scripts of post-quantum outputs (dashpay/dips#202) */
+struct LeafKeyType {
+    const char* name;
+    size_t pubkey_size;
+    opcodetype opcode;
+};
+
+constexpr std::array LEAF_KEY_TYPES{
+    LeafKeyType{"mldsa65", mldsa65::PUBLIC_KEY_SIZE, OP_CHECKMLDSA65SIG},
+    LeafKeyType{"slhdsa128s", slhdsa128s::PUBLIC_KEY_SIZE, OP_CHECKSLHDSA128SSIG},
+};
+
+/** A parsed mldsa65(H) or slhdsa128s(H) descriptor: a leaf script that one signature satisfies. */
+class LeafKeyDescriptor final : public DescriptorImpl
+{
+    const std::vector<unsigned char> m_pubkey;
+    const opcodetype m_opcode;
+protected:
+    std::string ToStringExtra() const override { return HexStr(m_pubkey); }
+    std::vector<CScript> MakeScripts(const std::vector<CPubKey>&, Span<const CScript>, FlatSigningProvider&) const override { return Vector(CScript() << m_pubkey << m_opcode); }
+public:
+    LeafKeyDescriptor(const LeafKeyType& type, std::vector<unsigned char> pubkey) : DescriptorImpl({}, type.name), m_pubkey(std::move(pubkey)), m_opcode(type.opcode) {}
+    bool IsSingleType() const final { return true; }
+
+    /** Private keys of these schemes are not supported, so that there is no private form. */
+    bool ToStringHelper(const SigningProvider* arg, std::string& out, const StringType type, const DescriptorCache* cache = nullptr) const override
+    {
+        return type != StringType::PRIVATE && DescriptorImpl::ToStringHelper(arg, out, type, cache);
+    }
+};
+
+/** A parsed mr(...) descriptor. */
+class MRDescriptor final : public DescriptorImpl
+{
+    std::vector<int> m_depths;
+protected:
+    std::vector<CScript> MakeScripts(const std::vector<CPubKey>& keys, Span<const CScript> scripts, FlatSigningProvider& out) const override
+    {
+        ScriptTreeBuilder builder;
+        assert(m_depths.size() == scripts.size());
+        for (size_t pos = 0; pos < m_depths.size(); ++pos) {
+            builder.Add(m_depths[pos], scripts[pos], PQ_LEAF_VERSION);
+        }
+        if (!builder.IsComplete()) return {};
+        PQMerkleRoot output = builder.GetOutput();
+        out.script_trees[output] = builder;
+        return Vector(GetScriptForDestination(output));
+    }
+    bool ToStringSubScriptHelper(const SigningProvider* arg, std::string& ret, const StringType type, const DescriptorCache* cache = nullptr) const override
+    {
+        std::vector<bool> path;
+        for (size_t pos = 0; pos < m_depths.size(); ++pos) {
+            if (pos) ret += ',';
+            while ((int)path.size() <= m_depths[pos]) {
+                if (path.size()) ret += '{';
+                path.push_back(false);
+            }
+            std::string tmp;
+            if (!m_subdescriptor_args[pos]->ToStringHelper(arg, tmp, type, cache)) return false;
+            ret += tmp;
+            while (!path.empty() && path.back()) {
+                if (path.size() > 1) ret += '}';
+                path.pop_back();
+            }
+            if (!path.empty()) path.back() = true;
+        }
+        return true;
+    }
+public:
+    MRDescriptor(std::vector<std::unique_ptr<DescriptorImpl>> descs, std::vector<int> depths) :
+        DescriptorImpl({}, std::move(descs), "mr"), m_depths(std::move(depths))
+    {
+        assert(m_subdescriptor_args.size() == m_depths.size());
+    }
+    bool IsSingleType() const final { return true; }
+
+    std::optional<int64_t> ScriptSize() const override { return 1 + 1 + 32; }
+};
+
 /* We instantiate Miniscript here with a simple integer as key type.
  * The value of these key integers are an index in the
  * DescriptorImpl::m_pubkey_args vector.
@@ -1055,6 +1138,7 @@ public:
 enum class ParseScriptContext {
     TOP,     //!< Top-level context (script goes directly in scriptPubKey)
     P2SH,    //!< Inside sh() (script becomes P2SH redeemScript)
+    P2MR,    //!< Inside mr() (script leaf)
 };
 
 /**
@@ -1444,8 +1528,21 @@ bool CheckP2SHMiniscript(const miniscript::Node<uint32_t>& node, size_t n_keys, 
 std::unique_ptr<DescriptorImpl> ParseScript(uint32_t& key_exp_index, Span<const char>& sp, ParseScriptContext ctx, FlatSigningProvider& out, std::string& error)
 {
     using namespace spanparsing;
-    Assume(ctx == ParseScriptContext::TOP || ctx == ParseScriptContext::P2SH);
+    Assume(ctx == ParseScriptContext::TOP || ctx == ParseScriptContext::P2SH || ctx == ParseScriptContext::P2MR);
     auto expr = Expr(sp);
+    if (ctx == ParseScriptContext::P2MR) {
+        for (const auto& type : LEAF_KEY_TYPES) {
+            if (!Func(type.name, expr)) continue;
+            const std::string str(expr.begin(), expr.end());
+            if (!IsHex(str) || str.size() != 2 * type.pubkey_size) {
+                error = strprintf("%s(): Public key is not %u bytes in hex", type.name, type.pubkey_size);
+                return nullptr;
+            }
+            return std::make_unique<LeafKeyDescriptor>(type, ParseHex(str));
+        }
+        error = strprintf("mr(): '%s' is not a valid leaf", std::string(expr.begin(), expr.end()));
+        return nullptr;
+    }
     bool sorted_multi = false;
     if (Func("pk", expr)) {
         auto pubkey = ParsePubkey(key_exp_index, expr, ctx, out, error);
@@ -1545,6 +1642,57 @@ std::unique_ptr<DescriptorImpl> ParseScript(uint32_t& key_exp_index, Span<const 
         error = "Can only have addr() at top level";
         return nullptr;
     }
+    if (ctx == ParseScriptContext::TOP && Func("mr", expr)) {
+        std::vector<std::unique_ptr<DescriptorImpl>> subscripts; //!< list of script subexpressions
+        std::vector<int> depths; //!< depth in the tree of each subexpression (same length subscripts)
+        /** The path from the top of the tree to what we're currently processing.
+         * branches[i] == false: left branch in the i'th step from the top; true: right branch.
+         */
+        std::vector<bool> branches;
+        // Loop over all provided scripts. In every iteration exactly one script will be processed.
+        // Use a do-loop because we expect at least one script.
+        do {
+            // First process all open braces.
+            while (Const("{", expr)) {
+                branches.push_back(false); // new left branch
+                if (branches.size() > PQ_CONTROL_MAX_NODE_COUNT) {
+                    error = strprintf("mr() supports at most %i nesting levels", PQ_CONTROL_MAX_NODE_COUNT);
+                    return nullptr;
+                }
+            }
+            // Process the actual script expression.
+            auto sarg = Expr(expr);
+            subscripts.emplace_back(ParseScript(key_exp_index, sarg, ParseScriptContext::P2MR, out, error));
+            if (!subscripts.back()) return nullptr;
+            depths.push_back(branches.size());
+            // Process closing braces; one is expected for every right branch we were in.
+            while (branches.size() && branches.back()) {
+                if (!Const("}", expr)) {
+                    error = strprintf("mr(): expected '}' after script expression");
+                    return nullptr;
+                }
+                branches.pop_back(); // move up one level after encountering '}'
+            }
+            // If after that, we're at the end of a left branch, expect a comma.
+            if (branches.size() && !branches.back()) {
+                if (!Const(",", expr)) {
+                    error = strprintf("mr(): expected ',' after script expression");
+                    return nullptr;
+                }
+                branches.back() = true; // And now we're in a right branch.
+            }
+        } while (branches.size());
+        // After we've explored a whole tree, we must be at the end of the expression.
+        if (expr.size()) {
+            error = strprintf("mr(): expected ')' after script expression");
+            return nullptr;
+        }
+        assert(ScriptTreeBuilder::ValidDepths(depths));
+        return std::make_unique<MRDescriptor>(std::move(subscripts), std::move(depths));
+    } else if (Func("mr", expr)) {
+        error = "Can only have mr() at top level";
+        return nullptr;
+    }
     if (ctx == ParseScriptContext::TOP && Func("raw", expr)) {
         std::string str(expr.begin(), expr.end());
         if (!IsHex(str)) {
@@ -1612,6 +1760,17 @@ std::unique_ptr<DescriptorImpl> ParseScript(uint32_t& key_exp_index, Span<const 
 
 std::unique_ptr<DescriptorImpl> InferScript(const CScript& script, ParseScriptContext ctx, const SigningProvider& provider)
 {
+    if (ctx == ParseScriptContext::P2MR) {
+        CScript::const_iterator pc{script.begin()};
+        opcodetype opcode;
+        std::vector<unsigned char> pubkey;
+        if (!script.GetOp(pc, opcode, pubkey) || !script.GetOp(pc, opcode) || script != CScript() << pubkey << opcode) return nullptr;
+        for (const auto& type : LEAF_KEY_TYPES) {
+            if (opcode == type.opcode && pubkey.size() == type.pubkey_size) return std::make_unique<LeafKeyDescriptor>(type, std::move(pubkey));
+        }
+        return nullptr;
+    }
+
     std::vector<std::vector<unsigned char>> data;
     TxoutType txntype = Solver(script, data);
 
@@ -1652,6 +1811,38 @@ std::unique_ptr<DescriptorImpl> InferScript(const CScript& script, ParseScriptCo
         if (provider.GetCScript(scriptid, subscript)) {
             auto sub = InferScript(subscript, ParseScriptContext::P2SH, provider);
             if (sub) return std::make_unique<SHDescriptor>(std::move(sub));
+        }
+    }
+    if (txntype == TxoutType::MERKLE_ROOT && ctx == ParseScriptContext::TOP) {
+        // Extract Merkle root from output.
+        PQMerkleRoot output{uint256{data[0]}};
+        // Request spending data.
+        ScriptTreeSpendData tap;
+        if (provider.GetScriptTreeSpendData(output, tap)) {
+            // If found, convert it back to tree form.
+            auto tree = InferScriptTree(tap, output);
+            if (tree) {
+                // If that works, try to infer subdescriptors for all leaves.
+                bool ok = true;
+                std::vector<std::unique_ptr<DescriptorImpl>> subscripts; //!< list of script subexpressions
+                std::vector<int> depths; //!< depth in the tree of each subexpression (same length subscripts)
+                for (const auto& [depth, script, leaf_ver] : *tree) {
+                    std::unique_ptr<DescriptorImpl> subdesc;
+                    if (leaf_ver == PQ_LEAF_VERSION) {
+                        subdesc = InferScript(CScript(script.begin(), script.end()), ParseScriptContext::P2MR, provider);
+                    }
+                    if (!subdesc) {
+                        ok = false;
+                        break;
+                    } else {
+                        subscripts.push_back(std::move(subdesc));
+                        depths.push_back(depth);
+                    }
+                }
+                if (ok) {
+                    return std::make_unique<MRDescriptor>(std::move(subscripts), std::move(depths));
+                }
+            }
         }
     }
 
@@ -1725,6 +1916,7 @@ std::unique_ptr<Descriptor> Parse(const std::string& descriptor, FlatSigningProv
     uint32_t key_exp_index = 0;
     auto ret = ParseScript(key_exp_index, sp, ParseScriptContext::TOP, out, error);
     if (sp.size() == 0 && ret) return std::unique_ptr<Descriptor>(std::move(ret));
+    if (ret) error = strprintf("Unexpected '%s' after the descriptor", std::string(sp.begin(), sp.end()));
     return nullptr;
 }
 

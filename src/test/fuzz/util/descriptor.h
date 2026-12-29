@@ -17,6 +17,7 @@
  * represented by 2 hex characters preceded by the '%' character. We parse the two hex characters
  * as an index in a list of pre-generated keys. This list contains keys of the various types
  * accepted in descriptor keys expressions.
+ * After a '$' the index is that of a post-quantum public key: SLH-DSA-SHA2-128s if even, ML-DSA-65 if odd.
  */
 class MockedDescriptorConverter {
 private:
@@ -26,6 +27,7 @@ private:
     static constexpr size_t TOTAL_KEYS_GENERATED{std::numeric_limits<uint8_t>::max() + 1};
     //! 256 keys of various types.
     std::array<std::string, TOTAL_KEYS_GENERATED> keys_str;
+    std::array<std::string, TOTAL_KEYS_GENERATED> pq_keys_str;
 
 public:
     // We derive the type of key to generate from the 1-byte id parsed from hex.

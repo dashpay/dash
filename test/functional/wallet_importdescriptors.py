@@ -601,6 +601,15 @@ class ImportDescriptorsTest(BitcoinTestFramework):
                               error_code=-4,
                               error_message="Combo descriptors cannot be set to active")
 
+        self.log.info("Descriptors of post-quantum outputs cannot be imported yet")
+        for wallet in [w1, wpriv]:
+            self.test_importdesc({"desc": descsum_create("mr(slhdsa128s(" + "11" * 32 + "))"),
+                                  "timestamp": "now"},
+                                  success=False,
+                                  error_code=-4,
+                                  error_message="Descriptors of post-quantum outputs cannot be imported yet",
+                                  wallet=wallet)
+
         # we have only one type of descriptors so we can't trigger this warning
         self.log.info("Descriptors with no type cannot be active")
         self.test_importdesc({"desc": descsum_create("pk(tpubDCJtdt5dgJpdhW4MtaVYDhG4T4tF6jcLR1PxL43q9pq1mxvXgMS9Mzw1HnXG15vxUGQJMMSqCQHMTy3F1eW5VkgVroWzchsPD5BUojrcWs8/*)"),

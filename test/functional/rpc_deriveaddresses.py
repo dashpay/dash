@@ -5,7 +5,29 @@
 """Test the deriveaddresses rpc call."""
 from test_framework.test_framework import BitcoinTestFramework
 from test_framework.descriptors import descsum_create
+from test_framework.script import (
+    CScript,
+    OP_CHECKMLDSA65SIG,
+    OP_CHECKSLHDSA128SSIG,
+    branch_hash,
+    leaf_hash,
+    merkle_root_script,
+)
 from test_framework.util import assert_equal, assert_raises_rpc_error
+
+
+def tree_descriptor(tree):
+    """TREE of a mr(TREE) descriptor: a leaf is a public key, a branch is a pair of trees"""
+    if isinstance(tree, tuple):
+        return "{%s,%s}" % (tree_descriptor(tree[0]), tree_descriptor(tree[1]))
+    return "%s(%s)" % ("slhdsa128s" if len(tree) == 32 else "mldsa65", tree.hex())
+
+
+def tree_root(tree):
+    if isinstance(tree, tuple):
+        return branch_hash(tree_root(tree[0]), tree_root(tree[1]))
+    return leaf_hash(CScript([tree, OP_CHECKSLHDSA128SSIG if len(tree) == 32 else OP_CHECKMLDSA65SIG]))
+
 
 class DeriveaddressesTest(BitcoinTestFramework):
     def set_test_params(self):
@@ -59,6 +81,20 @@ class DeriveaddressesTest(BitcoinTestFramework):
 
         bare_multisig_descriptor = descsum_create("multi(1,tpubD6NzVbkrYhZ4WaWSyoBvQwbpLkojyoTZPRsgXELWz3Popb3qkjcJyJUGLnL4qHHoQvao8ESaAstxYSnhyswJ76uZPStJRJCTKvosUCJZL5B/1/1/0,tpubD6NzVbkrYhZ4WaWSyoBvQwbpLkojyoTZPRsgXELWz3Popb3qkjcJyJUGLnL4qHHoQvao8ESaAstxYSnhyswJ76uZPStJRJCTKvosUCJZL5B/1/1/1)")
         assert_raises_rpc_error(-5, "Descriptor does not have a corresponding address", self.nodes[0].deriveaddresses, bare_multisig_descriptor)
+
+        self.log.info("Post-quantum outputs, with trees of the shapes of Bitcoin Core's wallet_taproot.py")
+        h, a, b = bytes([0x50] * 32), bytes([0xa1] * 32), bytes([0xb2] * 1952)
+        for tree in [
+            a,
+            b,
+            (h, (h, a)),
+            (a, a),
+            ((a, h), (h, a)),
+            ((h, (h, a)), (h, (h, (h, b)))),
+            (a, ((a, (h, h)), ((h, h), a))),
+        ]:
+            address = self.nodes[0].decodescript(merkle_root_script(tree_root(tree)).hex())["address"]
+            assert_equal(self.nodes[0].deriveaddresses(descsum_create(f"mr({tree_descriptor(tree)})")), [address])
 
 if __name__ == '__main__':
     DeriveaddressesTest().main()

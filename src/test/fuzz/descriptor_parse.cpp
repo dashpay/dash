@@ -38,7 +38,10 @@ static void TestDescriptor(const Descriptor& desc, FlatSigningProvider& sig_prov
 
     // If we could serialize to script we must be able to infer using the same provider.
     if (!out_scripts.empty()) {
-        assert(InferDescriptor(out_scripts.back(), sig_provider));
+        const auto inferred{InferDescriptor(out_scripts.back(), sig_provider)};
+        assert(inferred);
+        // Whatever the shape of a script tree, it is inferred again.
+        if (is_solvable && out_scripts.back().IsPayToMerkleRoot()) assert(inferred->IsSolvable());
 
         // The ScriptSize() must match the size of the serialized Script. (ScriptSize() is set for all descs but 'combo()'.)
         const bool is_combo{!desc.IsSingleType()};

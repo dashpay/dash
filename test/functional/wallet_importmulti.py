@@ -730,6 +730,17 @@ class ImportMultiTest(BitcoinTestFramework):
         )
         assert result[0]['success']
 
+        self.log.info('Descriptors of post-quantum outputs are refused')
+        result = wrpc.importmulti(
+            [{
+                'desc': descsum_create('mr(slhdsa128s(' + '11' * 32 + '))'),
+                "timestamp": "now",
+                "watchonly": True,
+            }]
+        )
+        assert_equal(result[0]['success'], False)
+        assert_equal(result[0]['error']['message'], 'Descriptors of post-quantum outputs cannot be imported into a legacy wallet')
+
 
 if __name__ == '__main__':
     ImportMultiTest().main()
