@@ -12,12 +12,12 @@ import os
 import re
 import sys
 
+from collections import defaultdict
 from subprocess import check_output, CalledProcessError
 
 from lint_ignore_dirs import SHARED_EXCLUDED_SUBTREES
 
-EXCLUDED_DIRS = ["contrib/devtools/bitcoin-tidy/",
-                ] + SHARED_EXCLUDED_SUBTREES
+EXCLUDED_DIRS = ("contrib/devtools/bitcoin-tidy/", *SHARED_EXCLUDED_SUBTREES)
 
 EXPECTED_BOOST_INCLUDES = ["boost/date_time/posix_time/posix_time.hpp",
                            "boost/hana/for_each.hpp",
@@ -40,18 +40,30 @@ EXPECTED_BOOST_INCLUDES = ["boost/date_time/posix_time/posix_time.hpp",
                            "boost/tuple/tuple.hpp",
                           ]
 
-EXCLUDED_BOOST_DIRS = ["src/immer/"]
+EXCLUDED_BOOST_DIRS = ("src/immer/",)
+
 
 def get_toplevel():
     return check_output(["git", "rev-parse", "--show-toplevel"], text=True, encoding="utf8").rstrip("\n")
 
 
-def list_files_by_suffix(suffixes):
-    exclude_args = [":(exclude)" + dir for dir in SHARED_EXCLUDED_SUBTREES]
+def get_includes():
+    includes = defaultdict(list)
+    try:
+        lines = check_output(
+            ["git", "grep", "-z", "--no-color", "--no-line-number", "--no-column",
+             "-E", "^#include", "--", "*.cpp", "*.h"],
+            text=True, encoding="utf8",
+        ).splitlines()
+    except CalledProcessError as e:
+        if e.returncode != 1:
+            raise
+        return includes
 
-    files_list = check_output(["git", "ls-files", "src"] + exclude_args, text=True, encoding="utf8").splitlines()
-
-    return [file for file in files_list if file.endswith(suffixes)]
+    for line in lines:
+        filename, include = line.split("\0", 1)
+        includes[filename].append(include)
+    return includes
 
 
 def find_duplicate_includes(include_list):
@@ -67,77 +79,35 @@ def find_duplicate_includes(include_list):
     return duplicates
 
 
-def find_included_cpps():
-    included_cpps = list()
-
-    try:
-        included_cpps = check_output(["git", "grep", "-E", r"^#include [<\"][^>\"]+\.cpp[>\"]", "--", "*.cpp", "*.h"], text=True, encoding="utf8").splitlines()
-    except CalledProcessError as e:
-        if e.returncode > 1:
-            raise e
-
-    return included_cpps
-
-
-def find_extra_boosts():
-    included_boosts = list()
-    filtered_included_boost_set = set()
-    exclusion_set = set()
-    exclude_args = [":(exclude)" + dir for dir in EXCLUDED_BOOST_DIRS]
-
-    try:
-        included_boosts = check_output(["git", "grep", "-E", r"^#include <boost/", "--", "*.cpp", "*.h"] + exclude_args, text=True, encoding="utf8").splitlines()
-    except CalledProcessError as e:
-        if e.returncode > 1:
-            raise e
-
-    for boost in included_boosts:
-        filtered_included_boost_set.add(re.findall(r'(?<=\<).+?(?=\>)', boost)[0])
-
-    for expected_boost in EXPECTED_BOOST_INCLUDES:
-        for boost in filtered_included_boost_set:
-            if expected_boost in boost:
-                exclusion_set.add(boost)
-
-    extra_boosts = set(filtered_included_boost_set.difference(exclusion_set))
-
-    return extra_boosts
-
-
-def find_quote_syntax_inclusions():
-    exclude_args = [":(exclude)" + dir for dir in EXCLUDED_DIRS]
-    quote_syntax_inclusions = list()
-
-    try:
-        quote_syntax_inclusions = check_output(["git", "grep", r"^#include \"", "--", "*.cpp", "*.h"] + exclude_args, text=True, encoding="utf8").splitlines()
-    except CalledProcessError as e:
-        if e.returncode > 1:
-            raise e
-
-    return quote_syntax_inclusions
-
-
 def main():
     exit_code = 0
 
     os.chdir(get_toplevel())
 
-    # Check for duplicate includes
-    for filename in list_files_by_suffix((".cpp", ".h")):
-        with open(filename, "r", encoding="utf8") as file:
-            include_list = [line.rstrip("\n") for line in file if re.match(r"^#include", line)]
+    included_cpps = []
+    quote_syntax_inclusions = []
+    boost_includes = set()
+    checked_boosts = set()
+    cpp_include = re.compile(r'^#include [<"][^>"]+\.cpp[>"]')
+    for filename, include_list in get_includes().items():
+        if filename.startswith("src/") and not filename.startswith(tuple(SHARED_EXCLUDED_SUBTREES)):
+            duplicates = find_duplicate_includes(include_list)
+            if duplicates:
+                print(f"Duplicate include(s) in {filename}:")
+                for duplicate in duplicates:
+                    print(duplicate)
+                print("")
+                exit_code = 1
 
-        duplicates = find_duplicate_includes(include_list)
-
-        if duplicates:
-            print(f"Duplicate include(s) in {filename}:")
-            for duplicate in duplicates:
-                print(duplicate)
-            print("")
-            exit_code = 1
-
-    # Check if code includes .cpp-files
-    included_cpps = find_included_cpps()
+        for include in include_list:
+            if cpp_include.match(include):
+                included_cpps.append(f"{filename}:{include}")
+            if include.startswith('#include "') and not filename.startswith(EXCLUDED_DIRS):
+                quote_syntax_inclusions.append(f"{filename}:{include}")
+            if include.startswith("#include <boost/"):
+                boost_includes.add(include)
+                if not filename.startswith(EXCLUDED_BOOST_DIRS):
+                    checked_boosts.add(re.findall(r"<([^>]+)>", include)[0])
 
     if included_cpps:
         print("The following files #include .cpp files:")
@@ -147,7 +117,8 @@ def main():
         exit_code = 1
 
     # Guard against accidental introduction of new Boost dependencies
-    extra_boosts = find_extra_boosts()
+    extra_boosts = {boost for boost in checked_boosts
+                    if not any(expected in boost for expected in EXPECTED_BOOST_INCLUDES)}
 
     if extra_boosts:
         for boost in extra_boosts:
@@ -157,20 +128,13 @@ def main():
 
     # Check if Boost dependencies are no longer used
     for expected_boost in EXPECTED_BOOST_INCLUDES:
-        try:
-            check_output(["git", "grep", "-q", r"^#include <%s>" % expected_boost, "--", "*.cpp", "*.h"], text=True, encoding="utf8")
-        except CalledProcessError as e:
-            if e.returncode > 1:
-                raise e
-            else:
-                print(f"Good job! The Boost dependency \"{expected_boost}\" is no longer used. "
-                       "Please remove it from EXPECTED_BOOST_INCLUDES in test/lint/lint-includes.py "
-                       "to make sure this dependency is not accidentally reintroduced.\n")
-                exit_code = 1
+        if not any(re.match(f"#include <{expected_boost}>", include) for include in boost_includes):
+            print(f"Good job! The Boost dependency \"{expected_boost}\" is no longer used. "
+                   "Please remove it from EXPECTED_BOOST_INCLUDES in test/lint/lint-includes.py "
+                   "to make sure this dependency is not accidentally reintroduced.\n")
+            exit_code = 1
 
     # Enforce bracket syntax includes
-    quote_syntax_inclusions = find_quote_syntax_inclusions()
-
     if quote_syntax_inclusions:
         print("Please use bracket syntax includes (\"#include <foo.h>\") instead of quote syntax includes:")
         for quote_syntax_inclusion in quote_syntax_inclusions:
