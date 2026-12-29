@@ -63,12 +63,6 @@
 #include <utility>
 #include <vector>
 
-class CDeterministicMNManager;
-class CMasternodeMetaMan;
-namespace llmq {
-class CInstantSendManager;
-} // namespace llmq
-
 BOOST_FIXTURE_TEST_SUITE(coinjoin_inouts_tests, TestingSetup)
 
 static CBLSSecretKey MakeSecretKey()
@@ -80,7 +74,6 @@ static CBLSSecretKey MakeSecretKey()
 
 static CScript P2PKHScript(uint8_t tag = 0x01)
 {
-    // OP_DUP OP_HASH160 <20-byte-tag> OP_EQUALVERIFY OP_CHECKSIG
     std::vector<unsigned char> hash(20, tag);
     return CScript{} << OP_DUP << OP_HASH160 << hash << OP_EQUALVERIFY << OP_CHECKSIG;
 }
@@ -91,15 +84,10 @@ BOOST_AUTO_TEST_CASE(broadcasttx_isvalidstructure_good_and_bad)
     CCoinJoinBroadcastTx good;
     {
         CMutableTransaction mtx;
-        // Use min pool participants (e.g. 3). Build 3 inputs and 3 denominated outputs
         const int participants = std::max(3, CoinJoin::GetMinPoolParticipants());
         for (int i = 0; i < participants; ++i) {
-            CTxIn in;
-            in.prevout = COutPoint(Txid::FromUint256(uint256::ONE), static_cast<uint32_t>(i));
-            mtx.vin.push_back(in);
-            // Pick the smallest denomination
-            CTxOut out{CoinJoin::GetSmallestDenomination(), P2PKHScript(static_cast<uint8_t>(i))};
-            mtx.vout.push_back(out);
+            mtx.vin.emplace_back(COutPoint(Txid::FromUint256(uint256::ONE), static_cast<uint32_t>(i)));
+            mtx.vout.emplace_back(CoinJoin::GetSmallestDenomination(), P2PKHScript(static_cast<uint8_t>(i)));
         }
         good.tx = MakeTransactionRef(mtx);
         good.m_protxHash = uint256::ONE; // at least one of (outpoint, protxhash) must be set
@@ -158,7 +146,6 @@ BOOST_AUTO_TEST_CASE(entry_addscriptsig_matches_and_rejects)
     std::vector<CTxDSIn> dsins{make_dsin(op0, seq0), make_dsin(op1, seq1)};
     CCoinJoinEntry entry(dsins, /*vecTxOut=*/{}, CTransaction{CMutableTransaction{}});
 
-    // The scriptSig we expect to be copied across on a successful match.
     const CScript scriptSig0 = CScript() << std::vector<unsigned char>{0xde, 0xad} << std::vector<unsigned char>{0xbe, 0xef};
 
     // Matching prevout + matching sequence -> copies scriptSig, sets fHasSig.
@@ -167,7 +154,6 @@ BOOST_AUTO_TEST_CASE(entry_addscriptsig_matches_and_rejects)
         BOOST_CHECK(entry.AddScriptSig(signed_in));
         BOOST_CHECK(entry.vecTxDSIn[0].fHasSig);
         BOOST_CHECK(entry.vecTxDSIn[0].scriptSig == scriptSig0);
-        // Other input is untouched.
         BOOST_CHECK(!entry.vecTxDSIn[1].fHasSig);
         BOOST_CHECK(entry.vecTxDSIn[1].scriptSig.empty());
     }
@@ -177,7 +163,6 @@ BOOST_AUTO_TEST_CASE(entry_addscriptsig_matches_and_rejects)
         const CScript scriptSig_other = CScript() << std::vector<unsigned char>{0x01};
         CTxIn dup_in(op0, scriptSig_other, seq0);
         BOOST_CHECK(!entry.AddScriptSig(dup_in));
-        // Still holds the original signature.
         BOOST_CHECK(entry.vecTxDSIn[0].scriptSig == scriptSig0);
         BOOST_CHECK(entry.vecTxDSIn[0].fHasSig);
     }
@@ -206,7 +191,6 @@ BOOST_AUTO_TEST_CASE(entry_addscriptsig_matches_and_rejects)
         BOOST_CHECK(entry.AddScriptSig(signed_in));
         BOOST_CHECK(entry.vecTxDSIn[1].fHasSig);
         BOOST_CHECK(entry.vecTxDSIn[1].scriptSig == scriptSig1);
-        // First input unchanged.
         BOOST_CHECK(entry.vecTxDSIn[0].scriptSig == scriptSig0);
     }
 }
@@ -235,8 +219,7 @@ public:
     {
         CCoinJoinEntry entry;
         entry.addr = addr;
-        LOCK(cs_coinjoin);
-        vecEntries.push_back(std::move(entry));
+        SeedEntry(std::move(entry));
     }
 
     void SeedSessionCollateral(const CMutableTransaction& txCollateral, CoinJoin::MixShape shape)
@@ -809,18 +792,31 @@ BOOST_AUTO_TEST_CASE(entry_rejects_outputs_above_wire_cap_before_materializing)
     BOOST_CHECK(entry.vecTxOut.empty());
 }
 
-// Helper to create a denominated CTxIn with a specific denomination value
-static CTxIn MakeDenomInput(uint8_t index)
-{
-    CTxIn in;
-    in.prevout = COutPoint(Txid::FromUint256(uint256::ONE), index);
-    return in;
-}
+static CTxIn MakeDenomInput(uint8_t index) { return CTxIn{COutPoint(Txid::FromUint256(uint256::ONE), index)}; }
 
-// Helper to create a denominated CTxOut
 static CTxOut MakeDenomOutput(CAmount nAmount, uint8_t tag = 0x01)
 {
     return CTxOut{nAmount, P2PKHScript(tag)};
+}
+
+static std::vector<CTxIn> MakeDenomInputs(int count)
+{
+    std::vector<CTxIn> vin;
+    vin.reserve(count);
+    for (int i = 0; i < count; ++i) {
+        vin.push_back(MakeDenomInput(static_cast<uint8_t>(i)));
+    }
+    return vin;
+}
+
+static std::vector<CTxOut> MakeDenomOutputs(int count, CAmount amount)
+{
+    std::vector<CTxOut> vout;
+    vout.reserve(count);
+    for (int i = 0; i < count; ++i) {
+        vout.push_back(MakeDenomOutput(amount, static_cast<uint8_t>(i)));
+    }
+    return vout;
 }
 
 BOOST_AUTO_TEST_CASE(validate_promotion_demotion_entries)
@@ -832,64 +828,44 @@ BOOST_AUTO_TEST_CASE(validate_promotion_demotion_entries)
     const CAmount nLargerAmount = CoinJoin::DenominationToAmount(nLargerDenom);
     const CAmount nSmallerAmount = CoinJoin::DenominationToAmount(nSmallerDenom);
 
-    auto inputs = [](int count) {
-        std::vector<CTxIn> vin;
-        vin.reserve(count);
-        for (int i = 0; i < count; ++i) {
-            vin.push_back(MakeDenomInput(static_cast<uint8_t>(i)));
-        }
-        return vin;
-    };
-    auto outputs = [](int count, CAmount amount) {
-        std::vector<CTxOut> vout;
-        vout.reserve(count);
-        for (int i = 0; i < count; ++i) {
-            vout.push_back(MakeDenomOutput(amount, static_cast<uint8_t>(i)));
-        }
-        return vout;
-    };
-
-    const auto promo_in = inputs(CoinJoin::PROMOTION_RATIO);
-    const auto promo_out = outputs(1, nLargerAmount);
+    const auto promo_in = MakeDenomInputs(CoinJoin::PROMOTION_RATIO);
+    const auto promo_out = MakeDenomOutputs(1, nLargerAmount);
     PoolMessage msg = MSG_NOERR;
     BOOST_CHECK(CoinJoin::ValidatePromotionEntry(promo_in, promo_out, nSmallerDenom, msg));
 
-    msg = MSG_NOERR;
-    BOOST_CHECK(!CoinJoin::ValidatePromotionEntry(inputs(CoinJoin::PROMOTION_RATIO - 1), promo_out, nSmallerDenom, msg));
+    BOOST_CHECK(!CoinJoin::ValidatePromotionEntry(MakeDenomInputs(CoinJoin::PROMOTION_RATIO - 1), promo_out,
+                                                  nSmallerDenom, msg));
 
-    msg = MSG_NOERR;
-    BOOST_CHECK(!CoinJoin::ValidatePromotionEntry(promo_in, outputs(2, nLargerAmount), nSmallerDenom, msg));
+    BOOST_CHECK(!CoinJoin::ValidatePromotionEntry(promo_in, MakeDenomOutputs(2, nLargerAmount), nSmallerDenom, msg));
 
     // Output amount is not the adjacent larger denomination.
-    msg = MSG_NOERR;
-    BOOST_CHECK(!CoinJoin::ValidatePromotionEntry(promo_in, outputs(1, CoinJoin::DenominationToAmount(1 << 3)), nSmallerDenom, msg));
+    BOOST_CHECK(!CoinJoin::ValidatePromotionEntry(promo_in, MakeDenomOutputs(1, CoinJoin::DenominationToAmount(1 << 3)),
+                                                  nSmallerDenom, msg));
 
     // Nothing promotes out of 10 DASH.
     msg = MSG_NOERR;
     BOOST_CHECK(!CoinJoin::ValidatePromotionEntry(promo_in, promo_out, /*nSessionDenom=*/1 << 0, msg));
     BOOST_CHECK(msg == ERR_DENOM);
 
-    const auto demo_in = inputs(1);
-    const auto demo_out = outputs(CoinJoin::PROMOTION_RATIO, nSmallerAmount);
-    msg = MSG_NOERR;
+    const auto demo_in = MakeDenomInputs(1);
+    const auto demo_out = MakeDenomOutputs(CoinJoin::PROMOTION_RATIO, nSmallerAmount);
     BOOST_CHECK(CoinJoin::ValidateDemotionEntry(demo_in, demo_out, nSmallerDenom, msg));
 
-    msg = MSG_NOERR;
-    BOOST_CHECK(!CoinJoin::ValidateDemotionEntry(inputs(2), demo_out, nSmallerDenom, msg));
+    BOOST_CHECK(!CoinJoin::ValidateDemotionEntry(MakeDenomInputs(2), demo_out, nSmallerDenom, msg));
 
-    msg = MSG_NOERR;
-    BOOST_CHECK(!CoinJoin::ValidateDemotionEntry(demo_in, outputs(CoinJoin::PROMOTION_RATIO - 1, nSmallerAmount), nSmallerDenom, msg));
+    BOOST_CHECK(!CoinJoin::ValidateDemotionEntry(demo_in, MakeDenomOutputs(CoinJoin::PROMOTION_RATIO - 1, nSmallerAmount),
+                                                 nSmallerDenom, msg));
 
     // Nothing demotes into 10 DASH.
     msg = MSG_NOERR;
     BOOST_CHECK_EQUAL(CoinJoin::GetLargerAdjacentDenom(1 << 0), 0);
-    BOOST_CHECK(!CoinJoin::ValidateDemotionEntry(demo_in, outputs(CoinJoin::PROMOTION_RATIO, CoinJoin::DenominationToAmount(1 << 0)), 1 << 0, msg));
+    BOOST_CHECK(!CoinJoin::ValidateDemotionEntry(
+        demo_in, MakeDenomOutputs(CoinJoin::PROMOTION_RATIO, CoinJoin::DenominationToAmount(1 << 0)), 1 << 0, msg));
     BOOST_CHECK(msg == ERR_DENOM);
 }
 
 BOOST_AUTO_TEST_CASE(denomination_adjacency_checks)
 {
-    // Test AreAdjacentDenominations function
     // Denomination indices: 0=10.0, 1=1.0, 2=0.1, 3=0.01, 4=0.001
 
     // Adjacent pairs should return true
@@ -914,10 +890,8 @@ BOOST_AUTO_TEST_CASE(denomination_adjacency_checks)
 
 BOOST_AUTO_TEST_CASE(get_adjacent_denomination_helpers)
 {
-    // Test GetLargerAdjacentDenom and GetSmallerAdjacentDenom
     // Indices: 0=10.0, 1=1.0, 2=0.1, 3=0.01, 4=0.001
 
-    // GetLargerAdjacentDenom
     BOOST_CHECK_EQUAL(CoinJoin::GetLargerAdjacentDenom(1 << 1), 1 << 0);  // 1.0 → 10.0
     BOOST_CHECK_EQUAL(CoinJoin::GetLargerAdjacentDenom(1 << 2), 1 << 1);  // 0.1 → 1.0
     BOOST_CHECK_EQUAL(CoinJoin::GetLargerAdjacentDenom(1 << 3), 1 << 2);  // 0.01 → 0.1
@@ -944,15 +918,10 @@ BOOST_AUTO_TEST_CASE(isvalidstructure_demotion_structure)
         CMutableTransaction mtx;
         const CAmount nSmallerAmount = CoinJoin::DenominationToAmount(1 << 2); // 0.1 DASH
 
-        // 1 input
-        CTxIn in;
-        in.prevout = COutPoint(Txid::FromUint256(uint256::ONE), 0);
-        mtx.vin.push_back(in);
+        mtx.vin.emplace_back(COutPoint(Txid::FromUint256(uint256::ONE), 0));
 
-        // 10 outputs of smaller denom
         for (int i = 0; i < CoinJoin::PROMOTION_RATIO; ++i) {
-            CTxOut out{nSmallerAmount, P2PKHScript(static_cast<uint8_t>(i))};
-            mtx.vout.push_back(out);
+            mtx.vout.emplace_back(nSmallerAmount, P2PKHScript(static_cast<uint8_t>(i)));
         }
 
         demo.tx = MakeTransactionRef(mtx);
@@ -967,12 +936,9 @@ BOOST_AUTO_TEST_CASE(isvalidstructure_demotion_structure)
     {
         CMutableTransaction mtx;
         for (int i = 0; i < CoinJoin::PROMOTION_RATIO; ++i) {
-            CTxIn in;
-            in.prevout = COutPoint(Txid::FromUint256(uint256::ONE), static_cast<uint32_t>(i));
-            mtx.vin.push_back(in);
+            mtx.vin.emplace_back(COutPoint(Txid::FromUint256(uint256::ONE), static_cast<uint32_t>(i)));
         }
-        CTxOut out{1234567, P2PKHScript(0x01)}; // not a denomination
-        mtx.vout.push_back(out);
+        mtx.vout.emplace_back(1234567, P2PKHScript(0x01)); // not a denomination
         garbage.tx = MakeTransactionRef(mtx);
         garbage.m_protxHash = uint256::ONE;
     }
@@ -1016,15 +982,8 @@ BOOST_AUTO_TEST_CASE(validate_final_tx_composition)
 
 BOOST_AUTO_TEST_CASE(promotion_demotion_value_preservation)
 {
-    // Verify that 10 smaller = 1 larger (value is preserved exactly)
     // CoinJoin denominations are designed so that 10 * smaller == larger
     // e.g., 10 * (0.1 DASH + 100 sat) = 1.0 DASH + 1000 sat
-
-    const CAmount nSmallerAmount = CoinJoin::DenominationToAmount(1 << 2); // 0.1 DASH
-    const CAmount nLargerAmount = CoinJoin::DenominationToAmount(1 << 1);  // 1.0 DASH
-
-    // Value must match EXACTLY for promotion/demotion to preserve value
-    BOOST_CHECK_EQUAL(nSmallerAmount * CoinJoin::PROMOTION_RATIO, nLargerAmount);
 
     // Verify for all adjacent denomination pairs
     for (int i = 0; i < 4; ++i) {
@@ -1034,30 +993,22 @@ BOOST_AUTO_TEST_CASE(promotion_demotion_value_preservation)
         const CAmount nSmaller = CoinJoin::DenominationToAmount(nSmallerDenom);
 
         BOOST_CHECK(nLarger > nSmaller);
-        // The denominations are designed so 10 * smaller == larger exactly
         BOOST_CHECK_EQUAL(nSmaller * CoinJoin::PROMOTION_RATIO, nLarger);
     }
 }
 
 BOOST_AUTO_TEST_CASE(validate_entry_session_denom_consistency)
 {
-    // Test that promotion/demotion validation enforces session denomination consistency
     // For promotion: inputs must be session denom (smaller), output must be larger adjacent
     // For demotion: input must be larger adjacent, outputs must be session denom (smaller)
 
     const int nSessionDenom = 1 << 2;  // 0.1 DASH (session denom)
     const int nLargerDenom = CoinJoin::GetLargerAdjacentDenom(nSessionDenom);
 
-    BOOST_CHECK(nLargerDenom != 0);
     BOOST_CHECK_EQUAL(nLargerDenom, 1 << 1);  // 1.0 DASH
 
-    // Create a valid promotion entry structure
-    std::vector<CTxIn> promoVin;
+    const auto promoVin = MakeDenomInputs(CoinJoin::PROMOTION_RATIO);
     std::vector<CTxOut> promoVout;
-    promoVin.reserve(CoinJoin::PROMOTION_RATIO);
-    for (int i = 0; i < CoinJoin::PROMOTION_RATIO; ++i) {
-        promoVin.push_back(MakeDenomInput(static_cast<uint8_t>(i)));
-    }
     promoVout.push_back(MakeDenomOutput(CoinJoin::DenominationToAmount(nLargerDenom)));
 
     PoolMessage msg = MSG_NOERR;
@@ -1069,16 +1020,8 @@ BOOST_AUTO_TEST_CASE(validate_entry_session_denom_consistency)
     BOOST_CHECK(!CoinJoin::ValidatePromotionEntry(promoVin, promoVout, nLargestDenom, msg));
     BOOST_CHECK(msg == ERR_DENOM);  // No larger adjacent for 10 DASH
 
-    // Create a valid demotion entry structure
-    std::vector<CTxIn> demoVin;
-    std::vector<CTxOut> demoVout;
-    demoVin.push_back(MakeDenomInput(0));
-    demoVout.reserve(CoinJoin::PROMOTION_RATIO);
-    for (int i = 0; i < CoinJoin::PROMOTION_RATIO; ++i) {
-        demoVout.push_back(MakeDenomOutput(CoinJoin::DenominationToAmount(nSessionDenom), static_cast<uint8_t>(i)));
-    }
-
-    msg = MSG_NOERR;
+    const auto demoVin = MakeDenomInputs(1);
+    const auto demoVout = MakeDenomOutputs(CoinJoin::PROMOTION_RATIO, CoinJoin::DenominationToAmount(nSessionDenom));
     BOOST_CHECK(CoinJoin::ValidateDemotionEntry(demoVin, demoVout, nSessionDenom, msg));
 }
 
@@ -1138,10 +1081,8 @@ BOOST_AUTO_TEST_CASE(isvalidstructure_postv24_count_relations)
     BOOST_CHECK(valid_post_v24(nMaxBalanced, nMaxBalanced));
 }
 
-// ============================================================================
 // Tests for the ShouldPromoteDenoms/ShouldDemoteDenoms decision logic that
 // CCoinJoinClientManager::ShouldPromote/ShouldDemote dispatch to
-// ============================================================================
 
 namespace {
 

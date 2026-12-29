@@ -68,11 +68,8 @@ BOOST_AUTO_TEST_CASE(add_get_dstx)
 {
     CCoinJoinBroadcastTx dstx = MakeDSTX();
     auto& man = *Assert(m_node.dstxman);
-    // Not present initially
     BOOST_CHECK(!man.GetDSTX(dstx.tx->GetHash()));
-    // Add
     man.AddDSTX(dstx);
-    // Fetch back
     auto got = man.GetDSTX(dstx.tx->GetHash());
     BOOST_CHECK(static_cast<bool>(got));
     BOOST_CHECK_EQUAL(got.tx->GetHash().ToString(), dstx.tx->GetHash().ToString());
@@ -85,8 +82,7 @@ BOOST_AUTO_TEST_CASE(broadcasttx_expiry_height_logic)
 
     int expiry_height = 124; // 125 - 100 == 25 > 24 → expired by height
 
-    // Minimal CBlockIndex with required fields
-    // Create a minimal block index to satisfy the interface
+    // Height and block hash are required by expiry tracking.
     CBlockIndex index;
     uint256 blk_hash = uint256S("03");
     index.nHeight = expiry_height;
@@ -111,15 +107,11 @@ BOOST_AUTO_TEST_CASE(update_heights_block_connect_disconnect)
     auto& man = *Assert(m_node.dstxman);
     man.AddDSTX(dstx);
 
-    // Create a fake block containing the tx
     auto block = std::make_shared<CBlock>();
     block->vtx.push_back(dstx.tx);
     CBlockIndex index;
     index.nHeight = 100;
-    uint256 bh = uint256S("0b");
-    index.phashBlock = &bh;
 
-    // Height should set to 100 on connect
     man.BlockConnected(block, &index);
     {
         auto got = man.GetDSTX(dstx.tx->GetHash());
@@ -128,7 +120,6 @@ BOOST_AUTO_TEST_CASE(update_heights_block_connect_disconnect)
         BOOST_CHECK_EQUAL(*got.GetConfirmedHeight(), 100);
     }
 
-    // Height should clear on disconnect
     man.BlockDisconnected(block, nullptr);
     {
         auto got = man.GetDSTX(dstx.tx->GetHash());
@@ -150,8 +141,6 @@ BOOST_AUTO_TEST_CASE(mempool_reentry_clears_confirmed_height)
     block->vtx.push_back(dstx.tx);
     CBlockIndex index;
     index.nHeight = 200;
-    uint256 bh = uint256S("0c");
-    index.phashBlock = &bh;
 
     man.BlockConnected(block, &index);
     {
@@ -183,8 +172,6 @@ BOOST_AUTO_TEST_CASE(mempool_event_unrelated_tx_does_not_mutate_dstx)
     block->vtx.push_back(dstx.tx);
     CBlockIndex index;
     index.nHeight = 321;
-    uint256 bh = uint256S("0d");
-    index.phashBlock = &bh;
     man.BlockConnected(block, &index);
 
     // Build an unrelated transaction by mutating one input of the tracked tx so it hashes differently.
@@ -195,12 +182,10 @@ BOOST_AUTO_TEST_CASE(mempool_event_unrelated_tx_does_not_mutate_dstx)
 
     man.TransactionAddedToMempool(other_tx);
 
-    // Stored DSTX still has its confirmed height.
     auto got = man.GetDSTX(dstx.tx->GetHash());
     BOOST_REQUIRE(static_cast<bool>(got));
     BOOST_REQUIRE(got.GetConfirmedHeight().has_value());
     BOOST_CHECK_EQUAL(*got.GetConfirmedHeight(), 321);
-    // Unrelated tx was not inserted as a DSTX.
     BOOST_CHECK(!static_cast<bool>(man.GetDSTX(other_tx->GetHash())));
 }
 

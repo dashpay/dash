@@ -30,8 +30,7 @@ BOOST_FIXTURE_TEST_SUITE(spork_tests, RegTestingSetup)
 BOOST_AUTO_TEST_CASE(extreme_timestamps_are_handled_without_overflow)
 {
     CSporkManager sporkman{m_args.GetDataDirNet(), Params().MessageStart(), /*is_test_chain=*/true};
-    CKey key;
-    key.MakeNewKey(/*fCompressed=*/true);
+    const CKey key{GenerateRandomKey()};
     BOOST_REQUIRE(sporkman.SetSporkAddress(EncodeDestination(PKHash{key.GetPubKey()})));
 
     CSporkMessage future_spork;
@@ -50,12 +49,10 @@ BOOST_AUTO_TEST_CASE(extreme_timestamps_are_handled_without_overflow)
 BOOST_AUTO_TEST_CASE(sporks_signed_by_an_unknown_key_are_rejected)
 {
     CSporkManager sporkman{m_args.GetDataDirNet(), Params().MessageStart(), /*is_test_chain=*/true};
-    CKey spork_key;
-    spork_key.MakeNewKey(/*fCompressed=*/true);
+    const CKey spork_key{GenerateRandomKey()};
     BOOST_REQUIRE(sporkman.SetSporkAddress(EncodeDestination(PKHash{spork_key.GetPubKey()})));
 
-    CKey other_key;
-    other_key.MakeNewKey(/*fCompressed=*/true);
+    const CKey other_key{GenerateRandomKey()};
 
     CSporkMessage spork{SPORK_2_INSTANTSEND_ENABLED, 1, NodeClock::now()};
     BOOST_REQUIRE(spork.Sign(other_key));
@@ -68,8 +65,7 @@ BOOST_AUTO_TEST_CASE(sporks_signed_by_an_unknown_key_are_rejected)
 BOOST_AUTO_TEST_CASE(check_and_remove_drops_sporks_not_signed_by_the_spork_key)
 {
     CSporkManager sporkman{m_args.GetDataDirNet(), Params().MessageStart(), /*is_test_chain=*/true};
-    CKey key;
-    key.MakeNewKey(/*fCompressed=*/true);
+    const CKey key{GenerateRandomKey()};
     BOOST_REQUIRE(sporkman.SetSporkAddress(EncodeDestination(PKHash{key.GetPubKey()})));
 
     const SporkValue default_value{sporkman.GetSporkValue(SPORK_2_INSTANTSEND_ENABLED)};
@@ -82,8 +78,7 @@ BOOST_AUTO_TEST_CASE(check_and_remove_drops_sporks_not_signed_by_the_spork_key)
     BOOST_REQUIRE(sporkman.GetSporkByHash(spork.GetHash()).has_value());
 
     // Mimic a restart with a spork address the cached sporks were not signed by.
-    CKey other_key;
-    other_key.MakeNewKey(/*fCompressed=*/true);
+    const CKey other_key{GenerateRandomKey()};
     BOOST_REQUIRE(sporkman.SetSporkAddress(EncodeDestination(PKHash{other_key.GetPubKey()})));
     sporkman.CheckAndRemove();
 
@@ -94,8 +89,7 @@ BOOST_AUTO_TEST_CASE(check_and_remove_drops_sporks_not_signed_by_the_spork_key)
 // "10020" + "1" + "1791370200" and "10020" + "11" + "791370200" are the same decimal text
 BOOST_AUTO_TEST_CASE(spork_signature_binds_value_and_time)
 {
-    CKey key;
-    key.MakeNewKey(/*fCompressed=*/true);
+    const CKey key{GenerateRandomKey()};
     CSporkMessage spork{SPORK_21_QUORUM_ALL_CONNECTED, 1, NodeClock::time_point{1791370200s}};
     BOOST_REQUIRE(spork.Sign(key));
     BOOST_CHECK(spork.CheckSignature(key.GetPubKey().GetID()));
@@ -110,8 +104,7 @@ BOOST_AUTO_TEST_CASE(rapid_updates_are_accepted_by_peers)
 {
     CSporkManager signer{m_args.GetDataDirNet(), Params().MessageStart(), /*is_test_chain=*/true};
     CSporkManager peer{m_args.GetDataDirNet(), Params().MessageStart(), /*is_test_chain=*/true};
-    CKey key;
-    key.MakeNewKey(/*fCompressed=*/true);
+    const CKey key{GenerateRandomKey()};
     const auto address = EncodeDestination(PKHash{key.GetPubKey()});
     BOOST_REQUIRE(signer.SetSporkAddress(address));
     BOOST_REQUIRE(signer.SetPrivKey(EncodeSecret(key)));

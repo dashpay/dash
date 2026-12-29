@@ -254,23 +254,21 @@ BOOST_AUTO_TEST_CASE(per_object_vote_sync_is_fulfilled_request_limited)
                                                            syncable_object_hash.ToString())};
     BOOST_CHECK(!m_node.netfulfilledman->HasFulfilledRequest(peer->addr, syncable_vote_sync_request));
 
+    const auto check_object_fetch = [&](const uint256& object_hash, const std::string& vote_request, int expected_score) {
+        auto stream = make_request_stream(object_hash, CBloomFilter{});
+        net_gov.ProcessMessage(*peer, NetMsgType::MNGOVERNANCESYNC, stream);
+
+        BOOST_CHECK_EQUAL(CountQueuedInventory(*peer, CInv{MSG_GOVERNANCE_OBJECT, object_hash}), 1U);
+        BOOST_CHECK(!m_node.netfulfilledman->HasFulfilledRequest(peer->addr, vote_request));
+        BOOST_CHECK_EQUAL(CountQueuedMessages(*peer, NetMsgType::SYNCSTATUSCOUNT), 0U);
+        BOOST_CHECK_EQUAL(MisbehaviorScore(*m_node.peerman, *peer), expected_score);
+    };
+
     connman.FlushSendBuffer(*peer);
-    auto syncable_object_fetch_stream = make_request_stream(syncable_object_hash, CBloomFilter{});
-    net_gov.ProcessMessage(*peer, NetMsgType::MNGOVERNANCESYNC, syncable_object_fetch_stream);
-
-    BOOST_CHECK_EQUAL(CountQueuedInventory(*peer, CInv{MSG_GOVERNANCE_OBJECT, syncable_object_hash}), 1U);
-    BOOST_CHECK(!m_node.netfulfilledman->HasFulfilledRequest(peer->addr, syncable_vote_sync_request));
-    BOOST_CHECK_EQUAL(CountQueuedMessages(*peer, NetMsgType::SYNCSTATUSCOUNT), 0U);
-    BOOST_CHECK_EQUAL(MisbehaviorScore(*m_node.peerman, *peer), 0);
+    BOOST_TEST_CONTEXT("syncable") check_object_fetch(syncable_object_hash, syncable_vote_sync_request, 0);
 
     connman.FlushSendBuffer(*peer);
-    auto duplicate_syncable_object_fetch_stream = make_request_stream(syncable_object_hash, CBloomFilter{});
-    net_gov.ProcessMessage(*peer, NetMsgType::MNGOVERNANCESYNC, duplicate_syncable_object_fetch_stream);
-
-    BOOST_CHECK_EQUAL(CountQueuedInventory(*peer, CInv{MSG_GOVERNANCE_OBJECT, syncable_object_hash}), 1U);
-    BOOST_CHECK(!m_node.netfulfilledman->HasFulfilledRequest(peer->addr, syncable_vote_sync_request));
-    BOOST_CHECK_EQUAL(CountQueuedMessages(*peer, NetMsgType::SYNCSTATUSCOUNT), 0U);
-    BOOST_CHECK_EQUAL(MisbehaviorScore(*m_node.peerman, *peer), 0);
+    BOOST_TEST_CONTEXT("repeat syncable") check_object_fetch(syncable_object_hash, syncable_vote_sync_request, 0);
 
     connman.FlushSendBuffer(*peer);
     auto syncable_stream = make_request_stream(syncable_object_hash, vote_filter);
@@ -291,22 +289,10 @@ BOOST_AUTO_TEST_CASE(per_object_vote_sync_is_fulfilled_request_limited)
     const uint256 empty_filter_object_hash{empty_filter_object.GetHash()};
     const std::string empty_filter_vote_request{strprintf("%s-votes-%s", NetMsgType::MNGOVERNANCESYNC,
                                                           empty_filter_object_hash.ToString())};
-    auto empty_filter_stream = make_request_stream(empty_filter_object_hash, CBloomFilter{});
-    net_gov.ProcessMessage(*peer, NetMsgType::MNGOVERNANCESYNC, empty_filter_stream);
-
-    BOOST_CHECK_EQUAL(CountQueuedInventory(*peer, CInv{MSG_GOVERNANCE_OBJECT, empty_filter_object_hash}), 1U);
-    BOOST_CHECK(!m_node.netfulfilledman->HasFulfilledRequest(peer->addr, empty_filter_vote_request));
-    BOOST_CHECK_EQUAL(CountQueuedMessages(*peer, NetMsgType::SYNCSTATUSCOUNT), 0U);
-    BOOST_CHECK_EQUAL(MisbehaviorScore(*m_node.peerman, *peer), 20);
+    BOOST_TEST_CONTEXT("postponed") check_object_fetch(empty_filter_object_hash, empty_filter_vote_request, 20);
 
     connman.FlushSendBuffer(*peer);
-    auto duplicate_empty_filter_stream = make_request_stream(empty_filter_object_hash, CBloomFilter{});
-    net_gov.ProcessMessage(*peer, NetMsgType::MNGOVERNANCESYNC, duplicate_empty_filter_stream);
-
-    BOOST_CHECK_EQUAL(CountQueuedInventory(*peer, CInv{MSG_GOVERNANCE_OBJECT, empty_filter_object_hash}), 1U);
-    BOOST_CHECK(!m_node.netfulfilledman->HasFulfilledRequest(peer->addr, empty_filter_vote_request));
-    BOOST_CHECK_EQUAL(CountQueuedMessages(*peer, NetMsgType::SYNCSTATUSCOUNT), 0U);
-    BOOST_CHECK_EQUAL(MisbehaviorScore(*m_node.peerman, *peer), 20);
+    BOOST_TEST_CONTEXT("repeat postponed") check_object_fetch(empty_filter_object_hash, empty_filter_vote_request, 20);
 
     const uint256 unknown_vote_hash{uint256S("09")};
     const std::string unknown_vote_request{strprintf("%s-votes-%s", NetMsgType::MNGOVERNANCESYNC,

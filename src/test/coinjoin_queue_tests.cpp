@@ -127,7 +127,6 @@ BOOST_FIXTURE_TEST_SUITE(coinjoin_queue_tests, TestingSetup)
 
 static CBLSSecretKey MakeSecretKey()
 {
-    // Generate a dummy operator key pair for signing
     CBLSSecretKey sk;
     sk.MakeNewKey();
     return sk;
@@ -140,13 +139,12 @@ static CCoinJoinQueue MakeQueue(int denom, NodeClock::time_point time, bool fRea
 
 BOOST_AUTO_TEST_CASE(queue_sign_and_verify)
 {
-    // Build active MN manager with operator key using node context wiring
+    // The signing manager needs the connection and masternode managers from this node.
     CActiveMasternodeManager mn_activeman(*Assert(m_node.connman), *m_node.chainman->ActiveEvo().dmnman, MakeSecretKey());
 
     auto q{MakeQueue(CoinJoin::AmountToDenomination(CoinJoin::GetSmallestDenomination()),
                      NodeClock::now(), /*fReady=*/false, COutPoint{Txid::FromUint256(uint256S("aa")), 1})};
 
-    // Sign and verify with corresponding pubkey
     q.vchSig = mn_activeman.SignBasic(q.GetSignatureHash());
     const CBLSPublicKey pub = mn_activeman.GetPubKey();
     BOOST_CHECK(q.CheckSignature(pub));
@@ -154,11 +152,9 @@ BOOST_AUTO_TEST_CASE(queue_sign_and_verify)
 
 BOOST_AUTO_TEST_CASE(queue_denomination_validation)
 {
-    // Test that valid denominations pass
     int validDenom = CoinJoin::AmountToDenomination(CoinJoin::GetSmallestDenomination());
     BOOST_CHECK(CoinJoin::IsValidDenomination(validDenom));
 
-    // Test that invalid denominations fail
     BOOST_CHECK(!CoinJoin::IsValidDenomination(0));     // Zero
     BOOST_CHECK(!CoinJoin::IsValidDenomination(-1));    // Negative
     BOOST_CHECK(!CoinJoin::IsValidDenomination(999));   // Invalid value
@@ -170,32 +166,20 @@ BOOST_AUTO_TEST_CASE(queue_timestamp_validation)
     const COutPoint outpoint{Txid::FromUint256(uint256S("cc")), 3};
     const auto current_time{std::chrono::time_point_cast<std::chrono::seconds>(NodeClock::now())};
 
-    // Test valid timestamp (current time)
-    auto q{MakeQueue(denom, current_time, /*fReady=*/false, outpoint)};
-    BOOST_CHECK(!q.IsTimeOutOfBounds(current_time));
-
-    // Test timestamp slightly in future (within COINJOIN_QUEUE_TIMEOUT = 30)
-    q = MakeQueue(denom, current_time + 15s, /*fReady=*/false, outpoint);
-    BOOST_CHECK(!q.IsTimeOutOfBounds(current_time));
-
-    // Test timestamp slightly in past (within COINJOIN_QUEUE_TIMEOUT = 30)
-    q = MakeQueue(denom, current_time - 15s, /*fReady=*/false, outpoint);
-    BOOST_CHECK(!q.IsTimeOutOfBounds(current_time));
-
-    // Test timestamp too far in future (outside COINJOIN_QUEUE_TIMEOUT = 30)
-    q = MakeQueue(denom, current_time + 60s, /*fReady=*/false, outpoint);
-    BOOST_CHECK(q.IsTimeOutOfBounds(current_time));
-
-    // Test timestamp too far in past (outside COINJOIN_QUEUE_TIMEOUT = 30)
-    q = MakeQueue(denom, current_time - 60s, /*fReady=*/false, outpoint);
-    BOOST_CHECK(q.IsTimeOutOfBounds(current_time));
+    // The queue timeout boundary is 30 seconds.
+    for (const auto offset : {0s, 15s, -15s}) {
+        const auto q{MakeQueue(denom, current_time + offset, /*fReady=*/false, outpoint)};
+        BOOST_CHECK_MESSAGE(!q.IsTimeOutOfBounds(current_time), "offset=" << offset.count());
+    }
+    for (const auto offset : {60s, -60s}) {
+        const auto q{MakeQueue(denom, current_time + offset, /*fReady=*/false, outpoint)};
+        BOOST_CHECK_MESSAGE(q.IsTimeOutOfBounds(current_time), "offset=" << offset.count());
+    }
 }
 
 BOOST_AUTO_TEST_CASE(queue_timestamp_extreme_values)
 {
     CCoinJoinQueue q;
-    q.nDenom = CoinJoin::AmountToDenomination(CoinJoin::GetSmallestDenomination());
-    q.m_protxHash = uint256::ONE;
 
     // Negative timestamps are rejected by the guard
     q.nTime = INT64_MIN;
@@ -216,7 +200,6 @@ BOOST_AUTO_TEST_CASE(queue_timestamp_extreme_values)
     BOOST_CHECK(q.IsTimeOutOfBounds(NodeSeconds{std::chrono::seconds{INT64_MAX}}));
 
     // Zero vs negative: rejected by guard
-    q.nTime = 0;
     BOOST_CHECK(q.IsTimeOutOfBounds(NodeSeconds{std::chrono::seconds{INT64_MIN}}));
 }
 
@@ -247,7 +230,6 @@ BOOST_AUTO_TEST_CASE(queuemanager_checkqueue_removes_timeouts)
 
     BOOST_CHECK_EQUAL(man.GetQueueSize(), 2);
     man.CheckQueue();
-    // One should be removed
     BOOST_CHECK_EQUAL(man.GetQueueSize(), 1);
 }
 
@@ -260,7 +242,6 @@ BOOST_AUTO_TEST_CASE(queuemanager_getqueueitem_marks_tried_once)
     man.AddQueue(dsq);
 
     CCoinJoinQueue picked;
-    // First retrieval should succeed
     BOOST_CHECK(man.GetQueueItemAndTry(picked));
     // No other items left to try (picked is marked tried inside)
     CCoinJoinQueue picked2;
@@ -306,7 +287,6 @@ BOOST_AUTO_TEST_CASE(queuemanager_has_queue_from_masternode_readiness)
     const int denom = CoinJoin::AmountToDenomination(CoinJoin::GetSmallestDenomination());
     const auto now{NodeClock::now()};
     const COutPoint mn(Txid::FromUint256(uint256S("31")), 0);
-    // Single queue from `mn` with fReady=false.
     man.AddQueue(MakeQueue(denom, now, /*fReady=*/false, mn));
 
     // Readiness-aware lookup honors fReady.
@@ -345,7 +325,6 @@ BOOST_AUTO_TEST_CASE(queuemanager_try_check_duplicate)
         return *r;
     };
 
-    // Exact duplicate.
     BOOST_CHECK(is_dup(seed));
     // Same masternode + same readiness, different nTime: the "too many dsqs" guard still flags it.
     BOOST_CHECK(is_dup(MakeQueue(denom, now + 1s, /*fReady=*/false, mn)));
