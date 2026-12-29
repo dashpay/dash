@@ -113,9 +113,7 @@ def get_dash_files(source_root: Path, excluded: Optional[set[str]] = None) -> li
     return sorted(set(files))
 
 
-def get_enforced_files(source_root: Path, enforced_re: str) -> list[str]:
-    """Return sorted tracked C/C++ files under src/ whose "/"-prefixed path matches enforced_re."""
-    pattern = re.compile(enforced_re)
+def _tracked_cpp_files(source_root: Path) -> list[str]:
     tracked = subprocess.run(
         ["git", "ls-files", "--", "src"],
         cwd=source_root,
@@ -124,10 +122,13 @@ def get_enforced_files(source_root: Path, enforced_re: str) -> list[str]:
         text=True,
         encoding="utf8",
     ).stdout.splitlines()
-    return sorted(
-        rel for rel in tracked
-        if Path(rel).suffix.lower() in CPP_EXTENSIONS and pattern.search(f"/{rel}")
-    )
+    return [rel for rel in tracked if Path(rel).suffix.lower() in CPP_EXTENSIONS]
+
+
+def get_enforced_files(source_root: Path, enforced_re: str) -> list[str]:
+    """Return sorted tracked C/C++ files under src/ whose "/"-prefixed path matches enforced_re."""
+    pattern = re.compile(enforced_re)
+    return sorted(rel for rel in _tracked_cpp_files(source_root) if pattern.search(f"/{rel}"))
 
 
 def get_changed_files(source_root: Path, base_ref: str) -> tuple[str, list[str]]:
@@ -189,15 +190,7 @@ def index_compile_commands(source_root: Path, database: list[dict]) -> dict[str,
 
 def build_include_reverse_graph(source_root: Path) -> dict[str, list[str]]:
     """Map tracked src/ headers to tracked src/ files that #include them."""
-    tracked = subprocess.run(
-        ["git", "ls-files", "--", "src"],
-        cwd=source_root,
-        check=True,
-        stdout=subprocess.PIPE,
-        text=True,
-        encoding="utf8",
-    ).stdout.splitlines()
-    tracked_cpp = [f for f in tracked if Path(f).suffix.lower() in CPP_EXTENSIONS]
+    tracked_cpp = _tracked_cpp_files(source_root)
     tracked_set = set(tracked_cpp)
 
     reverse_graph: dict[str, list[str]] = {}
@@ -294,7 +287,6 @@ def select_targets(
             merge_base, changed_files = get_changed_files(source_root, base_ref)
 
         if triggers_full_run(changed_files):
-            mode = "full"
             reason = f"IWYU infrastructure or non-backported.txt changed since {merge_base[:12]}"
         else:
             mode = "pr"
@@ -385,10 +377,7 @@ def generate_filtered_qt_mapping(
 
 def normalize_include_line(line: str) -> str:
     """Convert quoted project #includes in IWYU output to Dash's angle-bracket style."""
-    match = QUOTED_ADD_INCLUDE_RE.match(line)
-    if match:
-        return f"{match.group(1)}<{match.group(2)}>{match.group(3)}"
-    match = QUOTED_REMOVE_INCLUDE_RE.match(line)
+    match = QUOTED_ADD_INCLUDE_RE.match(line) or QUOTED_REMOVE_INCLUDE_RE.match(line)
     if match:
         return f"{match.group(1)}<{match.group(2)}>{match.group(3)}"
     return line
@@ -626,7 +615,6 @@ def run_iwyu_check(
         print("Skipping IWYU: no matching translation units to analyze.")
         return 0
 
-    work_dir.mkdir(parents=True, exist_ok=True)
     filtered_db_dir = work_dir / "compile-db"
     filtered_db_dir.mkdir(parents=True, exist_ok=True)
     (filtered_db_dir / "compile_commands.json").write_text(
