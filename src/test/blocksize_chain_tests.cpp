@@ -22,6 +22,7 @@
 #include <flatfile.h>
 #include <key.h>
 #include <masternode/payments.h>
+#include <mldsa/mldsa65.h>
 #include <node/blockstorage.h>
 #include <node/kernel_notifications.h>
 #include <node/miner.h>
@@ -35,6 +36,7 @@
 #include <script/signingprovider.h>
 #include <script/solver.h>
 #include <serialize.h>
+#include <slhdsa/slhdsa128s.h>
 #include <span.h>
 #include <streams.h>
 #include <sync.h>
@@ -52,6 +54,7 @@
 #include <boost/test/unit_test.hpp>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <fcntl.h>
 #include <functional>
@@ -952,9 +955,9 @@ struct Disconnects : public CValidationInterface {
     std::atomic<int> m_count{0};
 };
 
-//! The chain with a ceiling of 2.5 MB. The scripts of a block are not checked with
-//! SCRIPT_VERIFY_PQ_OUTPUTS yet, so every witness fails the script of its input, and a block that has
-//! one is invalid, unless it breaks a limit first.
+//! The chain with a ceiling of 2.5 MB. The witnesses of the scenarios below sit on inputs that do not
+//! spend post-quantum outputs, or do not spend them through a leaf of their tree, so every witness
+//! fails the script of its input, and a block that has one is invalid, unless it breaks a limit first.
 struct WitnessBlocksSetup : public AdaptiveBlockSizeSetup {
     WitnessBlocksSetup() :
         AdaptiveBlockSizeSetup{"-vbparams=pqai:1598888070:9999999999:150:1:1:1:5:0",
@@ -1357,6 +1360,340 @@ BOOST_FIXTURE_TEST_CASE(a_branch_across_the_activation, WitnessBlocksSetup)
     BOOST_CHECK(CVerifyDB{Chainman().GetNotifications()}.VerifyDB(chainstate, Chainman().GetConsensus(), chainstate.CoinsTip(),
                                                                   *chainstate.Evo().evodb, /*nCheckLevel=*/4, /*nCheckDepth=*/6) ==
                 VerifyDBResult::SUCCESS);
+}
+
+//! The chain of WitnessBlocksSetup with an output OP_2 <root> of a tree of three leaf scripts, one
+//! for each scheme: ((ML-DSA-65, SLH-DSA-SHA2-128s), ECDSA)
+struct PqOutputsSetup : public WitnessBlocksSetup {
+    using valtype = std::vector<unsigned char>;
+    using Stack = std::vector<valtype>;
+    enum class Leaf { MLDSA,
+                      SLHDSA,
+                      ECDSA };
+
+    PqOutputsSetup()
+    {
+        BOOST_REQUIRE(mldsa65::KeyGen(std::array<uint8_t, mldsa65::SEED_SIZE>{3}, m_mldsa_public, m_mldsa_secret));
+        BOOST_REQUIRE(slhdsa128s::KeyGen(std::array<uint8_t, slhdsa128s::SEED_SIZE>{4}, m_slhdsa_public, m_slhdsa_secret));
+        const std::array<unsigned char, 32> secret{5};
+        m_ecdsa_key.Set(secret.begin(), secret.end(), /*fCompressedIn=*/true);
+        BOOST_REQUIRE(m_ecdsa_key.IsValid());
+        m_scripts[Leaf::MLDSA] = CScript{} << valtype(m_mldsa_public.begin(), m_mldsa_public.end()) << OP_CHECKMLDSA65SIG;
+        m_scripts[Leaf::SLHDSA] = CScript{} << valtype(m_slhdsa_public.begin(), m_slhdsa_public.end()) << OP_CHECKSLHDSA128SSIG;
+        m_scripts[Leaf::ECDSA] = CScript{} << ToByteVector(m_ecdsa_key.GetPubKey()) << OP_CHECKSIG;
+        for (const auto& [leaf, script] : m_scripts) m_hashes[leaf] = LeafHash(script);
+        const uint256 inner{ComputeTapbranchHash(m_hashes[Leaf::MLDSA], m_hashes[Leaf::SLHDSA])};
+        m_paths[Leaf::MLDSA] = {m_hashes[Leaf::SLHDSA], m_hashes[Leaf::ECDSA]};
+        m_paths[Leaf::SLHDSA] = {m_hashes[Leaf::MLDSA], m_hashes[Leaf::ECDSA]};
+        m_paths[Leaf::ECDSA] = {inner};
+        m_output = OutputOf(ComputeTapbranchHash(inner, m_hashes[Leaf::ECDSA]));
+    }
+
+    static valtype Bytes(const CScript& script) { return {script.begin(), script.end()}; }
+    static uint256 LeafHash(const CScript& script) { return ComputeTapleafHash(PQ_LEAF_VERSION, Bytes(script)); }
+    static CScript OutputOf(const uint256& root) { return CScript{} << OP_2 << ToByteVector(root); }
+    static valtype Control(const std::vector<uint256>& path = {})
+    {
+        valtype control{PQ_LEAF_VERSION | 1};
+        for (const uint256& node : path) control.insert(control.end(), node.begin(), node.end());
+        return control;
+    }
+
+    //! A transaction that spends `coin`, an output of m_script, into `values` outputs of `script` and
+    //! returns the rest to m_script as its last output
+    CMutableTransaction Pay(std::pair<COutPoint, CAmount>& coin, const std::vector<std::pair<CAmount, CScript>>& outputs)
+    {
+        CMutableTransaction tx;
+        tx.vin.emplace_back(coin.first);
+        CAmount rest{coin.second - 1000};
+        for (const auto& [value, script] : outputs) {
+            tx.vout.emplace_back(value, script);
+            rest -= value;
+        }
+        tx.vout.emplace_back(rest, m_script);
+        SignatureData sig_data;
+        BOOST_REQUIRE(SignSignature(m_keystore, m_script, tx, 0, coin.second, SIGHASH_ALL, sig_data));
+        coin = {COutPoint{tx.GetHash(), static_cast<uint32_t>(tx.vout.size() - 1)}, rest};
+        return tx;
+    }
+
+    //! A transaction that spends the outputs `outs` of `paid` to m_script, without witnesses yet
+    static std::pair<CMutableTransaction, std::vector<CTxOut>> Unsigned(const CMutableTransaction& paid, const std::vector<uint32_t>& outs)
+    {
+        CMutableTransaction tx;
+        std::vector<CTxOut> spent;
+        CAmount value{0};
+        for (const uint32_t n : outs) {
+            tx.vin.emplace_back(COutPoint{paid.GetHash(), n});
+            spent.push_back(paid.vout[n]);
+            value += paid.vout[n].nValue;
+        }
+        tx.vout.emplace_back(value - 10'000, CScript{} << OP_TRUE);
+        return {tx, spent};
+    }
+
+    static uint256 Message(const CMutableTransaction& tx, size_t input, const std::vector<CTxOut>& spent,
+                           const uint256& leaf_hash, LeafKeyVersion key_version)
+    {
+        PrecomputedTransactionData txdata;
+        txdata.Init(tx, std::vector<CTxOut>{spent});
+        ScriptExecutionData execdata;
+        execdata.m_tapleaf_hash_init = true;
+        execdata.m_tapleaf_hash = leaf_hash;
+        uint256 message;
+        BOOST_REQUIRE(SignatureHashLeaf(message, execdata, tx, input, SIGHASH_ALL, key_version, txdata, MissingDataBehavior::FAIL));
+        return message;
+    }
+
+    valtype SignEcdsa(const uint256& message) const
+    {
+        valtype sig;
+        BOOST_REQUIRE(m_ecdsa_key.Sign(message, sig));
+        sig.push_back(SIGHASH_ALL);
+        return sig;
+    }
+
+    //! The signature of input `input` of `tx` through `leaf`, with the hash type appended
+    valtype Sign(const CMutableTransaction& tx, size_t input, const std::vector<CTxOut>& spent, Leaf leaf) const
+    {
+        valtype sig;
+        switch (leaf) {
+        case Leaf::MLDSA: {
+            mldsa65::Signature out;
+            BOOST_REQUIRE(mldsa65::Sign(m_mldsa_secret, Message(tx, input, spent, m_hashes.at(leaf), LeafKeyVersion::MLDSA65), {},
+                                        mldsa65::Randomness{}, out));
+            sig.assign(out.begin(), out.end());
+            break;
+        }
+        case Leaf::SLHDSA: {
+            slhdsa128s::Signature out;
+            BOOST_REQUIRE(slhdsa128s::Sign(m_slhdsa_secret, Message(tx, input, spent, m_hashes.at(leaf), LeafKeyVersion::SLHDSA128S), {},
+                                           slhdsa128s::Randomness{}, out));
+            sig.assign(out.begin(), out.end());
+            break;
+        }
+        case Leaf::ECDSA:
+            return SignEcdsa(Message(tx, input, spent, m_hashes.at(leaf), LeafKeyVersion::ECDSA));
+        }
+        sig.push_back(SIGHASH_ALL);
+        return sig;
+    }
+
+    //! The witness of input `input` of `tx` that spends its output of m_output through `leaf`
+    Stack Witness(const CMutableTransaction& tx, size_t input, const std::vector<CTxOut>& spent, Leaf leaf) const
+    {
+        return {Sign(tx, input, spent, leaf), Bytes(m_scripts.at(leaf)), Control(m_paths.at(leaf))};
+    }
+
+    //! A spend of the outputs `outs` of `paid`, each an output of m_output, through one leaf each
+    CMutableTransaction Spend(const CMutableTransaction& paid, const std::vector<uint32_t>& outs, const std::vector<Leaf>& leaves)
+    {
+        auto [tx, spent]{Unsigned(paid, outs)};
+        BOOST_REQUIRE_EQUAL(leaves.size(), outs.size());
+        for (size_t i{0}; i < outs.size(); ++i) tx.vin[i].scriptWitness.stack = Witness(tx, i, spent, leaves[i]);
+        return tx;
+    }
+
+    //! Whether a block that arrives without its witnesses becomes the tip once its set is handed over
+    bool Connect(const CBlock& block)
+    {
+        BOOST_CHECK(!Process(Arriving(block)));
+        return Hand(block, SetOf(block)).empty() && Tip()->GetBlockHash() == block.GetHash();
+    }
+
+    //! Whether the output is in the UTXO set of the active chain
+    bool Unspent(const COutPoint& outpoint)
+    {
+        LOCK(::cs_main);
+        return Chainman().ActiveChainstate().CoinsTip().HaveCoin(outpoint);
+    }
+
+    mldsa65::PublicKey m_mldsa_public;
+    mldsa65::SecretKeyBytes m_mldsa_secret;
+    slhdsa128s::PublicKey m_slhdsa_public;
+    slhdsa128s::SecretKeyBytes m_slhdsa_secret;
+    CKey m_ecdsa_key;
+    std::map<Leaf, CScript> m_scripts;
+    std::map<Leaf, uint256> m_hashes;
+    std::map<Leaf, std::vector<uint256>> m_paths;
+    CScript m_output;
+};
+
+//! Once pqai is active an output OP_2 <32 bytes> is spent only through a leaf of its tree, with the
+//! spend in the input's witness; before, anyone can spend it. A block with valid spends is connected
+//! once its set comes, reconnected from the stored set, and checked again at level 4.
+BOOST_FIXTURE_TEST_CASE(spends_of_post_quantum_outputs, PqOutputsSetup)
+{
+    MineTo(ACTIVATION_HEIGHT - 3);
+    std::pair<COutPoint, CAmount> coin{m_coins[0]};
+    const CMutableTransaction paid{Pay(coin, std::vector<std::pair<CAmount, CScript>>(8, {COIN, m_output}))};
+    BOOST_REQUIRE(Process(CreateBlock({paid}, m_script, Chainman().ActiveChainstate())));
+
+    // Before pqai: an input without a witness spends the output as anyone could
+    BOOST_REQUIRE(!DeploymentActiveAfter(Tip(), Chainman(), Consensus::DEPLOYMENT_PQAI));
+    const CMutableTransaction anyone{Unsigned(paid, {0}).first};
+    BOOST_CHECK(Process(CreateBlock({anyone}, m_script, Chainman().ActiveChainstate())));
+    BOOST_CHECK(!Unspent(anyone.vin[0].prevout));
+
+    // From the first block for which pqai is active, only through a leaf
+    MineTo(ACTIVATION_HEIGHT - 1);
+    BOOST_REQUIRE(DeploymentActiveAfter(Tip(), Chainman(), Consensus::DEPLOYMENT_PQAI));
+    const CMutableTransaction without_witness{Unsigned(paid, {1}).first};
+    const CMutableTransaction mldsa_spend{Spend(paid, {1}, {Leaf::MLDSA})};
+    CMutableTransaction wrong_signature{mldsa_spend};
+    wrong_signature.vin[0].scriptWitness.stack[0][10] ^= 1;
+    CMutableTransaction wrong_path{mldsa_spend};
+    wrong_path.vin[0].scriptWitness.stack.back()[1] ^= 1;
+    CMutableTransaction wrong_leaf{mldsa_spend};
+    wrong_leaf.vin[0].scriptWitness.stack = Witness(Spend(paid, {2}, {Leaf::MLDSA}), 0, {paid.vout[2]}, Leaf::MLDSA);
+    for (const CMutableTransaction& invalid : {without_witness, wrong_signature, wrong_path, wrong_leaf}) {
+        const CBlock block{CreateBlock({invalid}, m_script, Chainman().ActiveChainstate())};
+        BOOST_CHECK(!Connect(block));
+        BOOST_CHECK(Status(block) & BLOCK_FAILED_VALID);
+    }
+
+    // A spend through each leaf, and one transaction whose inputs go through different leaves
+    const CBlock mldsa_block{CreateBlock({mldsa_spend}, m_script, Chainman().ActiveChainstate())};
+    BOOST_CHECK_EQUAL(Validity(mldsa_block), "");
+    BOOST_CHECK(Connect(mldsa_block));
+    BOOST_CHECK(!Unspent(mldsa_spend.vin[0].prevout));
+    const CMutableTransaction slhdsa_spend{Spend(paid, {2}, {Leaf::SLHDSA})};
+    const CMutableTransaction ecdsa_spend{Spend(paid, {3}, {Leaf::ECDSA})};
+    const CMutableTransaction two_leaves{Spend(paid, {4, 5}, {Leaf::ECDSA, Leaf::MLDSA})};
+    for (const CMutableTransaction& spend : {slhdsa_spend, ecdsa_spend, two_leaves}) {
+        BOOST_CHECK(Connect(CreateBlock({spend}, m_script, Chainman().ActiveChainstate())));
+        for (const CTxIn& in : spend.vin) BOOST_CHECK(!Unspent(in.prevout));
+    }
+
+    // Taken back, the block of the ML-DSA-65 spend gives its output back; reconsidered, it is connected
+    // again from its stored set
+    const CBlockIndex* const tip{Tip()};
+    const CBlockIndex* const mldsa_index{WITH_LOCK(::cs_main, return Chainman().m_blockman.LookupBlockIndex(mldsa_block.GetHash()))};
+    Invalidate(mldsa_index);
+    BOOST_CHECK(Unspent(mldsa_spend.vin[0].prevout));
+    BOOST_CHECK(Unspent(ecdsa_spend.vin[0].prevout));
+    Reconsider(mldsa_index);
+    BOOST_CHECK(Tip() == tip);
+    BOOST_CHECK(!Unspent(mldsa_spend.vin[0].prevout));
+
+    // Level 4 reconnects each block with its stored set
+    LOCK(::cs_main);
+    Chainstate& chainstate{Chainman().ActiveChainstate()};
+    BOOST_CHECK(CVerifyDB{Chainman().GetNotifications()}.VerifyDB(chainstate, Chainman().GetConsensus(), chainstate.CoinsTip(),
+                                                                  *chainstate.Evo().evodb, /*nCheckLevel=*/4, /*nCheckDepth=*/6) ==
+                VerifyDBResult::SUCCESS);
+}
+
+//! The limits of a block with witnesses are reached by valid spends: its virtual size, also where the
+//! coinbase counts more than the limit by rounding; its signature operations, those of witnesses
+//! included; and the validation budget of an input
+BOOST_FIXTURE_TEST_CASE(valid_blocks_at_the_limits, PqOutputsSetup)
+{
+    MineTo(ACTIVATION_HEIGHT + 1);
+    const valtype pubkey{ToByteVector(m_ecdsa_key.GetPubKey())};
+
+    // A leaf whose witness is padded, which the signature does not cover, so that its weight is one
+    // more than a multiple of WITNESS_SCALE_FACTOR: each spend's virtual size is rounded up by 15/16
+    const CScript padded_leaf{CScript{} << OP_DROP << pubkey << OP_CHECKSIG};
+    // A leaf of 100 signature checks with empty signatures, each false at no cost
+    CScript checks_leaf;
+    for (int i{0}; i < 100; ++i) checks_leaf << OP_0 << pubkey << OP_CHECKSIG << OP_DROP;
+    checks_leaf << OP_1;
+    // A leaf of ten checks of one signature, which cost 50 each
+    constexpr int BUDGET_CHECKS{10};
+    CScript budget_leaf{CScript{} << pubkey};
+    for (int i{1}; i < BUDGET_CHECKS; ++i) budget_leaf << OP_2DUP << OP_CHECKSIGVERIFY;
+    budget_leaf << OP_CHECKSIG << OP_NIP;
+
+    constexpr uint32_t PADDED{600}, MLDSA{20};
+    std::vector<std::pair<CAmount, CScript>> outputs(PADDED, {COIN / 10, OutputOf(LeafHash(padded_leaf))});
+    outputs.insert(outputs.end(), MLDSA, {COIN / 10, m_output});
+    outputs.emplace_back(COIN, OutputOf(LeafHash(checks_leaf)));
+    outputs.emplace_back(COIN, OutputOf(LeafHash(budget_leaf)));
+    std::pair<COutPoint, CAmount> coin{m_coins[0]};
+    const CMutableTransaction paid{Pay(coin, outputs)};
+    BOOST_REQUIRE(Process(CreateBlock({paid}, m_script, Chainman().ActiveChainstate())));
+
+    const auto ecdsa_sig{[&](const CMutableTransaction& tx, const std::vector<CTxOut>& spent, const CScript& leaf) {
+        return SignEcdsa(Message(tx, 0, spent, LeafHash(leaf), LeafKeyVersion::ECDSA));
+    }};
+
+    {
+        std::vector<CMutableTransaction> spends;
+        for (uint32_t n{0}; n < PADDED; ++n) {
+            auto [tx, spent]{Unsigned(paid, {n})};
+            const valtype sig{ecdsa_sig(tx, spent, padded_leaf)};
+            for (size_t pad{0};; ++pad) {
+                tx.vin[0].scriptWitness.stack = {sig, valtype(pad, 0x42), Bytes(padded_leaf), Control()};
+                if (GetTransactionWeight(CTransaction{tx}) % WITNESS_SCALE_FACTOR == 1) break;
+            }
+            spends.push_back(tx);
+        }
+        for (uint32_t n{PADDED}; n < PADDED + MLDSA; ++n) spends.push_back(Spend(paid, {n}, {Leaf::MLDSA}));
+        const uint64_t spends_size{GetBlockVirtualSize(CreateBlock(spends, m_script, Chainman().ActiveChainstate()))};
+        const auto block_of{[&](uint64_t virtual_size) {
+            std::vector<std::pair<COutPoint, CAmount>> filler_coins{m_coins[1]};
+            std::vector<CMutableTransaction> txs{spends};
+            for (const CMutableTransaction& filler : Fillers(filler_coins, virtual_size - spends_size))
+                txs.push_back(filler);
+            const CBlock block{CreateBlock(txs, m_script, Chainman().ActiveChainstate())};
+            BOOST_REQUIRE_EQUAL(GetBlockVirtualSize(block), virtual_size);
+            return block;
+        }};
+        const uint64_t limit{LimitAfter(Tip())};
+        BOOST_CHECK_EQUAL(Validity(block_of(limit + 1)), "bad-blk-length");
+        const CBlock at_limit{block_of(limit)};
+        BOOST_CHECK_GT(::GetSerializeSize(TX_WITH_WITNESS(at_limit)), limit);
+        const uint64_t counted{GetTxPayload<CCbTx>(*at_limit.vtx[0])->blockSizeCounted};
+        BOOST_REQUIRE_GT(counted, limit);
+        const BlockSizeState state{*Assert(StateAfter(Tip()))};
+        BOOST_CHECK(Connect(at_limit));
+        BOOST_CHECK(*Assert(StateAfter(Tip())) == NextBlockSizeState(m_params, state, counted));
+    }
+
+    {
+        CMutableTransaction checks{Unsigned(paid, {PADDED + MLDSA}).first};
+        checks.vin[0].scriptWitness.stack = {Bytes(checks_leaf), Control()};
+        const unsigned int witness_sigops{GetWitnessSigOpCount(checks.vin[0].scriptWitness)};
+        BOOST_REQUIRE_GE(witness_sigops, 100U);
+        const auto block_with{[&](unsigned int legacy_sigops) {
+            std::vector<std::pair<COutPoint, CAmount>> filler_coins{m_coins[2]};
+            std::vector<CMutableTransaction> txs{checks};
+            for (const CMutableTransaction& filler : Fillers(filler_coins, 60'000, legacy_sigops))
+                txs.push_back(filler);
+            return CreateBlock(txs, m_script, Chainman().ActiveChainstate());
+        }};
+        unsigned int base_sigops{0};
+        for (const auto& tx : block_with(0).vtx) base_sigops += GetLegacySigOpCount(*tx);
+        const uint64_t sigops_limit{Consensus::BlockSigOpsLimit(LimitAfter(Tip()))};
+        const unsigned int legacy{static_cast<unsigned int>(sigops_limit - base_sigops - witness_sigops)};
+        BOOST_CHECK_EQUAL(Validity(block_with(legacy + 1)), "bad-blk-sigops");
+        BOOST_CHECK(Connect(block_with(legacy)));
+        BOOST_CHECK(!Unspent(checks.vin[0].prevout));
+    }
+
+    {
+        const auto [tx, spent]{Unsigned(paid, {PADDED + MLDSA + 1})};
+        const valtype sig{ecdsa_sig(tx, spent, budget_leaf)};
+        const CMutableTransaction unsigned_tx{tx};
+        const auto with_pad{[&](size_t pad) {
+            CMutableTransaction padded{unsigned_tx};
+            padded.vin[0].scriptWitness.stack = {valtype(pad, 0x42), sig, Bytes(budget_leaf), Control()};
+            return padded;
+        }};
+        // The budget is 50 plus the size of the witness; the checks cost 50 each
+        size_t pad{0};
+        while (::GetSerializeSize(with_pad(pad).vin[0].scriptWitness.stack) + LEAF_VALIDATION_BUDGET_BASE <
+               BUDGET_CHECKS * LEAF_VALIDATION_COST_ECDSA)
+            ++pad;
+        BOOST_REQUIRE_EQUAL(::GetSerializeSize(with_pad(pad).vin[0].scriptWitness.stack) + LEAF_VALIDATION_BUDGET_BASE,
+                            BUDGET_CHECKS * LEAF_VALIDATION_COST_ECDSA);
+        const CBlock over_budget{CreateBlock({with_pad(pad - 1)}, m_script, Chainman().ActiveChainstate())};
+        BOOST_CHECK(!Connect(over_budget));
+        BOOST_CHECK(Status(over_budget) & BLOCK_FAILED_VALID);
+        BOOST_CHECK(Connect(CreateBlock({with_pad(pad)}, m_script, Chainman().ActiveChainstate())));
+        BOOST_CHECK(!Unspent(tx.vin[0].prevout));
+    }
 }
 
 BOOST_AUTO_TEST_SUITE_END()
