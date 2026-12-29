@@ -564,8 +564,8 @@ private:
 
     /** Store wallet flags */
     void SetWalletFlagWithDB(WalletBatch& batch, uint64_t flags);
-    /** Writes WALLET_FLAG_WITNESS_TXS where the transaction has witnesses and the flag is not set yet */
-    [[nodiscard]] bool WriteWitnessTxsFlagFor(WalletBatch& batch, const CTransaction& tx) EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
+    /** Writes WALLET_FLAG_WITNESS_TXS, for a transaction with witnesses, where the flag is not set yet */
+    [[nodiscard]] bool WriteWitnessTxsFlag(WalletBatch& batch) EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
 
     //! Cache of descriptor ScriptPubKeys used for IsMine. Maps ScriptPubKey to set of spkms
     std::unordered_map<CScript, std::vector<ScriptPubKeyMan*>, SaltedSipHasher> m_cached_spks;
@@ -868,6 +868,9 @@ public:
      */
     CWalletTx* AddToWallet(CTransactionRef tx, const TxState& state, const UpdateWalletTxFn& update_wtx=nullptr, bool fFlushOnClose=true, bool rescanning_old_block = false, std::set<uint256>* write_later = nullptr);
     bool LoadToWallet(const uint256& hash, const UpdateWalletTxFn& fill_wtx) EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
+    /** The transaction with its witnesses, which are read from the wallet's record once the transaction is confirmed.
+     * Returns nullptr if the record cannot be read. */
+    CTransactionRef GetCompleteTx(const CWalletTx& wtx) const EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
     void transactionAddedToMempool(const CTransactionRef& tx, int64_t nAcceptTime) override;
     void blockConnected(ChainstateRole role, const interfaces::BlockInfo& block) override;
     void blockDisconnected(const interfaces::BlockInfo& block) override;

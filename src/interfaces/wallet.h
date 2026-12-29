@@ -314,7 +314,7 @@ public:
     //! Resend transaction.
     virtual bool resendTransaction(const uint256& txid) = 0;
 
-    //! Get a transaction.
+    //! Get a transaction with its witnesses, which WalletTx::tx is without once the transaction is confirmed.
     virtual CTransactionRef getTx(const uint256& txid) = 0;
 
     //! Get transaction information.

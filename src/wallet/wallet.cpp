@@ -1157,8 +1157,8 @@ CWalletTx* CWallet::AddToWallet(CTransactionRef tx, const TxState& state, const 
 
     // A copy without witnesses, as earlier versions stored it, is completed by the same transaction with them
     const auto stored{mapWallet.find(hash)};
-    const bool completes{stored != mapWallet.end() && !stored->second.tx->HasWitness() && tx->HasWitness()};
-    if ((stored == mapWallet.end() || completes) && !WriteWitnessTxsFlagFor(batch, *tx)) return nullptr;
+    const bool completes{stored != mapWallet.end() && !stored->second.HasWitness() && tx->HasWitness()};
+    if (tx->HasWitness() && !WriteWitnessTxsFlag(batch)) return nullptr;
 
     // Inserts only if not already there, returns tx inserted or tx found
     auto ret = mapWallet.emplace(std::piecewise_construct, std::forward_as_tuple(hash), std::forward_as_tuple(tx, state));
@@ -1246,6 +1246,8 @@ CWalletTx* CWallet::AddToWallet(CTransactionRef tx, const TxState& state, const 
             // The wallet keeps the copy that its record has, so that the next sighting completes it
             if (completes) wtx.SetTx(held);
             return nullptr;
+        } else if (wtx.isConfirmed()) {
+            wtx.DropWitness();
         }
     }
 
@@ -1321,6 +1323,13 @@ bool CWallet::LoadToWallet(const uint256& hash, const UpdateWalletTxFn& fill_wtx
     return true;
 }
 
+CTransactionRef CWallet::GetCompleteTx(const CWalletTx& wtx) const
+{
+    AssertLockHeld(cs_wallet);
+    if (!wtx.m_witness_on_disk) return wtx.tx;
+    return WalletBatch{GetDatabase(), /*_fFlushOnClose=*/false}.ReadTxWithWitness(wtx.GetHash());
+}
+
 std::set<COutPoint> CWallet::AddWalletUTXOs(CTransactionRef tx, bool ret_dups)
 {
     AssertLockHeld(cs_wallet);
@@ -1391,7 +1400,7 @@ bool CWallet::AddToWalletIfInvolvingMe(const CTransactionRef& ptx, const SyncTxS
         const auto stored{mapWallet.find(tx.GetHash())};
         bool fExisted = stored != mapWallet.end();
         if (fExisted && !fUpdate) {
-            if (stored->second.tx->HasWitness() || !tx.HasWitness()) return false;
+            if (stored->second.HasWitness() || !tx.HasWitness()) return false;
             // Only the transaction is completed; the state of the copy is kept
             if (!AddToWallet(ptx, TxState{stored->second.m_state}, /*update_wtx=*/nullptr, /*fFlushOnClose=*/false, rescanning_old_block, write_later)) {
                 throw std::runtime_error("DB error adding transaction to wallet, write failed");
@@ -1754,6 +1763,9 @@ void CWallet::blockConnected(ChainstateRole role, const interfaces::BlockInfo& b
         if (!written || (txn && !batch.TxnCommit())) {
             throw std::runtime_error("DB error adding transaction to wallet, write failed");
         }
+        for (const uint256& hash : block_txs) {
+            mapWallet.at(hash).DropWitness();
+        }
     } else if (wallet_updated || block.height % 144 == 0) {
         WriteBestBlock();
     }
@@ -1947,10 +1959,10 @@ void CWallet::SetWalletFlag(uint64_t flags)
     return SetWalletFlagWithDB(batch, flags);
 }
 
-bool CWallet::WriteWitnessTxsFlagFor(WalletBatch& batch, const CTransaction& tx)
+bool CWallet::WriteWitnessTxsFlag(WalletBatch& batch)
 {
     AssertLockHeld(cs_wallet);
-    if (!tx.HasWitness() || IsWalletFlagSet(WALLET_FLAG_WITNESS_TXS)) return true;
+    if (IsWalletFlagSet(WALLET_FLAG_WITNESS_TXS)) return true;
     if (!batch.WriteWalletFlags(m_wallet_flags | WALLET_FLAG_WITNESS_TXS)) return false;
     m_wallet_flags |= WALLET_FLAG_WITNESS_TXS;
     return true;
@@ -2337,7 +2349,9 @@ std::optional<TransactionError> CWallet::SubmitTxMemoryPoolAndRelay(CWalletTx& w
     // If broadcast fails for any reason, trying to set wtx.m_state here would be incorrect.
     // If transaction was previously in the mempool, it should be updated when
     // TransactionRemovedFromMempool fires.
-    const TransactionError ret{chain().broadcastTransaction(wtx.tx, m_default_max_tx_fee, relay, err_string)};
+    const CTransactionRef complete{GetCompleteTx(wtx)};
+    if (!complete) return TransactionError::MEMPOOL_ERROR;
+    const TransactionError ret{chain().broadcastTransaction(complete, m_default_max_tx_fee, relay, err_string)};
     if (ret == TransactionError::OK) wtx.m_state = TxStateInMempool{};
     return ret;
 }
@@ -2745,7 +2759,7 @@ DBErrors CWallet::LoadWallet()
     if (nLoadWalletRet <= DBErrors::NONCRITICAL_ERROR && !IsWalletFlagSet(WALLET_FLAG_WITNESS_TXS)) {
         WalletBatch batch{GetDatabase()};
         for (const auto& [_, wtx] : mapWallet) {
-            if (wtx.tx && !WriteWitnessTxsFlagFor(batch, *wtx.tx)) return DBErrors::LOAD_FAIL;
+            if (wtx.tx && wtx.HasWitness() && !WriteWitnessTxsFlag(batch)) return DBErrors::LOAD_FAIL;
         }
     }
 
@@ -5472,15 +5486,17 @@ util::Result<void> CWallet::ApplyMigrationData(WalletBatch& local_wallet_batch, 
                 // Add to watchonly wallet
                 const uint256& hash = wtx->GetHash();
                 const CWalletTx& to_copy_wtx = *wtx;
+                const CTransactionRef complete{GetCompleteTx(*wtx)};
+                if (!complete) return util::Error{strprintf(_("Error: Could not read transaction %s from the wallet"), hash.GetHex())};
                 if (!data.watchonly_wallet->LoadToWallet(hash, [&](CWalletTx& ins_wtx, bool new_tx) EXCLUSIVE_LOCKS_REQUIRED(data.watchonly_wallet->cs_wallet) {
                     if (!new_tx) return false;
-                    ins_wtx.SetTx(to_copy_wtx.tx);
                     ins_wtx.CopyFrom(to_copy_wtx);
+                    ins_wtx.SetTx(complete);
                     return true;
                 })) {
                     return util::Error{strprintf(_("Error: Could not add watchonly tx %s to watchonly wallet"), wtx->GetHash().GetHex())};
                 }
-                if (!data.watchonly_wallet->WriteWitnessTxsFlagFor(*watchonly_batch, *wtx->tx) ||
+                if ((complete->HasWitness() && !data.watchonly_wallet->WriteWitnessTxsFlag(*watchonly_batch)) ||
                     !watchonly_batch->WriteTx(data.watchonly_wallet->mapWallet.at(hash))) {
                     return util::Error{strprintf(_("Error: Could not add watchonly tx %s to watchonly wallet"), wtx->GetHash().GetHex())};
                 }

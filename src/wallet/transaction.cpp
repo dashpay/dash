@@ -50,6 +50,17 @@ void CWalletTx::updateState(interfaces::Chain& chain)
     }
 }
 
+void CWalletTx::DropWitness()
+{
+    if (!tx->HasWitness()) return;
+    CMutableTransaction stripped{*tx};
+    for (CTxIn& txin : stripped.vin) {
+        txin.scriptWitness.SetNull();
+    }
+    tx = MakeTransactionRef(std::move(stripped));
+    m_witness_on_disk = true;
+}
+
 void CWalletTx::CopyFrom(const CWalletTx& _tx)
 {
     *this = _tx;
