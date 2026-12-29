@@ -75,6 +75,19 @@ const std::map<std::string, RPCResult> RPCRESULT_MAP{{
     RESULT_MAP_ENTRY("PoSeBanHeight", RPCResult::Type::NUM, "Height masternode was banned for Proof of Service violations"),
     RESULT_MAP_ENTRY("PoSePenalty", RPCResult::Type::NUM, "Proof of Service penalty score"),
     RESULT_MAP_ENTRY("PoSeRevivedHeight", RPCResult::Type::NUM, "Height masternode recovered from Proof of Service violations"),
+    {"pq",
+        {RPCResult::Type::OBJ, "pq", "Post-quantum keys and predefined withdrawal address of the masternode, once it has any",
+    {
+        {RPCResult::Type::STR_HEX, "ownerKeyId", /*optional=*/true, "Identifier of the ML-DSA-65 owner key"},
+        {RPCResult::Type::STR_HEX, "votingKeyId", /*optional=*/true, "Identifier of the ML-DSA-65 voting key"},
+        {RPCResult::Type::STR_HEX, "operatorKeyId", /*optional=*/true, "Identifier of the ML-DSA-65 operator key"},
+        {RPCResult::Type::NUM, "operatorKeyHeight", /*optional=*/true, "The height of the block that set the operator key"},
+        {RPCResult::Type::STR_HEX, "pubKeyOperatorBls24", /*optional=*/true, "The operator's BLS24-509 key"},
+        {RPCResult::Type::BOOL, "quorumExcluded", /*optional=*/true, "Present and true while the masternode lacks a key it must have at the deadline: it is selected for no new quorum"},
+        {RPCResult::Type::STR_HEX, "withdrawalScript", /*optional=*/true, "The script a spend of the collateral must pay"},
+        {RPCResult::Type::STR, "withdrawalAddress", /*optional=*/true, "The same as a Dash address, if it has one"},
+        {RPCResult::Type::NUM, "withdrawalAddressSetHeight", /*optional=*/true, "The height of the block that first set the address (a replacement keeps it)"},
+    }}},
     {"pqKeys",
         {RPCResult::Type::ARR, "pqKeys", "Post-quantum keys that the transaction gives to the masternode",
     {
@@ -217,6 +230,7 @@ RPCResult CDeterministicMNState::GetJsonHelp(const std::string& key, bool option
         GetRpcResult("earlyPenalty", /*optional=*/true),
         GetRpcResult("pubKeyOperator"),
         GetRpcResult("operatorPayoutAddress", /*optional=*/true),
+        GetRpcResult("pq", /*optional=*/true),
     }};
 }
 
@@ -248,6 +262,7 @@ RPCResult CDeterministicMNStateDiff::GetJsonHelp(const std::string& key, bool op
         GetRpcResult("platformP2PPort", /*optional=*/true),
         GetRpcResult("platformHTTPPort", /*optional=*/true),
         GetRpcResult("addresses", /*optional=*/true),
+        GetRpcResult("pq", /*optional=*/true),
     }};
 }
 

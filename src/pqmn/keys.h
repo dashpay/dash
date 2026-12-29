@@ -6,17 +6,21 @@
 #define BITCOIN_PQMN_KEYS_H
 
 #include <mldsa/mldsa65.h>
+#include <script/script.h>
 #include <serialize.h>
 #include <span.h>
 #include <uint256.h>
 
 #include <cstddef>
 #include <cstdint>
+#include <ios>
 #include <string_view>
 #include <vector>
 
+class UniValue;
+
 /** Post-quantum keys of a masternode (dashpay/dips#200, DEPLOYMENT_PQAI): the roles, and the
- *  records that provider transactions carry. */
+ *  records that provider transactions and the masternode state carry. */
 namespace pqmn {
 
 /** The role a key has for its masternode, numbered as on the wire. Every role's key is ML-DSA-65. */
@@ -72,6 +76,47 @@ struct MnKeySignature {
     [[nodiscard]] bool IsNull() const { return pubKey.empty() && sig.empty(); }
 
     friend bool operator==(const MnKeySignature& a, const MnKeySignature& b) = default;
+};
+
+/** What a masternode's state holds of its post-quantum keys and its predefined withdrawal address.
+ *  A masternode has these keys next to its ECDSA owner and voting keys and its BLS operator key. */
+struct MnPqState {
+    //! Identifiers of the ML-DSA-65 keys, null where there is none
+    uint256 ownerKeyId;
+    uint256 votingKeyId;
+    uint256 operatorKeyId;
+    //! The one script a spend of the collateral must pay, or empty
+    CScript withdrawalScript;
+    //! The block that set operatorKeyId to the value it has, or -1 without one
+    int32_t operatorKeyHeight{-1};
+    //! The masternode lacks a key it must have at the deadline, and is selected for no new quorum
+    bool quorumExcluded{false};
+    //! The operator's BLS24-509 key: empty, or BLS24_OPERATOR_KEY_SIZE bytes
+    std::vector<uint8_t> bls24OperatorKey;
+    //! The block that first set withdrawalScript, or -1. A replacement keeps it.
+    int32_t lockSetHeight{-1};
+
+    SERIALIZE_METHODS(MnPqState, obj)
+    {
+        READWRITE(obj.ownerKeyId, obj.votingKeyId, obj.operatorKeyId, obj.withdrawalScript, obj.operatorKeyHeight,
+                  obj.quorumExcluded, LIMITED_VECTOR(obj.bls24OperatorKey, BLS24_OPERATOR_KEY_SIZE), obj.lockSetHeight);
+        SER_READ(obj, obj.ThrowIfMalformed());
+    }
+    void ThrowIfMalformed() const
+    {
+        if (withdrawalScript.empty() != (lockSetHeight == -1) || lockSetHeight < -1) {
+            throw std::ios_base::failure("withdrawal address without the height that set it, or the other way round");
+        }
+        if (!bls24OperatorKey.empty() && bls24OperatorKey.size() != BLS24_OPERATOR_KEY_SIZE) {
+            throw std::ios_base::failure("malformed BLS24-509 operator key");
+        }
+    }
+
+    [[nodiscard]] bool IsNull() const { return *this == MnPqState{}; }
+
+    [[nodiscard]] UniValue ToJson() const;
+
+    friend bool operator==(const MnPqState& a, const MnPqState& b) = default;
 };
 
 } // namespace pqmn

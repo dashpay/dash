@@ -340,6 +340,24 @@ static void PushWithdrawalAddress(UniValue& obj, const CScript& script)
     }
 }
 
+UniValue pqmn::MnPqState::ToJson() const
+{
+    UniValue obj(UniValue::VOBJ);
+    if (!ownerKeyId.IsNull()) obj.pushKV("ownerKeyId", ownerKeyId.ToString());
+    if (!votingKeyId.IsNull()) obj.pushKV("votingKeyId", votingKeyId.ToString());
+    if (!operatorKeyId.IsNull()) {
+        obj.pushKV("operatorKeyId", operatorKeyId.ToString());
+        obj.pushKV("operatorKeyHeight", operatorKeyHeight);
+    }
+    if (!bls24OperatorKey.empty()) obj.pushKV("pubKeyOperatorBls24", HexStr(bls24OperatorKey));
+    if (quorumExcluded) obj.pushKV("quorumExcluded", true);
+    if (!withdrawalScript.empty()) {
+        PushWithdrawalAddress(obj, withdrawalScript);
+        obj.pushKV("withdrawalAddressSetHeight", lockSetHeight);
+    }
+    return obj;
+}
+
 UniValue CDeterministicMNState::ToJson(MnType nType) const
 {
     UniValue obj(UniValue::VOBJ);
@@ -380,6 +398,9 @@ UniValue CDeterministicMNState::ToJson(MnType nType) const
     obj.pushKV("pubKeyOperator", OperatorKey().ToString());
     if (ExtractDestination(scriptOperatorPayout, dest)) {
         obj.pushKV("operatorPayoutAddress", EncodeDestination(dest));
+    }
+    if (!pq.IsNull()) {
+        obj.pushKV("pq", pq.ToJson());
     }
     return obj;
 }
@@ -502,6 +523,9 @@ UniValue CDeterministicMNStateDiff::ToJson(MnType nType) const
         if (!netInfoObj.empty()) {
             obj.pushKV("addresses", netInfoObj);
         }
+    }
+    if (fields & Field_pq) {
+        obj.pushKV("pq", state.pq.ToJson());
     }
     return obj;
 }
