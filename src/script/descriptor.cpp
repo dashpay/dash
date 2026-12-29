@@ -7,6 +7,7 @@
 #include <key_io.h>
 #include <policy/policy.h>
 #include <pubkey.h>
+#include <script/interpreter.h>
 #include <script/miniscript.h>
 #include <script/script.h>
 #include <script/signingprovider.h>
@@ -554,6 +555,7 @@ protected:
 public:
     DescriptorImpl(std::vector<std::unique_ptr<PubkeyProvider>> pubkeys, const std::string& name) : m_pubkey_args(std::move(pubkeys)), m_name(name), m_subdescriptor_args() {}
     DescriptorImpl(std::vector<std::unique_ptr<PubkeyProvider>> pubkeys, std::unique_ptr<DescriptorImpl> script, const std::string& name) : m_pubkey_args(std::move(pubkeys)), m_name(name), m_subdescriptor_args(Vector(std::move(script))) {}
+    DescriptorImpl(std::vector<std::unique_ptr<PubkeyProvider>> pubkeys, std::vector<std::unique_ptr<DescriptorImpl>> scripts, const std::string& name) : m_pubkey_args(std::move(pubkeys)), m_name(name), m_subdescriptor_args(std::move(scripts)) {}
 
     enum class StringType
     {
@@ -944,6 +946,53 @@ public:
     bool IsSingleType() const final { return false; }
 };
 
+/** A parsed tr(...) descriptor. */
+class TRDescriptor final : public DescriptorImpl
+{
+    std::vector<int> m_depths;
+protected:
+    std::vector<CScript> MakeScripts(const std::vector<CPubKey>& keys, Span<const CScript> scripts, FlatSigningProvider& out) const override
+    {
+        TaprootBuilder builder;
+        assert(m_depths.size() == scripts.size());
+        for (size_t pos = 0; pos < m_depths.size(); ++pos) {
+            builder.Add(m_depths[pos], scripts[pos], PQ_LEAF_VERSION);
+        }
+        if (!builder.IsComplete()) return {};
+        return Vector(GetScriptForDestination(builder.GetOutput()));
+    }
+    bool ToStringSubScriptHelper(const SigningProvider* arg, std::string& ret, const StringType type, const DescriptorCache* cache = nullptr) const override
+    {
+        if (m_depths.empty()) return true;
+        std::vector<bool> path;
+        for (size_t pos = 0; pos < m_depths.size(); ++pos) {
+            if (pos) ret += ',';
+            while ((int)path.size() <= m_depths[pos]) {
+                if (path.size()) ret += '{';
+                path.push_back(false);
+            }
+            std::string tmp;
+            if (!m_subdescriptor_args[pos]->ToStringHelper(arg, tmp, type, cache)) return false;
+            ret += tmp;
+            while (!path.empty() && path.back()) {
+                if (path.size() > 1) ret += '}';
+                path.pop_back();
+            }
+            if (!path.empty()) path.back() = true;
+        }
+        return true;
+    }
+public:
+    TRDescriptor(std::vector<std::unique_ptr<DescriptorImpl>> descs, std::vector<int> depths) :
+        DescriptorImpl({}, std::move(descs), "tr"), m_depths(std::move(depths))
+    {
+        assert(m_subdescriptor_args.size() == m_depths.size());
+    }
+    bool IsSingleType() const final { return true; }
+
+    std::optional<int64_t> ScriptSize() const override { return 1 + 1 + 32; }
+};
+
 /* We instantiate Miniscript here with a simple integer as key type.
  * The value of these key integers are an index in the
  * DescriptorImpl::m_pubkey_args vector.
@@ -1055,6 +1104,7 @@ public:
 enum class ParseScriptContext {
     TOP,     //!< Top-level context (script goes directly in scriptPubKey)
     P2SH,    //!< Inside sh() (script becomes P2SH redeemScript)
+    P2TR,    //!< Inside tr() (script leaf)
 };
 
 /**
@@ -1444,8 +1494,12 @@ bool CheckP2SHMiniscript(const miniscript::Node<uint32_t>& node, size_t n_keys, 
 std::unique_ptr<DescriptorImpl> ParseScript(uint32_t& key_exp_index, Span<const char>& sp, ParseScriptContext ctx, FlatSigningProvider& out, std::string& error)
 {
     using namespace spanparsing;
-    Assume(ctx == ParseScriptContext::TOP || ctx == ParseScriptContext::P2SH);
+    Assume(ctx == ParseScriptContext::TOP || ctx == ParseScriptContext::P2SH || ctx == ParseScriptContext::P2TR);
     auto expr = Expr(sp);
+    if (ctx == ParseScriptContext::P2TR) {
+        error = strprintf("tr(): '%s' is not a valid leaf", std::string(expr.begin(), expr.end()));
+        return nullptr;
+    }
     bool sorted_multi = false;
     if (Func("pk", expr)) {
         auto pubkey = ParsePubkey(key_exp_index, expr, ctx, out, error);
@@ -1543,6 +1597,57 @@ std::unique_ptr<DescriptorImpl> ParseScript(uint32_t& key_exp_index, Span<const 
         return std::make_unique<AddressDescriptor>(std::move(dest));
     } else if (Func("addr", expr)) {
         error = "Can only have addr() at top level";
+        return nullptr;
+    }
+    if (ctx == ParseScriptContext::TOP && Func("tr", expr)) {
+        std::vector<std::unique_ptr<DescriptorImpl>> subscripts; //!< list of script subexpressions
+        std::vector<int> depths; //!< depth in the tree of each subexpression (same length subscripts)
+        /** The path from the top of the tree to what we're currently processing.
+         * branches[i] == false: left branch in the i'th step from the top; true: right branch.
+         */
+        std::vector<bool> branches;
+        // Loop over all provided scripts. In every iteration exactly one script will be processed.
+        // Use a do-loop because we expect at least one script.
+        do {
+            // First process all open braces.
+            while (Const("{", expr)) {
+                branches.push_back(false); // new left branch
+                if (branches.size() > PQ_CONTROL_MAX_NODE_COUNT) {
+                    error = strprintf("tr() supports at most %i nesting levels", PQ_CONTROL_MAX_NODE_COUNT);
+                    return nullptr;
+                }
+            }
+            // Process the actual script expression.
+            auto sarg = Expr(expr);
+            subscripts.emplace_back(ParseScript(key_exp_index, sarg, ParseScriptContext::P2TR, out, error));
+            if (!subscripts.back()) return nullptr;
+            depths.push_back(branches.size());
+            // Process closing braces; one is expected for every right branch we were in.
+            while (branches.size() && branches.back()) {
+                if (!Const("}", expr)) {
+                    error = strprintf("tr(): expected '}' after script expression");
+                    return nullptr;
+                }
+                branches.pop_back(); // move up one level after encountering '}'
+            }
+            // If after that, we're at the end of a left branch, expect a comma.
+            if (branches.size() && !branches.back()) {
+                if (!Const(",", expr)) {
+                    error = strprintf("tr(): expected ',' after script expression");
+                    return nullptr;
+                }
+                branches.back() = true; // And now we're in a right branch.
+            }
+        } while (branches.size());
+        // After we've explored a whole tree, we must be at the end of the expression.
+        if (expr.size()) {
+            error = strprintf("tr(): expected ')' after script expression");
+            return nullptr;
+        }
+        assert(TaprootBuilder::ValidDepths(depths));
+        return std::make_unique<TRDescriptor>(std::move(subscripts), std::move(depths));
+    } else if (Func("tr", expr)) {
+        error = "Can only have tr at top level";
         return nullptr;
     }
     if (ctx == ParseScriptContext::TOP && Func("raw", expr)) {
