@@ -7,9 +7,7 @@
 #include <chainparams.h>
 #include <common/args.h>
 #include <common/url.h>
-#if defined(HAVE_CONFIG_H)
-#include <config/bitcoin-config.h>
-#endif
+#include <config/bitcoin-config.h> // IWYU pragma: keep
 
 #include <core_io.h>
 #include <httpserver.h>

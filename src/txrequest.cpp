@@ -208,6 +208,7 @@ struct ByTimeViewExtractor
     }
 };
 
+
 /** Data type for the main data structure (Announcement objects with ByPeer/ByTxHash/ByTime indexes). */
 using Index = boost::multi_index_container<
     Announcement,

@@ -88,7 +88,6 @@ set(consensus_sources
   primitives/block.cpp
   primitives/transaction.cpp
   pubkey.cpp
-  script/bitcoinconsensus.cpp
   script/interpreter.cpp
   script/script.cpp
   script/script_error.cpp
@@ -97,7 +96,6 @@ set(consensus_sources
   util/strencodings.cpp
   util/string.cpp
 )
-# Internal-only; the installable library below is the public dashconsensus.
 add_library(bitcoin_consensus STATIC EXCLUDE_FROM_ALL ${consensus_sources})
 target_link_libraries(bitcoin_consensus
   PRIVATE
@@ -109,84 +107,6 @@ target_link_libraries(bitcoin_consensus
     slhdsa
     $<TARGET_NAME_IF_EXISTS:Boost::headers>
 )
-
-# Dash still ships the public consensus library that upstream dropped in
-# bitcoin#29648, so build and install it here too. It gets its own compilation
-# of the consensus and crypto sources because the public library is built
-# without the optimised SHA-256 backends. This has to stay below add_subdirectory(crypto), which is
-# what sets crypto_base_sources and crypto_sph_sources in this scope.
-if(BUILD_CONSENSUS_LIB)
-  add_library(dashconsensus SHARED
-    ${consensus_sources}
-    ${crypto_base_sources}
-    ${crypto_sph_sources}
-    support/lockedpool.cpp
-  )
-  target_compile_definitions(dashconsensus
-    PRIVATE
-      BUILD_BITCOIN_INTERNAL
-      DISABLE_OPTIMIZED_SHA256
-      SPH_SMALL_FOOTPRINT_CUBEHASH=1
-      SPH_SMALL_FOOTPRINT_JH=1
-  )
-  target_link_libraries(dashconsensus
-    PRIVATE
-      core_interface
-      blst
-      mldsa65
-      secp256k1
-      slhdsa
-  )
-  # Releases built with Autotools installed libdashconsensus.so.0.0.0 with an
-  # .so.0 soname (libtool's 0:0:0). Keep that, otherwise consumers linked
-  # against an earlier release cannot resolve DT_NEEDED against this one.
-  set_target_properties(dashconsensus PROPERTIES VERSION 0.0.0 SOVERSION 0)
-  if(MINGW)
-    # libtool includes the ABI version in the DLL name, but not its import library.
-    set_target_properties(dashconsensus PROPERTIES RUNTIME_OUTPUT_NAME dashconsensus-0)
-  endif()
-  if(APPLE)
-    # libtool derives the Mach-O versions as (current - age + 1), so 0:0:0
-    # yields 1.0.0 where CMake would otherwise take them from the properties
-    # above and emit 0.0.0. dyld refuses a library whose compatibility version
-    # is below the one recorded in the consumer, so set them explicitly.
-    set_target_properties(dashconsensus PROPERTIES
-      MACHO_COMPATIBILITY_VERSION 1.0.0
-      MACHO_CURRENT_VERSION 1.0.0
-      MACOSX_RPATH OFF
-      INSTALL_NAME_DIR "${CMAKE_INSTALL_FULL_LIBDIR}"
-    )
-  endif()
-  install(TARGETS dashconsensus
-    LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
-    ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
-    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
-  )
-  # Automake's include_HEADERS strips the directory, installing the header
-  # flat as <includedir>/bitcoinconsensus.h, which is the layout the
-  # pkg-config file's "Cflags: -I${includedir}" expects. Match it.
-  install(FILES script/bitcoinconsensus.h
-    DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
-  )
-  set(prefix ${CMAKE_INSTALL_PREFIX})
-  set(exec_prefix "\${prefix}")
-  if(IS_ABSOLUTE "${CMAKE_INSTALL_LIBDIR}")
-    set(libdir "${CMAKE_INSTALL_LIBDIR}")
-  else()
-    set(libdir "\${exec_prefix}/${CMAKE_INSTALL_LIBDIR}")
-  endif()
-  if(IS_ABSOLUTE "${CMAKE_INSTALL_INCLUDEDIR}")
-    set(includedir "${CMAKE_INSTALL_INCLUDEDIR}")
-  else()
-    set(includedir "\${prefix}/${CMAKE_INSTALL_INCLUDEDIR}")
-  endif()
-  configure_file(${PROJECT_SOURCE_DIR}/libdashconsensus.pc.in
-    ${PROJECT_BINARY_DIR}/libdashconsensus.pc USE_SOURCE_PERMISSIONS @ONLY
-  )
-  install(FILES ${PROJECT_BINARY_DIR}/libdashconsensus.pc
-    DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig
-  )
-endif()
 
 if(WITH_ZMQ)
   add_subdirectory(zmq)

@@ -421,7 +421,6 @@ fn get_pathspecs_exclude_whitespace() -> Vec<String> {
             "contrib/verify-commits/gpg.sh",
             "src/univalue/include/univalue_escapes.h",
             "src/univalue/test/object.cpp",
-            "src/script/bitcoinconsensus.cpp",
             "test/lint/git-subtree-check.sh",
         ]
         .iter()
@@ -481,7 +480,6 @@ Please add any false positives, such as subtrees, or externally sourced files to
 
 fn lint_includes_build_config() -> LintResult {
     let config_path = "./cmake/bitcoin-config.h.in";
-    let include_directive = "#include <config/bitcoin-config.h>";
     let defines_regex = format!(
         r"^\s*(?!//).*({})",
         check_output(Command::new("grep").args(["define", "--", config_path]))
@@ -536,7 +534,11 @@ fn lint_includes_build_config() -> LintResult {
                 } else {
                     "--files-with-matches"
                 },
-                include_directive,
+                if mode {
+                    "^#include <config/bitcoin-config.h> // IWYU pragma: keep$"
+                } else {
+                    "#include <config/bitcoin-config.h>" // Catch redundant includes with and without the IWYU pragma
+                },
                 "--",
             ])
             .args(defines_files.lines())
@@ -557,6 +559,11 @@ even though bitcoin-config.h indicates that a faster feature is available and sh
 
 If you are unsure which symbol is used, you can find it with this command:
 git grep --perl-regexp '{}' -- file_name
+
+Make sure to include it with the IWYU pragma. Otherwise, IWYU may falsely instruct to remove the
+include again.
+
+#include <config/bitcoin-config.h> // IWYU pragma: keep
             "#,
             defines_regex
         ));
