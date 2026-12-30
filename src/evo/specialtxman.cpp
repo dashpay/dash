@@ -929,8 +929,8 @@ bool CSpecialTxProcessor::ApplyTxToList(const CTransaction& tx, gsl::not_null<co
 }
 
 bool CSpecialTxProcessor::FinishListForBlock(const CBlock& block, gsl::not_null<const CBlockIndex*> pindexPrev,
-                                             const CDeterministicMNList& prevList, const CDeterministicMNCPtr& payee,
-                                             bool debugLogs, CDeterministicMNList newList, BlockValidationState& state,
+                                             const CDeterministicMNCPtr& payee, bool debugLogs,
+                                             CDeterministicMNList newList, BlockValidationState& state,
                                              CDeterministicMNList& mnListRet) const
 {
     const int nHeight = pindexPrev->nHeight + 1;
@@ -1018,14 +1018,13 @@ bool CSpecialTxProcessor::RebuildListFromBlock(const CBlock& block, gsl::not_nul
         }
     }
 
-    return FinishListForBlock(block, pindexPrev, prevList, payee, debugLogs, newList, state, mnListRet);
+    return FinishListForBlock(block, pindexPrev, payee, debugLogs, newList, state, mnListRet);
 }
 
 CMNListBuilder::CMNListBuilder(const CSpecialTxProcessor& processor, const CDeterministicMNList& prevList,
                                gsl::not_null<const CBlockIndex*> pindexPrev, bool is_v24_active,
                                const CCoinsViewCache& view, bool debugLogs) :
     m_processor{&processor},
-    m_prev_list{prevList},
     m_pindex_prev{pindexPrev},
     m_is_v24_active{is_v24_active},
     m_view{&view},
@@ -1050,8 +1049,7 @@ bool CMNListBuilder::ApplyTx(const CTransaction& tx, BlockValidationState& state
 
 bool CMNListBuilder::Finish(const CBlock& block, BlockValidationState& state, CDeterministicMNList& mnListRet) const
 {
-    return m_processor->FinishListForBlock(block, m_pindex_prev, m_prev_list, m_payee, m_debug_logs, m_list, state,
-                                           mnListRet);
+    return m_processor->FinishListForBlock(block, m_pindex_prev, m_payee, m_debug_logs, m_list, state, mnListRet);
 }
 
 void CSpecialTxProcessor::UpdatedMNListTip(gsl::not_null<const CBlockIndex*> pindex) { m_dmnman.UpdatedBlockTip(pindex); }
