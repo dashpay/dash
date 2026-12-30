@@ -481,17 +481,49 @@ class OrphanHandlingTest(BitcoinTestFramework):
         tx_child = self.wallet.create_self_transfer(utxo_to_spend=tx_parent["new_utxo"])
         bad_peer = node.add_p2p_connection(PeerTxRelayer())
         honest_peer = node.add_p2p_connection(P2PInterface(wtxidrelay=False))
+        same_copy_peer = node.add_p2p_connection(PeerTxRelayer())
 
         child_txid_int = int(tx_child["txid"], 16)
+        tx_orphan_bad_wit = self.create_malleated_version(tx_child)
         honest_peer.send_and_ping(msg_inv([CInv(t=MSG_TX, h=child_txid_int)]))
+        same_copy_peer.send_and_ping(msg_inv([CInv(t=MSG_WTX, h=tx_orphan_bad_wit.wtxid_int)]))
         with node.assert_debug_log(["stored orphan tx"]):
-            bad_peer.send_and_ping(msg_witness_tx(self.create_malleated_version(tx_child)))
+            bad_peer.send_and_ping(msg_witness_tx(tx_orphan_bad_wit))
 
         self.bump_mocktime(TXREQUEST_TIME_SKIP)
         honest_peer.wait_for_getdata([child_txid_int])
+        # The copy that is held is not requested by its wtxid
+        same_copy_peer.assert_never_requested(tx_orphan_bad_wit.wtxid_int)
         honest_peer.send_and_ping(msg_tx(tx_child["tx"]))
         honest_peer.send_and_ping(msg_tx(tx_parent["tx"]))
         self.wait_until(lambda: {tx_parent["txid"], tx_child["txid"]} <= set(node.getrawmempool()))
+
+    @cleanup
+    def test_orphan_without_witness(self):
+        self.log.info("Check an orphan that came without its witness does not hide the copy with it, announced by wtxid")
+        node = self.nodes[0]
+        tx_parent = self.wallet.create_self_transfer()
+        stripped = self.wallet.create_self_transfer(utxo_to_spend=tx_parent["new_utxo"])
+        tx_with_witness = self.create_malleated_version(stripped)
+        bad_peer = node.add_p2p_connection(PeerTxRelayer())
+        honest_peer = node.add_p2p_connection(PeerTxRelayer())
+        other_peer = node.add_p2p_connection(PeerTxRelayer())
+
+        # Announced before and after the stripped copy arrives
+        honest_peer.send_and_ping(msg_inv([CInv(t=MSG_WTX, h=tx_with_witness.wtxid_int)]))
+        with node.assert_debug_log(["stored orphan tx"]):
+            bad_peer.send_and_ping(msg_tx(stripped["tx"]))
+        other_peer.send_and_ping(msg_inv([CInv(t=MSG_WTX, h=tx_with_witness.wtxid_int)]))
+
+        self.bump_mocktime(TXREQUEST_TIME_SKIP)
+        first, second = honest_peer, other_peer
+        first.wait_until(lambda: "getdata" in first.last_message or "getdata" in second.last_message)
+        if "getdata" not in first.last_message:
+            first, second = second, first
+        first.send_and_ping(msg_notfound(vec=[CInv(MSG_WTX, tx_with_witness.wtxid_int)]))
+        second.wait_for_getdata([tx_with_witness.wtxid_int])
+        with node.assert_debug_log([f"stored orphan tx {stripped['txid']} (wtxid={tx_with_witness.wtxid_int:064x})"]):
+            second.send_and_ping(msg_witness_tx(tx_with_witness))
 
     def run_test(self):
         self.wallet_p2pk = MiniWallet(self.nodes[0], mode=MiniWalletMode.RAW_P2PK)
@@ -507,6 +539,7 @@ class OrphanHandlingTest(BitcoinTestFramework):
         self.test_same_txid_orphan_of_orphan()
         self.test_orphan_txid_inv()
         self.test_orphan_keeps_other_requests()
+        self.test_orphan_without_witness()
 
 
 if __name__ == '__main__':
