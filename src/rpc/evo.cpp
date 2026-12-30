@@ -2568,24 +2568,19 @@ static RPCHelpMan bls_fromsecret()
     NONFATAL_UNREACHABLE();
 }
 
-static RPCResult OperatorKeyResult()
+static RPCResult OperatorKeyResult(bool may_warn)
 {
-    return RPCResult{RPCResult::Type::OBJ,
-                     "",
-                     "",
-                     {
-                         {RPCResult::Type::NUM, "index", "Derivation index of the key"},
-                         {RPCResult::Type::STR_HEX, "secret", "BLS secret key"},
-                         {RPCResult::Type::STR_HEX, "public", "BLS public key"},
-                         {RPCResult::Type::STR, "scheme", "BLS scheme, always basic (use bls fromsecret for legacy)"},
-                         {RPCResult::Type::ARR,
-                          "warnings",
-                          /*optional=*/true,
-                          "Why the key may have been used before",
-                          {
-                              {RPCResult::Type::STR, "", ""},
-                          }},
-                     }};
+    std::vector<RPCResult> fields{
+        {RPCResult::Type::NUM, "index", "Derivation index of the key"},
+        {RPCResult::Type::STR_HEX, "secret", "BLS secret key"},
+        {RPCResult::Type::STR_HEX, "public", "BLS public key"},
+        {RPCResult::Type::STR, "scheme", "BLS scheme, always basic (use bls fromsecret for legacy)"},
+    };
+    if (may_warn) {
+        fields.emplace_back(RPCResult::Type::ARR, "warnings", /*optional=*/true, "Why the key may have been used before",
+                            std::vector<RPCResult>{{RPCResult::Type::STR, "", ""}});
+    }
+    return RPCResult{RPCResult::Type::OBJ, "", "", std::move(fields)};
 }
 
 static UniValue OperatorKeyToJSON(uint32_t index, const CBLSSecretKey& secret)
@@ -2616,7 +2611,7 @@ static RPCHelpMan getnewoperatorkey()
         "Use getoperatorkey to read a key issued earlier.\n" +
             HELP_REQUIRING_PASSPHRASE,
         {},
-        OperatorKeyResult(),
+        OperatorKeyResult(/*may_warn=*/true),
         RPCExamples{HelpExampleCli("getnewoperatorkey", "") + HelpExampleRpc("getnewoperatorkey", "")},
         [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue {
             std::shared_ptr<CWallet> const wallet{GetWalletForJSONRPCRequest(request)};
@@ -2669,7 +2664,7 @@ static RPCHelpMan getoperatorkey()
         {
             {"index", RPCArg::Type::NUM, RPCArg::Optional::NO, "Derivation index of the key"},
         },
-        OperatorKeyResult(),
+        OperatorKeyResult(/*may_warn=*/false),
         RPCExamples{HelpExampleCli("getoperatorkey", "0") + HelpExampleRpc("getoperatorkey", "0")},
         [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue {
             std::shared_ptr<CWallet> const wallet{GetWalletForJSONRPCRequest(request)};
