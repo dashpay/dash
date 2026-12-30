@@ -470,6 +470,26 @@ class OrphanHandlingTest(BitcoinTestFramework):
         assert tx_parent["txid"] in node_mempool
         assert tx_child["txid"] in node_mempool
 
+    @cleanup
+    def test_orphan_keeps_other_requests(self):
+        self.log.info("Check an orphan with a bad witness does not drop another peer's earlier announcement of its txid")
+        node = self.nodes[0]
+        tx_parent = self.wallet.create_self_transfer()
+        tx_child = self.wallet.create_self_transfer(utxo_to_spend=tx_parent["new_utxo"])
+        bad_peer = node.add_p2p_connection(PeerTxRelayer())
+        honest_peer = node.add_p2p_connection(P2PInterface())
+
+        child_txid_int = int(tx_child["txid"], 16)
+        honest_peer.send_and_ping(msg_inv([CInv(t=MSG_TX, h=child_txid_int)]))
+        with node.assert_debug_log(["stored orphan tx"]):
+            bad_peer.send_and_ping(msg_witness_tx(self.create_malleated_version(tx_child)))
+
+        self.bump_mocktime(TXREQUEST_TIME_SKIP)
+        honest_peer.wait_for_getdata([child_txid_int])
+        honest_peer.send_and_ping(msg_tx(tx_child["tx"]))
+        honest_peer.send_and_ping(msg_tx(tx_parent["tx"]))
+        self.wait_until(lambda: {tx_parent["txid"], tx_child["txid"]} <= set(node.getrawmempool()))
+
     def run_test(self):
         self.wallet_p2pk = MiniWallet(self.nodes[0], mode=MiniWalletMode.RAW_P2PK)
         self.generate(self.wallet_p2pk, 10)
@@ -483,6 +503,7 @@ class OrphanHandlingTest(BitcoinTestFramework):
         self.test_same_txid_orphan()
         self.test_same_txid_orphan_of_orphan()
         self.test_orphan_txid_inv()
+        self.test_orphan_keeps_other_requests()
 
 
 if __name__ == '__main__':
