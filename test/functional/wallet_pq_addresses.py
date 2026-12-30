@@ -77,7 +77,7 @@ class WalletPqAddressesTest(BitcoinTestFramework):
         self.log.info("scantxoutset finds an output by its descriptor, and describes it again")
         # The sides of a branch have no order: this is the one in which they are inferred
         descriptor = descsum_create("mr({slhdsa128s(" + "22" * 32 + "),mldsa65(" + "11" * 1952 + ")})")
-        coin = node.listunspent()[0]
+        coin = node.listunspent(query_options={"minimumAmount": 2})[0]
         external = node.createrawtransaction([{"txid": coin["txid"], "vout": coin["vout"]}],
                                              {node.deriveaddresses(descriptor)[0]: coin["amount"] - 1})
         external = node.signrawtransactionwithwallet(external)["hex"]
