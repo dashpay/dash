@@ -19,12 +19,14 @@ import shutil
 
 from test_framework.blocktools import COINBASE_MATURITY
 from test_framework.descriptors import descsum_create
+from test_framework.script_util import key_to_p2pk_script
 from test_framework.test_framework import BitcoinTestFramework
 
 from test_framework.util import (
     assert_equal,
     assert_raises_rpc_error,
 )
+from test_framework.wallet_util import generate_keypair
 
 
 class BackwardsCompatibilityTest(BitcoinTestFramework):
@@ -286,6 +288,31 @@ class BackwardsCompatibilityTest(BitcoinTestFramework):
             node_v19.loadwallet("w1_v19")
             wallet = node_v19.get_wallet_rpc("w1_v19")
             assert wallet.getaddressinfo(address_18075)["solvable"]
+
+        if self.is_bdb_compiled() and self.is_sqlite_compiled():
+            self.log.info("Test that a refused migration of a v20 wallet leaves the wallet as it was")
+            # v20 files a watched P2PK script under its P2PKH address, which the wallet doesn't watch, so
+            # migration refuses the wallet. By then it has queued the watch-only transaction for removal.
+            node_v20.rpc.createwallet(wallet_name="p2pk_v20")
+            wallet = node_v20.get_wallet_rpc("p2pk_v20")
+            _, pubkey = generate_keypair()
+            wallet.importaddress(key_to_p2pk_script(pubkey).hex(), "p2pk", False)
+            # v17 was restarted above and is no longer connected
+            self.generatetodescriptor(node_miner, 1, f"pk({pubkey.hex()})", sync_fun=lambda: self.sync_blocks(self.nodes[:4]))
+            assert_equal(len(wallet.listtransactions("*", 10, 0, True)), 1)
+            wallet.unloadwallet()
+            shutil.copytree(
+                os.path.join(node_v20.wallets_path, "p2pk_v20"),
+                os.path.join(node_master_wallets_dir, "p2pk_v20")
+            )
+            node_master.loadwallet("p2pk_v20")
+            wallet = node_master.get_wallet_rpc("p2pk_v20")
+            assert_raises_rpc_error(-4, "Address book data in wallet cannot be identified to belong to migrated wallets", wallet.migratewallet)
+            assert_equal(node_master.listwallets(), ["p2pk_v20"])
+            assert_equal(wallet.getwalletinfo()["descriptors"], False)
+            assert_equal(len(wallet.listtransactions(include_watchonly=True)), 1)
+            assert not (node_master_wallets_dir / "p2pk_v20_watchonly").exists()
+            wallet.unloadwallet()
 
         # v0.17 warns on every start of a non-encrypted HD wallet
         hd_warnings = 3 if self.is_bdb_compiled() else 2

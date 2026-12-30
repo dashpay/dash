@@ -2836,7 +2836,7 @@ util::Result<void> CWallet::RemoveTxs(WalletBatch& batch, std::vector<uint256>& 
         }
 
         MarkDirty();
-    }, .on_abort={}});
+    }, .on_abort=[] {}});
 
     return {};
 }
