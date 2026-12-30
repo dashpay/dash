@@ -1465,30 +1465,37 @@ bool BlockManager::WriteUndoDataForBlock(const CBlockUndo& blockundo, BlockValid
     return true;
 }
 
-/** A record of the witnesses of a block: their entries come to less than the most weight a block may
- *  have, and its header to far less than a million bytes */
+/** A record of the witnesses of a block: the entries and the rows of its header come to less than the most weight
+ *  a block may have, since a row takes fewer bytes than its transaction does of that weight */
 static constexpr uint64_t MAX_WITNESS_RECORD_SIZE{Consensus::AdaptiveBlockSizeParams::MAX_CEILING_BYTES * WITNESS_SCALE_FACTOR + 1'000'000};
 
 namespace {
-//! A run of entries of a witness record, stored apart with its checksum
-struct WitnessPart {
-    uint64_t entries{0};
+//! A transaction in the header of a witness record: the size of its entry, 0 where it has no witness, and then
+//! nothing else is kept of it; its wtxid; and the first bytes of the hash of the entry
+struct WitnessRow {
     uint32_t bytes{0};
-    uint256 checksum;
+    uint256 wtxid;
+    uint32_t checksum{0};
 
-    SERIALIZE_METHODS(WitnessPart, obj) { READWRITE(COMPACTSIZE(obj.entries), obj.bytes, obj.checksum); }
+    SERIALIZE_METHODS(WitnessRow, obj)
+    {
+        READWRITE(COMPACTSIZE(obj.bytes));
+        if (obj.bytes > 0) READWRITE(obj.wtxid, obj.checksum);
+    }
 };
 
-//! What a witness record holds before its parts: the block hash and where each part is
+uint32_t EntryChecksum(Span<const std::byte> entry) { return ReadLE32(Hash(entry).begin()); }
+
+//! What a witness record holds before its entries: the block hash and a row for each transaction
 struct WitnessRecordHeader {
     uint256 block_hash;
-    std::vector<WitnessPart> parts;
-    //! The size field of the record: the header, its checksum and the parts
+    std::vector<WitnessRow> rows;
+    //! The size field of the record: the header, its checksum and the entries
     uint32_t size{0};
 };
 
 //! Read the header of the witness record the file is at, checked against its checksum and the size of the
-//! record. The file is then at the first part of the record.
+//! record. The file is then at the first entry of the record.
 WitnessRecordHeader ReadWitnessRecordHeader(AutoFile& file, const MessageStartChars& magic)
 {
     MessageStartChars start;
@@ -1497,59 +1504,54 @@ WitnessRecordHeader ReadWitnessRecordHeader(AutoFile& file, const MessageStartCh
     if (start != magic || header.size > MAX_WITNESS_RECORD_SIZE) throw std::ios_base::failure("no record");
     HashVerifier verifier{file};
     verifier >> header.block_hash;
-    // A part takes at least 37 bytes of the table
-    const uint64_t parts{ReadCompactSize(verifier)};
-    if (parts > header.size / 37) throw std::ios_base::failure("too many parts");
-    header.parts.resize(parts);
-    for (WitnessPart& part : header.parts) verifier >> part;
+    // A serialized transaction takes at least 60 bytes of the block
+    const uint64_t rows{ReadCompactSize(verifier)};
+    if (rows > Consensus::AdaptiveBlockSizeParams::MAX_CEILING_BYTES / 60) throw std::ios_base::failure("too many transactions");
+    header.rows.resize(rows);
+    for (WitnessRow& row : header.rows) verifier >> row;
     uint256 checksum;
     file >> checksum;
     if (checksum != verifier.GetHash()) throw std::ios_base::failure("header checksum mismatch");
-    uint64_t size{::GetSerializeSize(header.block_hash) + ::GetSerializeSize(header.parts) + uint256::size()};
-    for (const WitnessPart& part : header.parts) {
-        if (part.entries == 0 || part.bytes == 0) throw std::ios_base::failure("empty part");
-        if (part.entries > 1 && part.bytes > MAX_WITNESS_PART_BYTES) throw std::ios_base::failure("part too large");
-        size += part.bytes;
-    }
-    if (size != header.size) throw std::ios_base::failure("parts do not fill the record");
+    uint64_t size{::GetSerializeSize(header.block_hash) + ::GetSerializeSize(header.rows) + uint256::size()};
+    for (const WitnessRow& row : header.rows) size += row.bytes;
+    if (size != header.size) throw std::ios_base::failure("entries do not fill the record");
     return header;
 }
 } // namespace
 
 std::vector<std::byte> SerializeWitnessRecord(const MessageStartChars& magic, const uint256& block_hash,
-                                              const std::vector<TxWitnessEntry>& entries)
+                                              const std::vector<CTransactionRef>& txs)
 {
-    std::vector<WitnessPart> table;
-    std::vector<DataStream> parts;
-    for (const TxWitnessEntry& entry : entries) {
-        const uint64_t size{::GetSerializeSize(entry)};
-        if (table.empty() || table.back().bytes + size > MAX_WITNESS_PART_BYTES) {
-            table.emplace_back();
-            parts.emplace_back();
-        }
-        parts.back() << entry;
-        ++table.back().entries;
-        table.back().bytes += static_cast<uint32_t>(size);
+    std::vector<WitnessRow> rows;
+    DataStream entries;
+    for (const CTransactionRef& tx : txs) {
+        WitnessRow& row{rows.emplace_back()};
+        if (!tx->HasWitness()) continue;
+        TxWitnessEntry entry;
+        for (const CTxIn& in : tx->vin) entry.witnesses.push_back(in.scriptWitness);
+        const size_t start{entries.size()};
+        entries << entry;
+        row.bytes = static_cast<uint32_t>(entries.size() - start);
+        row.wtxid = tx->GetWitnessHash();
+        row.checksum = EntryChecksum(Span{entries}.subspan(start));
     }
-    for (size_t i{0}; i < parts.size(); ++i) table[i].checksum = Hash(parts[i]);
     DataStream header;
-    header << block_hash << table;
-    uint64_t size{header.size() + uint256::size()};
-    for (const DataStream& part : parts) size += part.size();
+    header << block_hash << rows;
+    const uint64_t size{header.size() + uint256::size() + entries.size()};
     DataStream record;
     record << magic << static_cast<uint32_t>(std::min(size, uint64_t{std::numeric_limits<uint32_t>::max()}));
     record.write(MakeByteSpan(header));
     record << Hash(header);
-    for (const DataStream& part : parts) record.write(MakeByteSpan(part));
+    record.write(MakeByteSpan(entries));
     return {record.begin(), record.end()};
 }
 
-bool BlockManager::WriteWitnesses(CBlockIndex& block, const std::vector<TxWitnessEntry>& entries, BlockValidationState& state)
+bool BlockManager::WriteWitnesses(CBlockIndex& block, const std::vector<CTransactionRef>& txs, BlockValidationState& state)
 {
     AssertLockHeld(::cs_main);
     if (block.nStatus & BLOCK_HAVE_WITNESSES) return true;
     if (!(block.nStatus & BLOCK_HAVE_DATA)) return state.Error("block not stored");
-    const std::vector<std::byte> record{SerializeWitnessRecord(GetParams().MessageStart(), block.GetBlockHash(), entries)};
+    const std::vector<std::byte> record{SerializeWitnessRecord(GetParams().MessageStart(), block.GetBlockHash(), txs)};
     if (record.size() > STORAGE_HEADER_BYTES + MAX_WITNESS_RECORD_SIZE) return state.Error("witness record too large");
     if (!CheckDiskSpace(m_opts.blocks_dir, record.size())) {
         return FatalError(m_opts.notifications, state, _("Disk space is too low!"));
@@ -1589,47 +1591,55 @@ bool BlockManager::WriteWitnesses(CBlockIndex& block, const std::vector<TxWitnes
     return true;
 }
 
-std::optional<std::vector<TxWitnessEntry>> BlockManager::ReadWitnesses(const FlatFilePos& pos, const uint256& block_hash, size_t first,
-                                                                       size_t count, uint64_t max_bytes) const
+std::optional<StoredWitnesses> BlockManager::ReadWitnessRecord(const FlatFilePos& pos, const uint256& block_hash,
+                                                               const std::vector<uint32_t>* indexes, uint64_t max_bytes) const
 {
     if (pos.IsNull()) return std::nullopt;
-    std::vector<TxWitnessEntry> entries;
+    StoredWitnesses stored;
     try {
-        const FlatFilePos record_pos{RecordHeaderPos(pos)};
-        AutoFile file{m_witness_file_seq.Open(record_pos, true), m_obfuscation};
+        AutoFile file{m_witness_file_seq.Open(RecordHeaderPos(pos), true), m_obfuscation};
         if (file.IsNull()) throw std::ios_base::failure("cannot open the file");
         const WitnessRecordHeader header{ReadWitnessRecordHeader(file, GetParams().MessageStart())};
         if (header.block_hash != block_hash) throw std::ios_base::failure("the record of another block");
-        // Only the parts that hold an entry of the run are read, up to the one that fills max_bytes
-        uint64_t part_pos{static_cast<uint64_t>(file.tell())}, part_first{0}, bytes{0};
-        bool full{count == 0};
-        for (const WitnessPart& part : header.parts) {
-            const uint64_t part_end{part_first + part.entries};
-            if (!full && part_end > first) {
-                file.seek(part_pos, SEEK_SET);
-                std::vector<std::byte> data(part.bytes);
-                file >> Span{data};
-                if (Hash(data) != part.checksum) throw std::ios_base::failure("checksum mismatch");
-                DataStream stream{data};
-                for (uint64_t i{part_first}; i < part_end && !full; ++i) {
-                    TxWitnessEntry entry;
-                    stream >> entry;
-                    if (i < first) continue;
-                    const uint64_t size{::GetSerializeSize(entry)};
-                    full = !entries.empty() && bytes + size > max_bytes;
-                    if (full) break;
-                    bytes += size;
-                    entries.push_back(std::move(entry));
-                    full = entries.size() == count;
+        stored.tx_count = header.rows.size();
+        int64_t entry_pos{file.tell()};
+        bool full{false};
+        for (uint32_t i{0}; i < header.rows.size(); ++i) {
+            const WitnessRow& row{header.rows[i]};
+            if (row.bytes == 0) continue;
+            stored.witnessed.push_back(i);
+            stored.wtxids.push_back(row.wtxid);
+            if (!full && (!indexes || std::ranges::binary_search(*indexes, i))) {
+                const size_t start{stored.entries.size()};
+                full = start > 0 && start + row.bytes > max_bytes;
+                if (!full) {
+                    if (file.tell() != entry_pos) file.seek(entry_pos, SEEK_SET);
+                    stored.entries.resize(start + row.bytes);
+                    const Span entry{Span{stored.entries}.subspan(start)};
+                    file.read(entry);
+                    if (EntryChecksum(entry) != row.checksum) throw std::ios_base::failure("checksum mismatch");
+                    stored.indexes.push_back(i);
                 }
-                // A part and the first entry of the next come to more than MAX_WITNESS_PART_BYTES
-                full |= max_bytes - std::min(bytes, max_bytes) <= MAX_WITNESS_PART_BYTES - std::min<uint64_t>(part.bytes, MAX_WITNESS_PART_BYTES);
             }
-            part_pos += part.bytes;
-            part_first = part_end;
+            entry_pos += row.bytes;
         }
     } catch (const std::exception& e) {
         LogError("%s: cannot read the witnesses of block %s: %s at %s\n", __func__, block_hash.ToString(), e.what(), pos.ToString());
+        return std::nullopt;
+    }
+    return stored;
+}
+
+std::optional<std::vector<TxWitnessEntry>> BlockManager::ReadWitnesses(const FlatFilePos& pos, const uint256& block_hash) const
+{
+    const auto stored{ReadWitnessRecord(pos, block_hash)};
+    if (!stored) return std::nullopt;
+    std::vector<TxWitnessEntry> entries(stored->tx_count);
+    try {
+        SpanReader reader{MakeUCharSpan(stored->entries)};
+        for (const uint32_t index : stored->indexes) reader >> entries[index];
+    } catch (const std::ios_base::failure& e) {
+        LogError("%s: cannot decode the witnesses of block %s: %s at %s\n", __func__, block_hash.ToString(), e.what(), pos.ToString());
         return std::nullopt;
     }
     return entries;
@@ -1686,10 +1696,11 @@ void BlockManager::FindWitnessRecords()
                 const WitnessRecordHeader header{ReadWitnessRecordHeader(file, GetParams().MessageStart())};
                 const uint64_t end{pos + STORAGE_HEADER_BYTES + header.size};
                 if (end > file_size) break;
-                const bool whole{std::ranges::all_of(header.parts, [&](const WitnessPart& part) {
-                    HashVerifier verifier{file};
-                    verifier.ignore(part.bytes);
-                    return verifier.GetHash() == part.checksum;
+                const bool whole{std::ranges::all_of(header.rows, [&](const WitnessRow& row) {
+                    if (row.bytes == 0) return true;
+                    std::vector<std::byte> entry(row.bytes);
+                    file.read(entry);
+                    return EntryChecksum(entry) == row.checksum;
                 })};
                 if (!whole) break;
                 LOCK(::cs_main);

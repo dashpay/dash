@@ -320,13 +320,14 @@ BOOST_FIXTURE_TEST_CASE(rescan_completes_witnesses, TestChain100Setup)
     BOOST_CHECK(!rescan()->HasWitness());
     BOOST_CHECK(!wallet.IsWalletFlagSet(WALLET_FLAG_WITNESS_TXS));
 
-    std::vector<TxWitnessEntry> entries(block.vtx.size());
-    entries[1].witnesses.resize(1);
-    entries[1].witnesses[0].stack = {{0x01, 0x02}};
+    std::vector<CTransactionRef> txs{block.vtx};
+    CMutableTransaction witnessed{*txs[1]};
+    witnessed.vin[0].scriptWitness.stack = {{0x01, 0x02}};
+    txs[1] = MakeTransactionRef(witnessed);
     BlockValidationState state;
-    BOOST_REQUIRE(WITH_LOCK(::cs_main, return m_node.chainman->m_blockman.WriteWitnesses(*tip, entries, state)));
+    BOOST_REQUIRE(WITH_LOCK(::cs_main, return m_node.chainman->m_blockman.WriteWitnesses(*tip, txs, state)));
     const CTransactionRef completed{rescan()};
-    BOOST_CHECK(completed->vin[0].scriptWitness.stack == entries[1].witnesses[0].stack);
+    BOOST_CHECK(completed->vin[0].scriptWitness.stack == witnessed.vin[0].scriptWitness.stack);
     BOOST_CHECK(wallet.IsWalletFlagSet(WALLET_FLAG_WITNESS_TXS));
 
     const auto check{[&](CWallet& checked, bool confirmed) {

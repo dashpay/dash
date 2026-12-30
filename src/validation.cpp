@@ -5800,7 +5800,7 @@ bool ChainstateManager::ProcessBlockWitnesses(const uint256& hash, const std::ve
             }
             return false;
         }
-        if (!m_blockman.WriteWitnesses(*index, entries, state)) return false;
+        if (!m_blockman.WriteWitnesses(*index, block.vtx, state)) return false;
         // Among blocks of equal work the one whose set passed the check first counts as received first, and
         // so do the blocks on it, in the order they had. The order of a chain that holds the block is settled.
         const auto holds{[&](const Chainstate* chainstate) EXCLUSIVE_LOCKS_REQUIRED(::cs_main) { return chainstate->m_chain.Contains(index); }};

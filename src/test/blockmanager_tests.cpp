@@ -356,70 +356,78 @@ BOOST_FIXTURE_TEST_CASE(blockmanager_witness_records, TestChain100Setup)
     LOCK(::cs_main);
     CBlockIndex& tip{*Assert(chainman.ActiveChain().Tip())};
     CBlockIndex& parent{*Assert(tip.pprev)};
-    const auto entries_of{[](const CBlockIndex& block, std::vector<unsigned char> item) {
-        std::vector<TxWitnessEntry> entries(block.nTx);
-        entries.back().witnesses.resize(2);
-        entries.back().witnesses[1].stack = {std::move(item), {0xd1}};
-        return entries;
+    // A transaction with one input for each witness. The record keeps nothing else of it but its wtxid
+    const auto tx_with{[](std::vector<std::vector<std::vector<unsigned char>>> stacks) {
+        CMutableTransaction tx;
+        for (auto& stack : stacks) tx.vin.emplace_back().scriptWitness.stack = std::move(stack);
+        return MakeTransactionRef(std::move(tx));
     }};
-    const auto bytes{[](const std::vector<TxWitnessEntry>& entries) {
+    const auto txs_of{[&](const CBlockIndex& block, std::vector<unsigned char> item) {
+        std::vector<CTransactionRef> txs(block.nTx, tx_with({{}}));
+        txs.back() = tx_with({{}, {std::move(item), {0xd1}}});
+        return txs;
+    }};
+    const auto entry_bytes{[](const std::vector<CTransactionRef>& txs) {
         DataStream ss;
-        ss << entries;
+        for (const auto& tx : txs) {
+            TxWitnessEntry entry;
+            if (tx->HasWitness()) {
+                for (const CTxIn& in : tx->vin) entry.witnesses.push_back(in.scriptWitness);
+            }
+            ss << entry;
+        }
         return ss.str();
     }};
-    const auto read{[&](const CBlockIndex& block, size_t first = 0, size_t count = std::numeric_limits<size_t>::max())
-                        EXCLUSIVE_LOCKS_REQUIRED(::cs_main) {
-        return blockman.ReadWitnesses(block.GetWitnessPos(), block.GetBlockHash(), first, count);
+    // The entries of all transactions of the block, as validation reads them, or "" where they cannot be read
+    const auto read{[&](const CBlockIndex& block) EXCLUSIVE_LOCKS_REQUIRED(::cs_main) {
+        DataStream ss;
+        if (const auto entries{blockman.ReadWitnesses(block.GetWitnessPos(), block.GetBlockHash())}) {
+            for (const auto& entry : *entries) ss << entry;
+        }
+        return ss.str();
     }};
     // A record for the parent, with its checksums, as the sender of a transaction can put it in a witness
     const std::vector<std::byte> forged{SerializeWitnessRecord(chainman.GetParams().MessageStart(), parent.GetBlockHash(),
-                                                               std::vector<TxWitnessEntry>(parent.nTx))};
+                                                               std::vector<CTransactionRef>(parent.nTx, tx_with({{{0x01}}})))};
     const std::string forged_record{reinterpret_cast<const char*>(forged.data()), forged.size()};
-    const std::vector<TxWitnessEntry> tip_entries{entries_of(tip, {forged_record.begin(), forged_record.end()})};
-    const std::vector<TxWitnessEntry> parent_entries{entries_of(parent, std::vector<unsigned char>(300, 2))};
-    BOOST_CHECK(!read(tip));
+    const std::vector<CTransactionRef> tip_txs{txs_of(tip, {forged_record.begin(), forged_record.end()})};
+    const std::vector<CTransactionRef> parent_txs{txs_of(parent, std::vector<unsigned char>(300, 2))};
+    BOOST_CHECK(read(tip).empty());
     const fs::path file{m_args.GetBlocksDirPath() / fs::PathFromString(strprintf("wit%05u.dat", tip.nFile))};
     std::array<std::byte, Obfuscation::KEY_SIZE> key{};
     AutoFile{fsbridge::fopen(m_args.GetBlocksDirPath() / "xor.dat", "rb")} >> key;
     const Obfuscation obfuscation{key};
 
-    // A record of two parts at the start of the file: the first three entries come to more than 4,000,000 bytes
+    // The first record of the file, of three heavy entries, a transaction without a witness and a small entry
     CBlockIndex& grandparent{*Assert(parent.pprev)};
-    const auto heavy{[](unsigned char fill) {
-        TxWitnessEntry entry;
-        entry.witnesses.resize(1);
-        entry.witnesses[0].stack = {std::vector<unsigned char>(1'500'000, fill)};
-        return entry;
-    }};
-    const std::vector<TxWitnessEntry> parts{heavy(1), heavy(2), heavy(3), entries_of(grandparent, {0x04}).back()};
+    const auto heavy{[&](unsigned char fill) { return tx_with({{std::vector<unsigned char>(1'500'000, fill)}}); }};
+    const std::vector<CTransactionRef> mixed{heavy(1), heavy(2), heavy(3), tx_with({{}}), txs_of(grandparent, {0x04}).back()};
     const uint64_t usage_without_witnesses{blockman.CalculateCurrentUsage()};
     BlockValidationState state;
-    BOOST_REQUIRE(blockman.WriteWitnesses(grandparent, parts, state));
+    BOOST_REQUIRE(blockman.WriteWitnesses(grandparent, mixed, state));
 
-    // One record a block, read whole or as a run of transactions; between the two records the start of
+    // One record a block, one after another; between the two records the start of
     // one that a crash cut short
-    BOOST_REQUIRE(blockman.WriteWitnesses(tip, tip_entries, state));
+    BOOST_REQUIRE(blockman.WriteWitnesses(tip, tip_txs, state));
     {
         AutoFile f{fsbridge::fopen(file, "rb+"), obfuscation};
         f.seek(0, SEEK_END);
         f << chainman.GetParams().MessageStart() << uint32_t{100} << parent.GetBlockHash() << uint16_t{0};
     }
-    BOOST_REQUIRE(blockman.WriteWitnesses(parent, parent_entries, state));
+    BOOST_REQUIRE(blockman.WriteWitnesses(parent, parent_txs, state));
     // What reached the witness file counts toward the disk space of -prune, the record cut short too
     BOOST_CHECK_EQUAL(blockman.CalculateCurrentUsage(), usage_without_witnesses + fs::file_size(file));
     BOOST_CHECK(tip.nStatus & BLOCK_HAVE_WITNESSES);
-    BOOST_CHECK_EQUAL(bytes(*Assert(read(tip))), bytes(tip_entries));
-    BOOST_CHECK_EQUAL(bytes(*Assert(read(parent))), bytes(parent_entries));
-    BOOST_CHECK_EQUAL(bytes(*Assert(read(tip, tip.nTx - 1, 5))), bytes({tip_entries.back()}));
-    BOOST_CHECK(Assert(read(tip, tip.nTx, 1))->empty());
+    BOOST_CHECK_EQUAL(read(tip), entry_bytes(tip_txs));
+    BOOST_CHECK_EQUAL(read(parent), entry_bytes(parent_txs));
     // a block keeps the record it has, and only a stored block gets one
     const uint64_t tip_pos{tip.nWitnessPos};
-    BOOST_CHECK(blockman.WriteWitnesses(tip, parent_entries, state));
+    BOOST_CHECK(blockman.WriteWitnesses(tip, parent_txs, state));
     BOOST_CHECK_EQUAL(tip.nWitnessPos, tip_pos);
-    BOOST_CHECK_EQUAL(bytes(*Assert(read(tip))), bytes(tip_entries));
+    BOOST_CHECK_EQUAL(read(tip), entry_bytes(tip_txs));
     CDiskBlockIndex not_stored{&parent};
     not_stored.nStatus &= ~(BLOCK_HAVE_DATA | BLOCK_HAVE_WITNESSES);
-    BOOST_CHECK(!blockman.WriteWitnesses(not_stored, parent_entries, state));
+    BOOST_CHECK(!blockman.WriteWitnesses(not_stored, parent_txs, state));
     BOOST_CHECK_EQUAL(state.GetRejectReason(), "block not stored");
     // A witness file that cannot be written is a fatal error, as for block and undo data, and the block gets no record
     CDiskBlockIndex unwritable{&parent};
@@ -431,7 +439,7 @@ BOOST_FIXTURE_TEST_CASE(blockmanager_witness_records, TestChain100Setup)
     {
         ASSERT_DEBUG_LOG("Failed to write witness data");
         BlockValidationState fatal;
-        BOOST_CHECK(!blockman.WriteWitnesses(unwritable, parent_entries, fatal));
+        BOOST_CHECK(!blockman.WriteWitnesses(unwritable, parent_txs, fatal));
         BOOST_CHECK(fatal.IsError());
     }
     BOOST_CHECK(!(unwritable.nStatus & BLOCK_HAVE_WITNESSES));
@@ -471,7 +479,7 @@ BOOST_FIXTURE_TEST_CASE(blockmanager_witness_records, TestChain100Setup)
         fs::copy_file(copy, file, fs::copy_options::overwrite_existing);
         return size;
     }};
-    const uint64_t tip_record_size{SerializeWitnessRecord(chainman.GetParams().MessageStart(), tip.GetBlockHash(), tip_entries).size()};
+    const uint64_t tip_record_size{SerializeWitnessRecord(chainman.GetParams().MessageStart(), tip.GetBlockHash(), tip_txs).size()};
     BOOST_CHECK_EQUAL(cut_at(), tip_pos - STORAGE_HEADER_BYTES + tip_record_size);
     BOOST_CHECK((tip.nStatus & BLOCK_HAVE_WITNESSES) && tip.nWitnessPos == tip_pos);
     BOOST_CHECK(!(parent.nStatus & BLOCK_HAVE_WITNESSES));
@@ -501,7 +509,7 @@ BOOST_FIXTURE_TEST_CASE(blockmanager_witness_records, TestChain100Setup)
     tip.nWitnessPos = tip_pos;
     parent.nStatus |= BLOCK_HAVE_WITNESSES;
     parent.nWitnessPos = parent_pos;
-    BOOST_CHECK_EQUAL(bytes(*Assert(read(tip))), bytes(tip_entries));
+    BOOST_CHECK_EQUAL(read(tip), entry_bytes(tip_txs));
 
     // A damaged record, or the record of another block, cannot be read, and the caller drops it
     {
@@ -511,28 +519,41 @@ BOOST_FIXTURE_TEST_CASE(blockmanager_witness_records, TestChain100Setup)
     }
     {
         ASSERT_DEBUG_LOG("cannot read the witnesses of block " + tip.GetBlockHash().ToString());
-        BOOST_CHECK(!read(tip));
+        BOOST_CHECK(read(tip).empty());
     }
     blockman.DropWitnesses(tip);
     BOOST_CHECK(!(tip.nStatus & BLOCK_HAVE_WITNESSES));
-    BOOST_CHECK(!read(tip));
+    BOOST_CHECK(read(tip).empty());
     BOOST_CHECK(!blockman.ReadWitnesses(parent.GetWitnessPos(), tip.GetBlockHash()));
-    BOOST_CHECK_EQUAL(bytes(*Assert(read(parent))), bytes(parent_entries));
+    BOOST_CHECK_EQUAL(read(parent), entry_bytes(parent_txs));
 
-    // A record in parts of at most 4,000,000 bytes of entries, each with its checksum: a run is read from the
-    // parts that hold it, as many entries as max_bytes hold and one at least, and damage to another part does
-    // not keep it from being read
-    const auto read_up_to{[&](size_t first, size_t count, uint64_t max_bytes) EXCLUSIVE_LOCKS_REQUIRED(::cs_main) {
-        return blockman.ReadWitnesses(grandparent.GetWitnessPos(), grandparent.GetBlockHash(), first, count, max_bytes);
+    // Only the entries asked for are read, as many as max_bytes hold and one at least; the wtxids are those of all
+    // transactions that have a witness
+    const auto read_some{[&](const std::vector<uint32_t>& indexes, uint64_t max_bytes) EXCLUSIVE_LOCKS_REQUIRED(::cs_main) {
+        return blockman.ReadWitnessRecord(grandparent.GetWitnessPos(), grandparent.GetBlockHash(), &indexes, max_bytes);
     }};
-    BOOST_CHECK_EQUAL(bytes(*Assert(read(grandparent))), bytes(parts));
-    BOOST_CHECK_EQUAL(bytes(*Assert(read(grandparent, 1, 2))), bytes({parts[1], parts[2]}));
-    const uint64_t two{::GetSerializeSize(parts[0]) + ::GetSerializeSize(parts[1])};
-    BOOST_CHECK_EQUAL(bytes(*Assert(read_up_to(0, 4, two))), bytes({parts[0], parts[1]}));
-    BOOST_CHECK_EQUAL(bytes(*Assert(read_up_to(0, 4, two - 1))), bytes({parts[0]}));
-    BOOST_CHECK_EQUAL(bytes(*Assert(read_up_to(1, 4, 1))), bytes({parts[1]}));
-    BOOST_CHECK_EQUAL(bytes(*Assert(read_up_to(1, 4, ::GetSerializeSize(parts[1]) + ::GetSerializeSize(parts[2])))), bytes({parts[1], parts[2]}));
-    BOOST_CHECK(Assert(read_up_to(4, 1, two))->empty());
+    const auto gives{[&](const std::optional<node::StoredWitnesses>& stored, const std::vector<uint32_t>& indexes) {
+        if (!stored) return false;
+        std::vector<CTransactionRef> txs;
+        txs.reserve(indexes.size());
+        for (const uint32_t index : indexes) txs.push_back(mixed[index]);
+        const std::vector<uint32_t> witnessed{0, 1, 2, 4};
+        std::vector<uint256> wtxids;
+        wtxids.reserve(witnessed.size());
+        for (const uint32_t index : witnessed) wtxids.push_back(mixed[index]->GetWitnessHash());
+        const std::string given{reinterpret_cast<const char*>(stored->entries.data()), stored->entries.size()};
+        return stored->indexes == indexes && given == entry_bytes(txs) && stored->witnessed == witnessed && stored->wtxids == wtxids && stored->tx_count == mixed.size();
+    }};
+    constexpr uint64_t NO_LIMIT{std::numeric_limits<uint64_t>::max()};
+    BOOST_CHECK_EQUAL(read(grandparent), entry_bytes(mixed));
+    BOOST_CHECK(gives(read_some({}, NO_LIMIT), {}));
+    BOOST_CHECK(gives(read_some({1, 4}, NO_LIMIT), {1, 4}));
+    BOOST_CHECK(gives(read_some({2, 3, 4, 5}, NO_LIMIT), {2, 4}));
+    const uint64_t two{entry_bytes({mixed[0], mixed[1]}).size()};
+    BOOST_CHECK(gives(read_some({0, 1, 4}, two), {0, 1}));
+    BOOST_CHECK(gives(read_some({0, 1, 4}, two - 1), {0}));
+    BOOST_CHECK(gives(read_some({1, 2}, 1), {1}));
+    // Damage to an entry keeps no other one from being read
     const auto flip{[&](uint64_t pos) {
         AutoFile f{fsbridge::fopen(file, "rb+"), obfuscation};
         f.seek(pos, SEEK_SET);
@@ -542,39 +563,25 @@ BOOST_FIXTURE_TEST_CASE(blockmanager_witness_records, TestChain100Setup)
         f << uint8_t(byte ^ 0xff);
     }};
     const uint64_t grandparent_pos{grandparent.nWitnessPos};
-    flip(grandparent_pos + 1000);
-    BOOST_CHECK_EQUAL(bytes(*Assert(read(grandparent, 2, 2))), bytes({parts[2], parts[3]}));
-    BOOST_CHECK(!read(grandparent, 1, 1));
-    BOOST_CHECK(!read(grandparent));
-    BOOST_CHECK_EQUAL(bytes(*Assert(read_up_to(2, 2, 1))), bytes({parts[2]}));
-    flip(grandparent_pos + 1000);
-    // nor does damage to a part after the run, also where the run ends at the bytes it may have
-    const uint64_t grandparent_end{grandparent_pos +
-                                   SerializeWitnessRecord(chainman.GetParams().MessageStart(), grandparent.GetBlockHash(), parts).size() -
-                                   STORAGE_HEADER_BYTES};
-    flip(grandparent_end - 10);
-    BOOST_CHECK_EQUAL(bytes(*Assert(read(grandparent, 0, 2))), bytes({parts[0], parts[1]}));
-    BOOST_CHECK_EQUAL(bytes(*Assert(read_up_to(0, 4, two))), bytes({parts[0], parts[1]}));
-    for (const uint64_t max_bytes : {uint64_t{::GetSerializeSize(parts[1])}, node::MAX_WITNESS_PART_BYTES - ::GetSerializeSize(parts[0])}) {
-        BOOST_CHECK_EQUAL(bytes(*Assert(read_up_to(1, 4, max_bytes))), bytes({parts[1]}));
-    }
-    BOOST_CHECK(!read(grandparent, 1, 2));
-    flip(grandparent_end - 10);
-    flip(grandparent_pos + 1000);
-    // -reindex takes a record only where every part of it is whole: the search ends at the damaged one, and
+    flip(grandparent_pos + 1'000'000);
+    BOOST_CHECK(gives(read_some({1, 2, 4}, NO_LIMIT), {1, 2, 4}));
+    BOOST_CHECK(gives(read_some({}, NO_LIMIT), {}));
+    BOOST_CHECK(!read_some({0}, NO_LIMIT));
+    BOOST_CHECK(read(grandparent).empty());
+    // -reindex takes a record only where every entry of it is whole: the search ends at the damaged one, and
     // the block index names none behind it, as it did here before
     BOOST_REQUIRE((parent.nStatus & BLOCK_HAVE_WITNESSES) && (grandparent.nStatus & BLOCK_HAVE_WITNESSES));
     BOOST_CHECK_EQUAL(cut_at(), 0U);
     BOOST_CHECK(!(grandparent.nStatus & BLOCK_HAVE_WITNESSES));
     BOOST_CHECK(!(parent.nStatus & BLOCK_HAVE_WITNESSES));
-    flip(grandparent_pos + 1000);
+    flip(grandparent_pos + 1'000'000);
     blockman.FindWitnessRecords();
     BOOST_CHECK((grandparent.nStatus & BLOCK_HAVE_WITNESSES) && grandparent.nWitnessPos == grandparent_pos);
     BOOST_CHECK(!(tip.nStatus & BLOCK_HAVE_WITNESSES));
     // so that a record written after it is found by the next one
-    BOOST_REQUIRE(blockman.WriteWitnesses(parent, parent_entries, state));
+    BOOST_REQUIRE(blockman.WriteWitnesses(parent, parent_txs, state));
     blockman.FindWitnessRecords();
-    BOOST_CHECK_EQUAL(bytes(*Assert(read(parent))), bytes(parent_entries));
+    BOOST_CHECK_EQUAL(read(parent), entry_bytes(parent_txs));
 
     // Bytes that the block manager did not write are counted once the sizes are read from the files, as on startup
     {
