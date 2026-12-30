@@ -4,7 +4,7 @@
 # file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 from contextlib import ExitStack
-from typing import List, Optional
+from typing import Optional
 from test_framework.messages import hash256, ser_string
 from test_framework.p2p import logger
 from test_framework.test_framework import (
@@ -103,7 +103,7 @@ class QuorumDataRecoveryTest(DashTestFramework):
         for node in self.nodes:
             node.syncwithvalidationinterfacequeue()
 
-    def get_member_mns(self, quorum_type, quorum_hash) -> List[Optional[MasternodeInfo]]:
+    def get_member_mns(self, quorum_type, quorum_hash) -> list[Optional[MasternodeInfo]]:
         members = self.nodes[0].quorum("info", quorum_type, quorum_hash)["members"]
         mns = []
         for member in members:
@@ -111,7 +111,7 @@ class QuorumDataRecoveryTest(DashTestFramework):
                 mns.append(self.get_mninfo(member["proTxHash"]))
         return mns
 
-    def get_subset_only_in_left(self, quorum_members_left, quorum_members_right) -> List[MasternodeInfo]:
+    def get_subset_only_in_left(self, quorum_members_left, quorum_members_right) -> list[MasternodeInfo]:
         quorum_members_subset = quorum_members_left.copy()
         for mn in list(set(quorum_members_left) & set(quorum_members_right)):
             quorum_members_subset.remove(mn)

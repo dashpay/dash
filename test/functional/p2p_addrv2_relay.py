@@ -6,8 +6,6 @@
 Test addrv2 relay
 """
 
-from typing import List
-
 from test_framework.messages import (
     CAddress,
     msg_addrv2,
@@ -23,7 +21,7 @@ from test_framework.util import assert_equal
 I2P_ADDR = "c4gfnttsuwqomiygupdqqqyy5y5emnk5c73hrfvatri67prd7vyq.b32.i2p"
 ONION_ADDR = "pg6mmjiyjmcrsslvykfwnntlaru7p5svn6y2ymmju6nubxndf4pscryd.onion"
 
-ADDRS: List[CAddress] = []
+ADDRS: list[CAddress] = []
 
 
 class AddrReceiver(P2PInterface):

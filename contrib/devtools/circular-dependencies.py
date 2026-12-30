@@ -5,7 +5,8 @@
 
 import sys
 import re
-from typing import Dict, Iterator, List, Optional, Set
+from collections.abc import Iterator
+from typing import Optional
 
 MAPPING = {
     'core_read.cpp': 'core_io.cpp',
@@ -36,8 +37,8 @@ def module_name(path):
         return path[:-4]
     return None
 
-def shortest_cycle_from(graph: Dict[str, Set[str]], start: str, limit: int) -> Optional[List[str]]:
-    paths: Dict[str, List[str]] = {start: []}
+def shortest_cycle_from(graph: dict[str, set[str]], start: str, limit: int) -> Optional[list[str]]:
+    paths: dict[str, list[str]] = {start: []}
     frontier = [start]
     for _ in range(limit):
         following = []
@@ -56,16 +57,16 @@ def shortest_cycle_from(graph: Dict[str, Set[str]], start: str, limit: int) -> O
     return None
 
 
-def find_cycles(graph: Dict[str, Set[str]]) -> Iterator[List[str]]:
+def find_cycles(graph: dict[str, set[str]]) -> Iterator[list[str]]:
     while graph:
         # Every module on a cycle has both an incoming and an outgoing edge.
-        incoming: Set[str] = set().union(*graph.values())
+        incoming: set[str] = set().union(*graph.values())
         keep = {module for module in incoming if graph[module]}
         if len(keep) != len(graph):
             graph = {module: graph[module] & keep for module in keep}
             continue
 
-        best: Optional[List[str]] = None
+        best: Optional[list[str]] = None
         for module in sorted(graph):
             limit = len(best) - 1 if best else len(graph)
             cycle = shortest_cycle_from(graph, module, limit)
@@ -80,7 +81,7 @@ def find_cycles(graph: Dict[str, Set[str]]) -> Iterator[List[str]]:
 if __name__=="__main__":
     RE = re.compile("^#include <(.*)>")
     files = dict()
-    deps: Dict[str, Set[str]] = dict()
+    deps: dict[str, set[str]] = dict()
 
     def handle_module(arg):
         module = module_name(arg)

@@ -21,7 +21,7 @@ from test_framework.test_node import TestNode
 
 from _decimal import Decimal
 from random import randint
-from typing import List, Optional
+from typing import Optional
 
 # Height at which DEPLOYMENT_V24 is activated
 V24_ACTIVATION_HEIGHT = 300
@@ -93,7 +93,7 @@ class EvoNode:
                 mn_visible = True
         return mn_visible
 
-    def set_active_state(self, test: BitcoinTestFramework, active: bool, more_extra_args: Optional[List[str]] = None):
+    def set_active_state(self, test: BitcoinTestFramework, active: bool, more_extra_args: Optional[list[str]] = None):
         assert self.mn.proTxHash and self.mn.keyOperator
         target_extra_args = self.node.extra_args.copy()
         if active:
