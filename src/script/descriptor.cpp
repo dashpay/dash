@@ -933,10 +933,10 @@ protected:
         CKeyID id = keys[0].GetID();
         out.pubkeys.emplace(id, keys[0]);
         ret.emplace_back(GetScriptForRawPubKey(keys[0])); // P2PK
+        CScript p2pkh = GetScriptForDestination(PKHash(id));
+        ret.emplace_back(p2pkh); // P2PKH
         if (keys[0].IsCompressed()) {
-            CScript p2pkh = GetScriptForDestination(PKHash(id));
             out.scripts.emplace(CScriptID(p2pkh), p2pkh);
-            ret.emplace_back(p2pkh);
             ret.emplace_back(GetScriptForDestination(ScriptHash(p2pkh))); // P2SH-P2PKH
         }
         return ret;
