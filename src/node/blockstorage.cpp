@@ -589,6 +589,10 @@ void BlockManager::PruneBlockFiles(const std::set<int>& setFilesToPrune)
 
     for (auto& entry : m_block_index) {
         CBlockIndex* pindex = &entry.second;
+        // Entries without data have nFile == 0 too, but nothing in file 0
+        if (!(pindex->nStatus & BLOCK_HAVE_MASK)) {
+            continue;
+        }
         if (setFilesToPrune.contains(pindex->nFile)) {
             pindex->nStatus &= ~BLOCK_HAVE_DATA;
             pindex->nStatus &= ~BLOCK_HAVE_UNDO;
