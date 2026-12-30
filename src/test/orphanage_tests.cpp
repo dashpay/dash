@@ -3,6 +3,10 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 #include <arith_uint256.h>
+#include <consensus/consensus.h>
+#include <consensus/validation.h>
+#include <core_memusage.h>
+#include <policy/policy.h>
 #include <primitives/transaction.h>
 #include <pubkey.h>
 #include <script/sign.h>
@@ -11,6 +15,7 @@
 #include <test/util/setup_common.h>
 #include <txorphanage.h>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <set>
@@ -264,6 +269,47 @@ BOOST_AUTO_TEST_CASE(SetCandidatesByBlock)
     CTransactionRef ref = orphanage.GetTxToReconsider(/*peer=*/-1);
     BOOST_CHECK(orphanage.HaveTx(Assert(ref)->GetWitnessHash()));
     BOOST_CHECK_EQUAL(ref->GetHash(), orphan.GetHash());
+}
+
+BOOST_AUTO_TEST_CASE(sizes_count_witnesses)
+{
+    TxOrphanageTest orphanage;
+    CMutableTransaction tx;
+    tx.vin.emplace_back(COutPoint{Txid::FromUint256(InsecureRand256()), 0});
+    tx.vout.emplace_back(1 * CENT, CScript() << OP_TRUE);
+    tx.vin[0].scriptWitness.stack = {{0x01}};
+    BOOST_CHECK(orphanage.AddTx(MakeTransactionRef(tx), /*peer=*/1));
+
+    // The weight of a transaction decides whether it is held, as for one in a block: a spend of 25 post-quantum
+    // outputs is more than MAX_STANDARD_TX_SIZE bytes, but not nearly MAX_TX_WEIGHT
+    CMutableTransaction large{tx};
+    large.vin.resize(25);
+    for (auto& txin : large.vin) txin.scriptWitness.stack.assign(1, std::vector<unsigned char>(5'300));
+    BOOST_REQUIRE_GT(::GetSerializeSize(TX_WITH_WITNESS(large)), MAX_STANDARD_TX_SIZE);
+    BOOST_CHECK(orphanage.AddTx(MakeTransactionRef(large), /*peer=*/2));
+    BOOST_CHECK_EQUAL(orphanage.EraseTx(CTransaction{large}.GetWitnessHash()), 1);
+    large.vin[0].scriptWitness.stack.emplace_back(MAX_TX_WEIGHT - GetTransactionWeight(CTransaction{large}));
+    BOOST_REQUIRE_GT(GetTransactionWeight(CTransaction{large}), MAX_TX_WEIGHT);
+    BOOST_CHECK(!orphanage.AddTx(MakeTransactionRef(large), /*peer=*/2));
+
+    // The bound evicts by the bytes with witnesses, or by the memory where that is larger
+    CMutableTransaction heavy_mtx{tx};
+    heavy_mtx.vin[0].scriptWitness.stack.assign(1, std::vector<unsigned char>(60'000));
+    const CTransactionRef heavy{MakeTransactionRef(heavy_mtx)};
+    BOOST_CHECK(orphanage.AddTx(heavy, /*peer=*/2));
+    FastRandomContext rng{/*fDeterministic=*/true};
+    orphanage.LimitOrphans(std::max(::GetSerializeSize(TX_WITH_WITNESS(*heavy)), RecursiveDynamicUsage(*heavy)), rng);
+    BOOST_CHECK_EQUAL(orphanage.CountOrphans(), 1U);
+
+    // A witness of many small items counts the memory it takes, which is far more than its bytes
+    CMutableTransaction many{tx};
+    many.vin[0].scriptWitness.stack.assign(100, std::vector<unsigned char>{0x01});
+    const CTransactionRef many_ref{MakeTransactionRef(many)};
+    BOOST_REQUIRE_GT(RecursiveDynamicUsage(*many_ref), 10 * ::GetSerializeSize(TX_WITH_WITNESS(*many_ref)));
+    orphanage.LimitOrphans(0, rng);
+    BOOST_CHECK(orphanage.AddTx(many_ref, /*peer=*/3));
+    orphanage.LimitOrphans(2 * ::GetSerializeSize(TX_WITH_WITNESS(*many_ref)), rng);
+    BOOST_CHECK_EQUAL(orphanage.CountOrphans(), 0U);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

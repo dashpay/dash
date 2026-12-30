@@ -10,7 +10,7 @@
  * network protocol versioning
  */
 
-static const int PROTOCOL_VERSION = 70243;
+static const int PROTOCOL_VERSION = 70300;
 
 //! initial proto version, to be increased after version/verack negotiation
 static const int INIT_PROTO_VERSION = 209;
@@ -74,5 +74,9 @@ static const int ASSET_UNLOCK_INV_VERSION = 70242;
 
 //! Maximum length of a protocol message was increased from 3 MiB to 9 MiB in this version
 static const int INCREASE_MAX_MESSAGE_LENGTH_VERSION = 70243;
+
+//! Transactions are sent with their witnesses to a peer that asks for them with MSG_WITNESS_FLAG (dashpay/dips#203)
+//! Versions 70244 to 70299 are left to the releases before the one that activates pqai
+static const int WITNESS_VERSION = 70300;
 
 #endif // BITCOIN_NODE_PROTOCOL_VERSION_H

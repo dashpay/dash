@@ -3,6 +3,7 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 #include <consensus/amount.h>
+#include <consensus/consensus.h>
 #include <consensus/validation.h>
 #include <net_processing.h>
 #include <node/eviction.h>
@@ -62,6 +63,10 @@ FUZZ_TARGET(txorphan, .init = initialize_orphanage)
                 auto& prevout = PickValue(fuzzed_data_provider, outpoints);
                 // try making transactions unique by setting a random nSequence, but allow duplicate transactions if they happen
                 tx_mut.vin.emplace_back(prevout, CScript{}, fuzzed_data_provider.ConsumeIntegralInRange<uint32_t>(0, CTxIn::SEQUENCE_FINAL));
+                // transactions that differ in their witnesses alone share a txid and are held apart
+                if (fuzzed_data_provider.ConsumeBool()) {
+                    tx_mut.vin.back().scriptWitness.stack.push_back({fuzzed_data_provider.ConsumeIntegral<uint8_t>()});
+                }
             }
             // output amount will not affect txorphanage
             tx_mut.vout.reserve(num_out);
@@ -107,7 +112,7 @@ FUZZ_TARGET(txorphan, .init = initialize_orphanage)
                     {
                         bool add_tx = orphanage.AddTx(tx, peer_id);
                         // if have_tx is still false, it must be too big
-                        Assert(!have_tx == (::GetSerializeSize(*tx) > MAX_STANDARD_TX_SIZE));
+                        Assert(!have_tx == (GetTransactionWeight(*tx) > MAX_TX_WEIGHT));
                         Assert(!have_tx || !add_tx);
                     }
                 },

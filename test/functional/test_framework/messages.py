@@ -74,6 +74,7 @@ MSG_QUORUM_RECOVERED_SIG = 28
 MSG_CLSIG = 29
 MSG_ISDLOCK = 31
 MSG_ASSET_UNLOCK = 34
+MSG_WITNESS_FLAG = 1 << 30
 MSG_TYPE_MASK = 0xffffffff >> 2
 
 FILTER_TYPE_BASIC = 0
@@ -216,6 +217,10 @@ def deser_uint256_vector(f):
         t = deser_uint256(f)
         r.append(t)
     return r
+
+
+def deser_string_vector(f):
+    return [deser_string(f) for _ in range(deser_compact_size(f))]
 
 
 def ser_string_vector(l):
@@ -449,6 +454,8 @@ class CInv:
         MSG_CLSIG: "ChainLock",
         MSG_ISDLOCK: "InstantSend Lock",
         MSG_ASSET_UNLOCK: "Asset Unlock",
+        MSG_TX | MSG_WITNESS_FLAG: "WitnessTx",
+        MSG_DSTX | MSG_WITNESS_FLAG: "WitnessDstx",
     }
 
     def __init__(self, t=0, h=0):
@@ -567,6 +574,10 @@ class CTxOut:
                   self.scriptPubKey.hex())
 
 
+# Coinbase, quorum commitment, hard fork signal and asset unlock: their serialization is never the extended one
+TX_TYPES_WITHOUT_WITNESS = (5, 6, 7, 9)
+
+
 class CTransaction:
     """A transaction. `wit` holds the witness stack (a list of items) of each input, or is empty. The
     serialization without witnesses is the one a block message has; the extended one, with them, is
@@ -596,12 +607,19 @@ class CTransaction:
             self.sha256 = tx.sha256
             self.hash = tx.hash
 
-    def deserialize(self, f):
+    def deserialize(self, f, allow_witness=False):
         ver32bit = int.from_bytes(f.read(4), "little", signed=True)
         self.nVersion = ver32bit & 0xffff
         self.nType = (ver32bit >> 16) & 0xffff
         self.vin = deser_vector(f, CTxIn)
+        self.wit = []
+        extended = allow_witness and not self.vin and self.nType not in TX_TYPES_WITHOUT_WITNESS
+        if extended:
+            assert_equal(f.read(1), b"\x01")
+            self.vin = deser_vector(f, CTxIn)
         self.vout = deser_vector(f, CTxOut)
+        if extended:
+            self.wit = [deser_string_vector(f) for _ in self.vin]
         self.nLockTime = int.from_bytes(f.read(4), "little")
         if self.nType != 0:
             self.vExtraPayload = deser_string(f)
@@ -2042,13 +2060,21 @@ class msg_tx:
             self.tx = tx
 
     def deserialize(self, f):
-        self.tx.deserialize(f)
+        self.tx.deserialize(f, allow_witness=True)
 
     def serialize(self):
         return self.tx.serialize()
 
     def __repr__(self):
         return "msg_tx(tx=%s)" % (repr(self.tx))
+
+
+class msg_witness_tx(msg_tx):
+    """A tx message in the extended form, with the witnesses of the transaction"""
+    __slots__ = ()
+
+    def serialize(self):
+        return self.tx.serialize_with_witness()
 
 
 class CCoinJoinBroadcastTx:

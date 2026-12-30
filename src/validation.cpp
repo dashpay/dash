@@ -352,6 +352,14 @@ static bool ContextualCheckTransaction(const CTransaction& tx, TxValidationState
     return true;
 }
 
+/** The script flags of pqai where it is active for the block after `tip`. A transaction in the mempool is
+ *  held to them beyond the flags of the tip */
+static unsigned int PqaiScriptFlagsAfter(const CBlockIndex* tip, const ChainstateManager& chainman)
+{
+    return DeploymentActiveAfter(tip, chainman, Consensus::DEPLOYMENT_PQAI) ? SCRIPT_VERIFY_WITNESS | SCRIPT_VERIFY_PQ_OUTPUTS
+                                                                            : SCRIPT_VERIFY_NONE;
+}
+
 static void LimitMempoolSize(CTxMemPool& pool, CCoinsViewCache& coins_cache)
     EXCLUSIVE_LOCKS_REQUIRED(::cs_main, pool.cs)
 {
@@ -443,6 +451,8 @@ void Chainstate::MaybeUpdateMempoolForReorg(
 
         // The transaction must be final.
         if (!CheckFinalTxAtTip(*Assert(m_chain.Tip()), tx)) return true;
+
+        if (tx.HasWitness() && !DeploymentActiveAfter(m_chain.Tip(), m_chainman, Consensus::DEPLOYMENT_PQAI)) return true;
 
         if (IsProviderTx(tx)) {
             const CBlockIndex* tip{m_chain.Tip()};
@@ -895,10 +905,21 @@ bool MemPoolAccept::PreChecks(ATMPArgs& args, Workspace& ws)
         return state.Invalid(TxValidationResult::TX_PREMATURE_SPEND, "non-final");
     }
 
-    // is it already in the memory pool?
-    if (m_pool.exists(hash)) {
+    // is it already in the memory pool? A copy with other witnesses is refused before its scripts are checked
+    if (const CTransactionRef held{m_pool.get(hash)}) {
         ::g_stats_client->inc("transactions.duplicate", 1.0f);
+        if (held->GetWitnessHash() != tx.GetWitnessHash() && !IsAssetUnlockWithStableTxid(tx)) {
+            return state.Invalid(TxValidationResult::TX_CONFLICT, "txn-same-nonwitness-data-in-mempool");
+        }
         return state.Invalid(TxValidationResult::TX_CONFLICT, "txn-already-in-mempool");
+    }
+
+    if (tx.HasWitness()) {
+        // The tip of whoever sent it may be a block ahead
+        if (!DeploymentActiveAfter(m_active_chainstate.m_chain.Tip(), m_active_chainstate.m_chainman, Consensus::DEPLOYMENT_PQAI)) {
+            return state.Invalid(TxValidationResult::TX_NOT_STANDARD, "no-witness-yet");
+        }
+        if (!CheckTransactionWitness(tx, state)) return false;
     }
 
     if (auto conflictLockOpt = m_isman ? m_isman->ConflictingISLockIfAny(tx) : std::nullopt; conflictLockOpt.has_value()) {
@@ -1017,6 +1038,14 @@ bool MemPoolAccept::PreChecks(ATMPArgs& args, Workspace& ws)
 
     assert(m_active_chainstate.m_blockman.LookupBlockIndex(m_view.GetBestBlock()) == m_active_chainstate.m_chain.Tip());
 
+    // A copy that lacks the witness of an input spent through one is not the transaction (dashpay/dips#203)
+    if (DeploymentActiveAfter(m_active_chainstate.m_chain.Tip(), m_active_chainstate.m_chainman, Consensus::DEPLOYMENT_PQAI) &&
+        std::ranges::any_of(tx.vin, [&](const CTxIn& txin) {
+            return txin.scriptWitness.IsNull() && m_view.AccessCoin(txin.prevout).out.scriptPubKey.IsPayToMerkleRoot();
+        })) {
+        return state.Invalid(TxValidationResult::TX_WITNESS_STRIPPED, "bad-witness-missing");
+    }
+
     // Only accept BIP68 sequence locked transactions that can be mined in the next
     // block; we don't want our mempool filled up with transactions that can't
     // be mined yet.
@@ -1045,7 +1074,7 @@ bool MemPoolAccept::PreChecks(ATMPArgs& args, Workspace& ws)
         return state.Invalid(TxValidationResult::TX_INPUTS_NOT_STANDARD, "bad-txns-nonstandard-inputs");
     }
 
-    unsigned int nSigOps = GetTransactionSigOpCount(tx, m_view, STANDARD_SCRIPT_VERIFY_FLAGS);
+    unsigned int nSigOps = GetTransactionSigOpCount(tx, m_view, STANDARD_SCRIPT_VERIFY_FLAGS) + GetWitnessSigOpCount(tx, m_view);
 
     // ws.m_modified_fees includes any fee deltas from PrioritiseTransaction
     ws.m_modified_fees = ws.m_base_fees;
@@ -1220,7 +1249,7 @@ bool MemPoolAccept::PolicyScriptChecks(const ATMPArgs& args, Workspace& ws)
     const CTransaction& tx = *ws.m_ptx;
     TxValidationState& state = ws.m_state;
 
-    constexpr unsigned int scriptVerifyFlags = STANDARD_SCRIPT_VERIFY_FLAGS;
+    const unsigned int scriptVerifyFlags{STANDARD_SCRIPT_VERIFY_FLAGS | PqaiScriptFlagsAfter(m_active_chainstate.m_chain.Tip(), m_active_chainstate.m_chainman)};
 
     // Check input scripts and signatures.
     // This is done last to help prevent CPU exhaustion denial-of-service attacks.
@@ -1254,7 +1283,9 @@ bool MemPoolAccept::ConsensusScriptChecks(const ATMPArgs& args, Workspace& ws)
     // There is a similar check in CreateNewBlock() to prevent creating
     // invalid blocks (using TestBlockValidity), however allowing such
     // transactions into the mempool can be exploited as a DoS attack.
-    unsigned int currentBlockScriptVerifyFlags{GetBlockScriptFlags(m_active_chainstate.m_chain.Tip(), m_active_chainstate.m_chainman)};
+    const CBlockIndex* tip{m_active_chainstate.m_chain.Tip()};
+    const unsigned int currentBlockScriptVerifyFlags{GetBlockScriptFlags(tip, m_active_chainstate.m_chainman) |
+                                                     PqaiScriptFlagsAfter(tip, m_active_chainstate.m_chainman)};
     if (!CheckInputsFromMempoolAndCache(tx, state, m_view, m_pool, currentBlockScriptVerifyFlags,
                                         ws.m_precomputed_txdata, m_active_chainstate.CoinsTip())) {
         LogPrintf("BUG! PLEASE REPORT THIS! CheckInputScripts failed against latest-block but not STANDARD flags %s, %s\n", hash.ToString(), state.ToString());
@@ -2623,9 +2654,7 @@ unsigned int GetBlockScriptFlags(const CBlockIndex* pindex, const ChainstateMana
         flags |= SCRIPT_VERIFY_NULLDUMMY;
     }
 
-    if (DeploymentActiveAfter(pindex->pprev, chainman, Consensus::DEPLOYMENT_PQAI)) {
-        flags |= SCRIPT_VERIFY_WITNESS | SCRIPT_VERIFY_PQ_OUTPUTS;
-    }
+    flags |= PqaiScriptFlagsAfter(pindex->pprev, chainman);
 
     return flags;
 }
@@ -3677,6 +3706,13 @@ bool Chainstate::DisconnectTip(BlockValidationState& state, DisconnectedBlockTra
     if (!m_blockman.ReadBlockFromDisk(block, *pindexDelete)) {
         LogError("DisconnectTip(): Failed to read block\n");
         return false;
+    }
+    // Its transactions return to the mempool with the witnesses it has
+    if (pindexDelete->nStatus & BLOCK_HAVE_WITNESSES) {
+        const auto entries{m_blockman.ReadWitnesses(pindexDelete->GetWitnessPos(), pindexDelete->GetBlockHash())};
+        if (!entries || !AttachWitnesses(block, *entries)) {
+            LogPrintf("DisconnectTip(): failed to read the witnesses of block %s, its transactions return without them\n", pindexDelete->GetBlockHash().ToString());
+        }
     }
     // Apply the block atomically to the chain state.
     const auto time_start{SteadyClock::now()};

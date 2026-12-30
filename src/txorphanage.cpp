@@ -4,13 +4,15 @@
 
 #include <txorphanage.h>
 
+#include <consensus/consensus.h>
 #include <consensus/validation.h>
+#include <core_memusage.h>
 #include <logging.h>
-#include <policy/policy.h>
 #include <primitives/transaction.h>
 #include <stats/client.h>
 #include <util/time.h>
 
+#include <algorithm>
 #include <cassert>
 
 bool TxOrphanage::AddTx(const CTransactionRef& tx, NodeId peer)
@@ -27,14 +29,16 @@ bool TxOrphanage::AddTx(const CTransactionRef& tx, NodeId peer)
     // large transaction with a missing parent then we assume
     // it will rebroadcast it later, after the parent transaction(s)
     // have been mined or received.
-    // 100 orphans, each of which is at most 100,000 bytes big is
-    // at most 10 megabytes of orphans and somewhat more byprev index (in the worst case):
-    unsigned int sz = GetSerializeSize(*tx);
-    if (sz > MAX_STANDARD_TX_SIZE)
+    // An orphan counts toward the bound of LimitOrphans by its size with its witnesses, or by its memory where that
+    // is larger: a witness of many small items takes far more memory than bytes. The bound, 10 megabytes by
+    // default, so limits the memory of the orphans, and somewhat more for the byprev index (in the worst case).
+    const unsigned int serialized{static_cast<unsigned int>(GetSerializeSize(TX_WITH_WITNESS(*tx)))};
+    if (GetTransactionWeight(*tx) > MAX_TX_WEIGHT)
     {
-        LogPrint(BCLog::TXPACKAGES, "ignoring large orphan tx (size: %u, txid: %s, wtxid: %s)\n", sz, hash.ToString(), wtxid.ToString());
+        LogPrint(BCLog::TXPACKAGES, "ignoring large orphan tx (size: %u, txid: %s, wtxid: %s)\n", serialized, hash.ToString(), wtxid.ToString());
         return false;
     }
+    const unsigned int sz{tx->HasWitness() ? std::max<unsigned int>(serialized, RecursiveDynamicUsage(*tx)) : serialized};
 
     auto ret = m_orphans.emplace(wtxid, OrphanTx{tx, peer, Now<NodeSeconds>() + ORPHAN_TX_EXPIRE_TIME, m_orphan_list.size(), sz});
     assert(ret.second);

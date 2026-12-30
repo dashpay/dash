@@ -28,6 +28,8 @@ static const int WITNESS_SCALE_FACTOR = 16;
 static const unsigned int MAX_WITNESS_ITEMS = 100;
 /** The maximum allowed weight of a transaction: that of 100,000 bytes without a witness (network rule) */
 static const unsigned int MAX_TX_WEIGHT = 100000 * WITNESS_SCALE_FACTOR;
+/** The witness bytes read for one transaction: more than a transaction within MAX_TX_WEIGHT has */
+static const unsigned int MAX_TX_WITNESS_BYTES = MAX_TX_WEIGHT;
 /** The maximum allowed size of an item of a witness and serialized size of a witness (network rules) */
 static const unsigned int MAX_WITNESS_ITEM_SIZE = 16225;
 static const unsigned int MAX_WITNESS_SIZE = 100000;
