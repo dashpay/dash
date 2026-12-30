@@ -4996,6 +4996,12 @@ BOOST_AUTO_TEST_CASE(proregtx_reusing_aliased_collateral_replaces_slot_holder)
     BOOST_REQUIRE(registered);
     BOOST_CHECK(registered->collateralOutpoint == alias);
     BOOST_CHECK(new_list.GetMNByCollateral(alias) == registered);
+
+    // Block assembly leaves such a registration out
+    CMNListBuilder builder{*Assert(setup.m_node.chainman->ActiveEvo().special_tx.get()), prev_list, tip,
+                           /*is_v24_active=*/false, view, /*debugLogs=*/false};
+    BOOST_CHECK(!builder.ApplyTx(*block.vtx[1], state));
+    BOOST_CHECK_EQUAL(state.GetRejectReason(), "protx-collateral-alias");
 }
 
 BOOST_AUTO_TEST_CASE(mn_payment_multiplicity_v24_boundary)
