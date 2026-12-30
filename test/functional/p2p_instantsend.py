@@ -13,9 +13,13 @@ from test_framework.messages import (
     CRecoveredSig,
     hash256,
     msg_isdlock,
+    msg_notfound,
     msg_qsendrecsigs,
     msg_qsigrec,
+    msg_tx,
+    msg_witness_tx,
     ser_string,
+    tx_from_hex,
 )
 from test_framework.p2p import P2PInterface
 from test_framework.test_framework import DashTestFramework
@@ -24,6 +28,7 @@ from test_framework.util import (
     assert_greater_than,
     assert_raises_rpc_error,
     create_lots_of_big_transactions,
+    force_finish_mnsync,
     gen_return_txouts,
 )
 from test_framework.wallet import MiniWallet
@@ -86,6 +91,7 @@ class InstantSendTest(DashTestFramework):
         self.test_isdlock_relayed_to_recsigs_observer()
         self.test_genesis_cycle_islock_isolated()
         self.test_cached_recsig_islock_isolated()
+        self.test_islock_asks_for_unknown_tx()
         self.test_provider_tx_not_locked()
         self.test_full_mempool_keeps_locked_txs()
 
@@ -288,6 +294,103 @@ class InstantSendTest(DashTestFramework):
         assert_equal(target.getislocks([txid])[0]["hex"], genuine.serialize().hex())
 
         target.disconnect_p2ps()
+        self.reconnect_isolated_node(self.isolated_idx, 0)
+
+    def test_islock_asks_for_unknown_tx(self):
+        self.log.info("A lock for a transaction that no peer is known to have is asked of its sender and of outbound peers that relay by wtxid")
+        controller = self.nodes[0]
+        target = self.nodes[self.isolated_idx]
+        connected = [n for i, n in enumerate(self.nodes) if i != self.isolated_idx]
+        self.isolate_node(self.isolated_idx)
+        target.setnetworkactive(True)
+        sender = target.add_p2p_connection(P2PInterface())
+        others = [target.add_p2p_connection(P2PInterface())]
+        outbound = target.add_outbound_p2p_connection(P2PInterface(), p2p_idx=0)
+        others.append(target.add_outbound_p2p_connection(P2PInterface(wtxidrelay=False), p2p_idx=1))
+        others.append(target.add_outbound_p2p_connection(P2PInterface(), p2p_idx=2, connection_type="block-relay-only"))
+
+        def locked_tx():
+            txid = controller.sendtoaddress(controller.getnewaddress(), 1)
+            self.wait_for_instantlock(txid, nodes=connected)
+            islock = msg_isdlock()
+            islock.deserialize(BytesIO(bytes.fromhex(controller.getislocks([txid])[0]["hex"])))
+            tx = tx_from_hex(controller.getrawtransaction(txid))
+            tx.rehash()
+            # The mempools were synced without the target, whose clock missed the bumps made meanwhile
+            target.setmocktime(self.mocktime)
+            return tx, islock
+
+        def asked(peer, tx):
+            return [inv for inv in peer.last_message["getdata"].inv if inv.hash == tx.sha256] if "getdata" in peer.last_message else []
+
+        def wait_for_one_of(peers, tx):
+            """One peer is asked at a time: returns it and the other one"""
+            self.wait_until(lambda: any(asked(peer, tx) for peer in peers))
+            for peer in peers:
+                peer.sync_with_ping()
+            assert_equal(sum(bool(asked(peer, tx)) for peer in peers), 1)
+            return sorted(peers, key=lambda peer: not asked(peer, tx))
+
+        def assert_not_asked(peers, tx):
+            for peer in peers:
+                peer.sync_with_ping()
+                assert_equal(asked(peer, tx), [])
+
+        def assert_locked(tx):
+            self.wait_until(lambda: target.getrawtransaction(tx.hash, True).get("instantlock"))
+
+        tx, islock = locked_tx()
+        sender.send_message(islock)
+        first, second = wait_for_one_of([sender, outbound], tx)
+        first.send_message(msg_notfound(vec=asked(first, tx)))
+        self.wait_until(lambda: asked(second, tx))
+        assert_not_asked(others, tx)
+        second.send_and_ping(msg_tx(tx))
+        assert_locked(tx)
+
+        self.log.info("A peer that sent a copy that was refused is asked first, and is not the only one asked")
+        tx, islock = locked_tx()
+        # A copy with a witness is refused before pqai is active, and not looked at again without a lock
+        copy = tx.__class__(tx)
+        copy.wit = [[b"\x01"]] * len(tx.vin)
+        refused = others[0]
+        with target.assert_debug_log(["no-witness-yet"]):
+            refused.send_and_ping(msg_witness_tx(copy))
+        with target.assert_debug_log([], unexpected_msgs=["no-witness-yet"]):
+            refused.send_and_ping(msg_witness_tx(copy))
+        sender.send_message(islock)
+        self.wait_until(lambda: asked(refused, tx))
+        assert_not_asked([sender, outbound], tx)
+        # The refusal may be one that the lock settles: the copy is looked at again
+        with target.assert_debug_log(["no-witness-yet"]):
+            refused.send_and_ping(msg_witness_tx(copy))
+        # The others are asked 2 seconds after the peer that is known to have the transaction
+        assert_not_asked([sender, outbound], tx)
+        self.bump_mocktime(1)
+        assert_not_asked([sender, outbound], tx)
+        self.bump_mocktime(1)
+        first, _ = wait_for_one_of([sender, outbound], tx)
+        assert_not_asked(others[1:], tx)
+        first.send_and_ping(msg_tx(tx))
+        assert_locked(tx)
+
+        self.log.info("A node with -blocksonly asks nobody, since it disconnects a peer that sends a transaction")
+        tx, islock = locked_tx()
+        self.restart_node(self.isolated_idx, extra_args=self.extra_args[self.isolated_idx] + ["-blocksonly"])
+        force_finish_mnsync(target)
+        peers = [target.add_p2p_connection(P2PInterface()), target.add_outbound_p2p_connection(P2PInterface(), p2p_idx=0)]
+        # Logged once the lock is processed
+        with target.assert_debug_log([f"ApplyVerificationResults -- txid={tx.hash}"], timeout=10):
+            peers[0].send_message(islock)
+        assert_not_asked(peers, tx)
+        self.bump_mocktime(2)
+        assert_not_asked(peers, tx)
+        # The lock is kept for the transaction, which a reconnect does not relay again
+        target.sendrawtransaction(tx.serialize().hex())
+        assert_locked(tx)
+
+        self.restart_node(self.isolated_idx)
+        force_finish_mnsync(target)
         self.reconnect_isolated_node(self.isolated_idx, 0)
 
     def test_provider_tx_not_locked(self):

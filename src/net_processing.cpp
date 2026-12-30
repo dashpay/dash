@@ -718,7 +718,7 @@ public:
     void PeerRelayDSQ(const CCoinJoinQueue& queue) override EXCLUSIVE_LOCKS_REQUIRED(!m_peer_mutex);
     void PeerRelayTransaction(const uint256& txid) override EXCLUSIVE_LOCKS_REQUIRED(!m_peer_mutex);
     void PeerRelayRecoveredSig(const llmq::CRecoveredSig& sig, bool proactive_relay) override EXCLUSIVE_LOCKS_REQUIRED(!m_peer_mutex);
-    void PeerAskPeersForTransaction(const uint256& txid) override
+    void PeerAskPeersForTransaction(const uint256& txid, NodeId from) override
         EXCLUSIVE_LOCKS_REQUIRED(!m_object_request_mutex, !m_peer_mutex);
     size_t PeerGetRequestedObjectCount(NodeId nodeid) const override
         EXCLUSIVE_LOCKS_REQUIRED(!m_object_request_mutex, !m_peer_mutex);
@@ -728,8 +728,11 @@ public:
 private:
     void _RelayTransaction(const uint256& txid) EXCLUSIVE_LOCKS_REQUIRED(cs_main, !m_peer_mutex);
 
-    /** Ask peers that have a transaction in their inventory to relay it to us. */
-    void AskPeersForTransaction(const uint256& txid) EXCLUSIVE_LOCKS_REQUIRED(!m_object_request_mutex, !m_peer_mutex);
+    /** Ask peers to relay a transaction to us: first those that have it in their inventory, then `from` and
+     *  outbound peers that relay by wtxid. These may have announced it by a wtxid that is not known here,
+     *  while a peer that has the txid in its inventory may have only a copy that we refuse. Peers that may not
+     *  send us transactions (see RejectIncomingTxs) are not asked. */
+    void AskPeersForTransaction(const uint256& txid, NodeId from) EXCLUSIVE_LOCKS_REQUIRED(!m_object_request_mutex, !m_peer_mutex);
 
     /** Relay inventories to peers that find it relevant */
     void RelayInvFiltered(const CInv& inv, const CTransaction& relatedTx) EXCLUSIVE_LOCKS_REQUIRED(!m_peer_mutex);
@@ -2857,7 +2860,7 @@ void PeerManagerImpl::SendPings()
     for(auto& it : m_peer_map) it.second->m_ping_queued = true;
 }
 
-void PeerManagerImpl::AskPeersForTransaction(const uint256& txid)
+void PeerManagerImpl::AskPeersForTransaction(const uint256& txid, NodeId from)
 {
     std::vector<PeerRef> peersToAsk;
     peersToAsk.reserve(4);
@@ -2874,31 +2877,47 @@ void PeerManagerImpl::AskPeersForTransaction(const uint256& txid)
             }
         }
     }
-    if (peersToAsk.empty()) {
-        return;
-    }
     bool asked{false};
     {
         LOCK(cs_main);
+        const size_t known{peersToAsk.size()};
+        {
+            size_t outbound{0};
+            READ_LOCK(m_peer_mutex);
+            for (const auto& [node_id, peer] : m_peer_map) {
+                if (peer->GetTxRelay() == nullptr || std::ranges::find(peersToAsk, peer) != peersToAsk.end()) continue;
+                const CNodeState* state{State(node_id)};
+                const bool ask_outbound{outbound < 4 && peer->m_wtxid_relay && state != nullptr && !state->m_is_inbound};
+                if (node_id != from && !ask_outbound) continue;
+                if (node_id != from) ++outbound;
+                peersToAsk.emplace_back(peer);
+            }
+        }
         const auto current_time{GetTime<std::chrono::microseconds>()};
-        // Register a fresh, preferred (undelayed) MSG_TX announcement from each peer we intend to
-        // ask, so the transaction is requested ASAP. We deliberately do not forget existing
+        // Register a fresh, preferred MSG_TX announcement from each peer we intend to ask, so the
+        // transaction is requested ASAP. Only peers that are not known to have it are delayed, and
+        // only where another peer is. We deliberately do not forget existing
         // announcements for this txid: any live candidate/request from another peer must survive as
         // a fallback, and there is nothing to "unstick" -- the tracker deletes a txid's COMPLETED
         // announcements automatically once no live one remains, so a completed entry only lingers
         // while some peer is still being tried. If a peer here already has an announcement,
         // ReceivedInv is a no-op and the existing one (in flight or queued) keeps its place.
-        for (PeerRef& peer : peersToAsk) {
+        for (size_t i{0}; i < peersToAsk.size(); ++i) {
+            const PeerRef& peer{peersToAsk[i]};
+            const auto delay{known > 0 && i >= known ? NONPREF_PEER_TX_DELAY : 0s};
             // The peer may have been disconnected (and its tracker state wiped by DisconnectedPeer)
             // after we collected it above but before we took cs_main. Registering an announcement
             // for a gone peer would leave a candidate that is never requested and could block the
             // live fallback peers, so skip it.
             if (State(peer->m_id) == nullptr) continue;
+            // A peer that may not send us transactions would be disconnected for its answer. One whose handshake is
+            // not finished is asked after it
+            if (!m_connman.ForNode(peer->m_id, CConnman::AllNodes, [this](const CNode* node) { return !node->fDisconnect && !RejectIncomingTxs(*node); })) continue;
             LogPrintf("PeerManagerImpl::%s -- txid=%s: asking other peer %d for correct TX\n", __func__,
                       txid.ToString(), peer->m_id);
 
             WITH_LOCK(m_object_request_mutex,
-                      m_object_request.ReceivedInv(peer->m_id, CInv(MSG_TX, txid), /*preferred=*/true, current_time));
+                      m_object_request.ReceivedInv(peer->m_id, CInv(MSG_TX, txid), /*preferred=*/true, current_time + delay));
             asked = true;
         }
     }
@@ -7896,9 +7915,9 @@ void PeerManagerImpl::PeerRelayTransaction(const uint256& txid)
     RelayTransaction(txid);
 }
 
-void PeerManagerImpl::PeerAskPeersForTransaction(const uint256& txid)
+void PeerManagerImpl::PeerAskPeersForTransaction(const uint256& txid, NodeId from)
 {
-    AskPeersForTransaction(txid);
+    AskPeersForTransaction(txid, from);
 }
 
 size_t PeerManagerImpl::PeerGetRequestedObjectCount(NodeId nodeid) const
