@@ -23,6 +23,7 @@ from test_framework.p2p import (
 from test_framework.test_framework import BitcoinTestFramework
 from test_framework.util import (
     assert_equal,
+    force_finish_mnsync,
 )
 from test_framework.wallet import MiniWallet
 
@@ -256,6 +257,19 @@ class TxDownloadTest(BitcoinTestFramework):
         self.bump_mocktime(TXID_RELAY_DELAY)
         peer.wait_until(lambda: peer.tx_getdata_count >= 1, timeout=1)
 
+    def test_masternode_no_delay(self):
+        self.log.info('Check that a masternode requests transactions without delay')
+        operator_key = self.nodes[0].bls('generate')['secret']
+        self.restart_node(0, extra_args=['-masternodeblsprivkey={}'.format(operator_key)])
+        # A masternode takes no inbound connections before it is synced
+        force_finish_mnsync(self.nodes[0])
+        wtxid_peer = self.nodes[0].add_p2p_connection(TestP2PConn())
+        txid_peer = self.nodes[0].add_p2p_connection(TestP2PConn(wtxidrelay=False))
+        wtxid_peer.send_message(msg_inv([CInv(t=MSG_WTX, h=0xff22ff22)]))
+        txid_peer.send_message(msg_inv([CInv(t=MSG_TX, h=0xff33ff33)]))
+        for peer in [wtxid_peer, txid_peer]:
+            peer.wait_until(lambda: peer.tx_getdata_count >= 1, timeout=1)
+
     def test_spurious_notfound(self):
         self.log.info('Check that spurious notfound is ignored')
         self.restart_node(0)
@@ -274,6 +288,7 @@ class TxDownloadTest(BitcoinTestFramework):
         self.test_preferred_inv(True)
         self.test_txid_inv_delay()
         self.test_txid_inv_delay(True)
+        self.test_masternode_no_delay()
         self.test_spurious_notfound()
 
         # Run each test against new dashd instances, as setting mocktimes has long-term effects on when

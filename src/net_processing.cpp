@@ -1931,7 +1931,7 @@ bool PeerManagerImpl::AddObjectAnnouncement(const CNode& node, const CInv& inv, 
     const bool preferred = state->fPreferredDownload;
     auto delay{0us};
     if ((inv.IsMsgTx() || inv.IsMsgWtx()) && !preferred && m_nodeman == nullptr) delay += NONPREF_PEER_TX_DELAY;
-    if (inv.IsMsgTx() && m_wtxid_relay_peers > 0) delay += TXID_RELAY_DELAY;
+    if (inv.IsMsgTx() && m_wtxid_relay_peers > 0 && m_nodeman == nullptr) delay += TXID_RELAY_DELAY;
     const bool is_llmq_lock_inv = inv.type == MSG_ISDLOCK || inv.type == MSG_CLSIG || inv.type == MSG_QUORUM_RECOVERED_SIG;
     const size_t overload_limit = is_llmq_lock_inv ? MAX_PEER_LLMQ_REQUEST_IN_FLIGHT : MAX_PEER_OBJECT_REQUEST_IN_FLIGHT;
     const bool overloaded = m_object_request.CountInFlight(node.GetId()) >= overload_limit;
