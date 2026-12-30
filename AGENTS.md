@@ -205,13 +205,13 @@ them, do not open follow-ups to add them, and do not describe a backport as
 "partial" solely because it omits them. Drop such hunks silently and mention
 the omission in one line only if the upstream commit is otherwise unclear.
 
-- SegWit's outputs, relay and options: `-blockmaxweight`, `NODE_WITNESS`,
-  wtxid-based relay (BIP 339), P2WPKH and P2WSH outputs, `wpkh()`/`wsh()`
-  descriptors, BIP 49/84 derivation paths. Witness data, its BIP 144
-  serialization, the wtxid and weight are a separate matter: Dash has them
-  (dashpay/dips#203) under upstream's names (`CScriptWitness`,
-  `scriptWitness`, `TX_WITH_WITNESS`, `GetWitnessHash`, `Wtxid`), so keep
-  those hunks when a backport touches them.
+- SegWit's outputs and options: `-blockmaxweight`, `NODE_WITNESS`, P2WPKH and
+  P2WSH outputs, `wpkh()`/`wsh()` descriptors, BIP 49/84 derivation paths.
+  Witness data, its BIP 144 serialization, the wtxid, wtxid-based relay
+  (BIP 339) and weight are a separate matter: Dash has them (dashpay/dips#203)
+  under upstream's names (`CScriptWitness`, `scriptWitness`,
+  `TX_WITH_WITNESS`, `GetWitnessHash`, `Wtxid`, `MSG_WTX`), so keep those
+  hunks when a backport touches them.
   Taproot is a separate matter too: BIP 143 signature hashing, BIP 340/341/342,
   P2TR outputs, tapscript, `tr()` descriptors, bech32m payment addresses may
   be adopted together as one future project. Until that lands, treat them as
