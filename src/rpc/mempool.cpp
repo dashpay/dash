@@ -851,7 +851,7 @@ static RPCHelpMan submitpackage()
                 {
                     {RPCResult::Type::OBJ, "txid", "transaction txid", {
                         {RPCResult::Type::STR_HEX, "txid", "The transaction hash in hex"},
-                        {RPCResult::Type::NUM, "size", /*optional=*/true, "Size of transaction in bytes"},
+                        {RPCResult::Type::NUM, "size", /*optional=*/true, "Transaction size in bytes, or sigops * -bytespersigop if that is larger"},
                         {RPCResult::Type::OBJ, "fees", /*optional=*/true, "Transaction fees", {
                             {RPCResult::Type::STR_AMOUNT, "base", "transaction fee in " + CURRENCY_UNIT},
                             {RPCResult::Type::STR_AMOUNT, "effective-feerate", /*optional=*/true, "if the transaction was not already in the mempool, the effective feerate in " + CURRENCY_UNIT + " per KvB. For example, the package feerate and/or feerate with modified fees from prioritisetransaction."},
