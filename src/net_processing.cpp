@@ -2743,7 +2743,7 @@ bool PeerManagerImpl::AlreadyHave(const CInv& inv, const uint256& txid)
                     return true;
                 }
                 return m_recent_rejects.contains(inv.hash) ||
-                       m_mempool.GetAssetUnlockByInstanceHash(inv.hash) != nullptr;
+                       m_mempool.exists(Wtxid::FromUint256(inv.hash));
             }
 
             // Never query by txid: it is possible that the transaction in the orphanage has the same
@@ -3293,21 +3293,20 @@ void PeerManagerImpl::ProcessGetBlockData(CNode& pfrom, Peer& peer, const CInv& 
 //! Determine whether or not a peer can request a transaction, and return it (or nullptr if not found or not allowed).
 CTransactionRef PeerManagerImpl::FindTxForGetData(const Peer::TxRelay& tx_relay, const CInv& inv)
 {
+    // A MSG_ASSET_UNLOCK getdata identifies a version 2 asset unlock by its instance hash, which is its wtxid
+    const bool by_wtxid{inv.IsMsgWtx() || inv.IsMsgAssetUnlock()};
     const Wtxid wtxid{Wtxid::FromUint256(inv.hash)};
     // If a tx was in the mempool prior to the last INV for this peer, permit the request.
-    auto txinfo = inv.IsMsgWtx() ? m_mempool.info_for_relay(wtxid, tx_relay.m_last_inv_sequence) :
-                                   m_mempool.info_for_relay(inv.hash, tx_relay.m_last_inv_sequence);
+    auto txinfo = by_wtxid ? m_mempool.info_for_relay(wtxid, tx_relay.m_last_inv_sequence) :
+                             m_mempool.info_for_relay(inv.hash, tx_relay.m_last_inv_sequence);
     if (!txinfo.tx) {
-        if (const auto tx = inv.IsMsgWtx() ? m_mempool.info(wtxid).tx : m_mempool.get(inv.hash)) {
+        if (const auto tx = by_wtxid ? m_mempool.info(wtxid).tx : m_mempool.get(inv.hash)) {
             // An InstantSend-locked transaction (except v2 stable-txid asset unlocks,
             // which remain on the normal trickle path) is announced alongside its ISLOCK
             // without waiting for the trickle timer, so permit serving it immediately.
             if (!IsAssetUnlockWithStableTxid(*tx) && m_isman.IsLocked(tx->GetHash())) {
                 return tx;
             }
-        } else if (const auto unlock_tx = m_mempool.GetAssetUnlockByInstanceHash(inv.hash)) {
-            // A MSG_ASSET_UNLOCK getdata identifies a version 2 asset unlock by its instance hash
-            txinfo = m_mempool.info_for_relay(unlock_tx->GetHash(), tx_relay.m_last_inv_sequence);
         }
     }
     if (txinfo.tx) {
@@ -3319,8 +3318,8 @@ CTransactionRef PeerManagerImpl::FindTxForGetData(const Peer::TxRelay& tx_relay,
         LOCK(m_most_recent_block_mutex);
         if (m_most_recent_block_txs != nullptr) {
             auto it = m_most_recent_block_txs->find(inv.hash);
-            // A MSG_WTX request is for the transaction of that wtxid, not of that txid
-            if (it != m_most_recent_block_txs->end() && (!inv.IsMsgWtx() || it->second->GetWitnessHash() == wtxid)) return it->second;
+            // A request by wtxid is for the transaction of that wtxid, not of that txid
+            if (it != m_most_recent_block_txs->end() && (!by_wtxid || it->second->GetWitnessHash() == wtxid)) return it->second;
         }
     }
 

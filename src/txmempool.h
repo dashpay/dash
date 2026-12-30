@@ -432,9 +432,6 @@ private:
     std::map<uint160, uint256> mapProTxPlatformNodeIDs;
     std::map<COutPoint, uint256> mapProTxCollaterals;
     std::map<uint256, int64_t /* expiry height */> mapAssetUnlockExpiry; // tx hash -> height (version 1 only)
-    /** Instance hash (see CTransaction::GetWitnessHash) -> txid of version 2+ asset unlocks.
-     *  Relay identifies the re-signed instances of one withdrawal by instance hash. */
-    std::map<uint256, uint256> m_asset_unlock_instances GUARDED_BY(cs);
     /** Withdrawal index -> txid of every asset unlock in the pool (any version). Instances of one
      *  withdrawal signed under different versions have different txids, so this is a multimap. */
     std::multimap<uint64_t, uint256> m_asset_unlock_indexes GUARDED_BY(cs);
@@ -823,8 +820,6 @@ public:
     std::vector<CTxMemPoolEntryRef> entryAll() const EXCLUSIVE_LOCKS_REQUIRED(cs);
     std::vector<TxMempoolInfo> infoAll() const;
 
-    /** Get the transaction holding this version 2 asset unlock instance hash, if any. */
-    CTransactionRef GetAssetUnlockByInstanceHash(const uint256& instance_hash) const;
     /** Txids of the asset unlocks in the pool claiming this withdrawal index. */
     std::vector<uint256> GetAssetUnlockTxidsByIndex(uint64_t index) const EXCLUSIVE_LOCKS_REQUIRED(cs);
     /** Sum of the withdrawal amounts of every asset unlock in the pool. When it does not exceed
