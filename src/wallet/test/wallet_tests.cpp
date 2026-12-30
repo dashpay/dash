@@ -862,7 +862,7 @@ public:
         CTransactionRef tx;
         CCoinControl dummy;
         {
-            auto res = CreateTransaction(*wallet, {recipient}, RANDOM_CHANGE_POSITION, dummy);
+            auto res = CreateTransaction(*wallet, {recipient}, /*change_pos=*/std::nullopt, dummy);
             BOOST_CHECK(res);
             tx = res->tx;
         }
@@ -1058,7 +1058,7 @@ BOOST_FIXTURE_TEST_CASE(create_asset_lock_transaction, AssetLockTestingSetup)
     const auto default_version{CreateTransaction(*wallet,
                                                  {CRecipient{PKHash{registration_pubkey.value}, credit_amount,
                                                              /*fSubtractFeeFromAmount=*/false, /*fPlatformTransfer=*/true}},
-                                                 RANDOM_CHANGE_POSITION, CCoinControl{}, /*sign=*/true)};
+                                                 std::nullopt, CCoinControl{}, /*sign=*/true)};
     BOOST_REQUIRE(!default_version);
     BOOST_CHECK(util::ErrorString(default_version).original.find("assetlocktx-version-2") != std::string::npos);
     BOOST_CHECK(util::ErrorString(default_version).original.find("-acceptnonstdtxn=1") != std::string::npos);
@@ -1572,17 +1572,17 @@ public:
 
     bool CreateTransaction(const std::vector<std::pair<CAmount, bool>>& vecEntries, bool fCreateShouldSucceed = true, ChangeTest changeTest = ChangeTest::Skip)
     {
-        return CreateTransaction(vecEntries, {}, RANDOM_CHANGE_POSITION, fCreateShouldSucceed, changeTest);
+        return CreateTransaction(vecEntries, {}, std::nullopt, fCreateShouldSucceed, changeTest);
     }
     bool CreateTransaction(const std::vector<std::pair<CAmount, bool>>& vecEntries, std::string strErrorExpected, bool fCreateShouldSucceed = true, ChangeTest changeTest = ChangeTest::Skip)
     {
-        return CreateTransaction(vecEntries, strErrorExpected, RANDOM_CHANGE_POSITION, fCreateShouldSucceed, changeTest);
+        return CreateTransaction(vecEntries, strErrorExpected, std::nullopt, fCreateShouldSucceed, changeTest);
     }
 
-    bool CreateTransaction(const std::vector<std::pair<CAmount, bool>>& vecEntries, std::string strErrorExpected, int nChangePosRequest = RANDOM_CHANGE_POSITION, bool fCreateShouldSucceed = true, ChangeTest changeTest = ChangeTest::Skip)
+    bool CreateTransaction(const std::vector<std::pair<CAmount, bool>>& vecEntries, std::string strErrorExpected, std::optional<unsigned int> nChangePosRequest = std::nullopt, bool fCreateShouldSucceed = true, ChangeTest changeTest = ChangeTest::Skip)
     {
         CTransactionRef tx;
-        int nChangePos = nChangePosRequest;
+        std::optional<unsigned int> nChangePos = nChangePosRequest;
         bilingual_str strError;
 
         bool fCreationSucceeded{false};
@@ -1616,18 +1616,18 @@ public:
         }
         // Verify there is no change output if there wasn't any expected
         bool fChangeTestPassed = changeTest == ChangeTest::Skip ||
-                                 (changeTest == ChangeTest::ChangeExpected && nChangePos != RANDOM_CHANGE_POSITION) ||
-                                 (changeTest == ChangeTest::NoChangeExpected && nChangePos == RANDOM_CHANGE_POSITION);
+                                 (changeTest == ChangeTest::ChangeExpected && nChangePos.has_value()) ||
+                                 (changeTest == ChangeTest::NoChangeExpected && !nChangePos.has_value());
         BOOST_CHECK(fChangeTestPassed);
         if (!fChangeTestPassed) {
             return false;
         }
         // Verify the change is at the requested position if there was a request
-        if (nChangePosRequest != RANDOM_CHANGE_POSITION && !CheckEqual(nChangePosRequest, nChangePos)) {
+        if (nChangePosRequest && (!nChangePos || !CheckEqual(*nChangePosRequest, *nChangePos))) {
             return false;
         }
         // Verify the number of requested outputs does match the resulting outputs
-        return CheckEqual(vecEntries.size(), tx->vout.size() - (nChangePos != RANDOM_CHANGE_POSITION ? 1 : 0));
+        return CheckEqual(vecEntries.size(), tx->vout.size() - (nChangePos.has_value() ? 1 : 0));
     }
 
     std::vector<CRecipient> GetRecipients(const std::vector<std::pair<CAmount, bool>>& vecEntries)
@@ -1644,7 +1644,7 @@ public:
     std::vector<COutPoint> GetCoins(const std::vector<std::pair<CAmount, bool>>& vecEntries)
     {
         CTransactionRef tx;
-        int nChangePosRet{RANDOM_CHANGE_POSITION};
+        std::optional<unsigned int> nChangePosRet;
         CCoinControl coinControl;
         {
             auto res = wallet::CreateTransaction(*wallet, GetRecipients(vecEntries), nChangePosRet, coinControl);
@@ -1669,7 +1669,7 @@ public:
         std::vector<COutPoint> vecOutpoints;
         size_t n;
         for (n = 0; n < tx->vout.size(); ++n) {
-            if (nChangePosRet != RANDOM_CHANGE_POSITION && int(n) == nChangePosRet) {
+            if (nChangePosRet && n == *nChangePosRet) {
                 // Skip the change output to only return the requested coins
                 continue;
             }
@@ -1982,11 +1982,11 @@ BOOST_FIXTURE_TEST_CASE(select_coins_grouped_by_addresses, ListCoinsTestingSetup
     // Create two conflicting transactions, add one to the wallet and mine the other one.
     CCoinControl dummy;
     auto ret1 = CreateTransaction(*wallet, {CRecipient{PubKeyDestination{{}}, 2 * COIN, true /* subtract fee */}},
-                                  RANDOM_CHANGE_POSITION, dummy);
+                                  std::nullopt, dummy);
     BOOST_CHECK(ret1);
     const auto& txr1 = ret1->tx;
     auto ret2 = CreateTransaction(*wallet, {CRecipient{PubKeyDestination{{}}, 1 * COIN, true /* subtract fee */}},
-                                  RANDOM_CHANGE_POSITION, dummy);
+                                  std::nullopt, dummy);
     BOOST_CHECK(ret2);
     const auto& txr2 = ret2->tx;
     wallet->CommitTransaction(txr1, {}, {});
@@ -2071,7 +2071,7 @@ BOOST_FIXTURE_TEST_CASE(MempoolRemovalInvalidatesAnonymizableTally, ListCoinsTes
     // towards the anonymizable tally and that tally is cacheable.
     auto created{CreateTransaction(*wallet, {CRecipient{*dest, 1 * COIN,
                                                         /*fSubtractFeeFromAmount=*/false}},
-                                   RANDOM_CHANGE_POSITION, CCoinControl{})};
+                                   std::nullopt, CCoinControl{})};
     BOOST_REQUIRE(created);
     const CTransactionRef tx{created->tx};
     BOOST_CHECK(wallet->AddToWallet(tx, TxStateInMempool{}));
@@ -2102,7 +2102,7 @@ BOOST_FIXTURE_TEST_CASE(AbandonedSpendReleasesItsInputs, ListCoinsTestingSetup)
     CCoinControl coin_control;
     auto created{CreateTransaction(*wallet, {CRecipient{PubKeyDestination{coinbaseKey.GetPubKey()}, 1 * COIN,
                                                         /*fSubtractFeeFromAmount=*/false}},
-                                   RANDOM_CHANGE_POSITION, coin_control)};
+                                   std::nullopt, coin_control)};
     BOOST_CHECK(created);
     const CTransactionRef tx{created->tx};
     BOOST_REQUIRE(!tx->vin.empty());
@@ -2136,7 +2136,7 @@ BOOST_FIXTURE_TEST_CASE(ConflictedDescendantReactivationReconcilesInputs, ListCo
 {
     const CScript wallet_script{GetScriptForRawPubKey(coinbaseKey.GetPubKey())};
     auto created{CreateTransaction(*wallet, {CRecipient{CNoDestination{wallet_script}, 1 * COIN, /*fSubtractFeeFromAmount=*/false}},
-                                   RANDOM_CHANGE_POSITION, CCoinControl{})};
+                                   std::nullopt, CCoinControl{})};
     BOOST_REQUIRE(created);
     const CTransactionRef parent{created->tx};
 
@@ -2144,7 +2144,7 @@ BOOST_FIXTURE_TEST_CASE(ConflictedDescendantReactivationReconcilesInputs, ListCo
     external_key.MakeNewKey(true);
     auto conflict_created{CreateTransaction(*wallet, {CRecipient{PubKeyDestination{external_key.GetPubKey()}, COIN / 4,
                                                                  /*fSubtractFeeFromAmount=*/false}},
-                                            RANDOM_CHANGE_POSITION, CCoinControl{})};
+                                            std::nullopt, CCoinControl{})};
     BOOST_REQUIRE(conflict_created);
     const CTransactionRef conflict{conflict_created->tx};
     BOOST_REQUIRE(parent->vin.front().prevout == conflict->vin.front().prevout);
