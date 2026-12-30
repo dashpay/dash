@@ -2568,24 +2568,19 @@ static RPCHelpMan bls_fromsecret()
     NONFATAL_UNREACHABLE();
 }
 
-static RPCResult OperatorKeyResult()
+static RPCResult OperatorKeyResult(bool may_warn)
 {
-    return RPCResult{RPCResult::Type::OBJ,
-                     "",
-                     "",
-                     {
-                         {RPCResult::Type::NUM, "index", "Derivation index of the key"},
-                         {RPCResult::Type::STR_HEX, "secret", "BLS secret key"},
-                         {RPCResult::Type::STR_HEX, "public", "BLS public key"},
-                         {RPCResult::Type::STR, "scheme", "BLS scheme, always basic (use bls fromsecret for legacy)"},
-                         {RPCResult::Type::ARR,
-                          "warnings",
-                          /*optional=*/true,
-                          "Why the key may have been used before",
-                          {
-                              {RPCResult::Type::STR, "", ""},
-                          }},
-                     }};
+    std::vector<RPCResult> fields{
+        {RPCResult::Type::NUM, "index", "Derivation index of the key"},
+        {RPCResult::Type::STR_HEX, "secret", "BLS secret key"},
+        {RPCResult::Type::STR_HEX, "public", "BLS public key"},
+        {RPCResult::Type::STR, "scheme", "BLS scheme, always basic (use bls fromsecret for legacy)"},
+    };
+    if (may_warn) {
+        fields.emplace_back(RPCResult::Type::ARR, "warnings", /*optional=*/true, "Why the key may have been used before",
+                            std::vector<RPCResult>{{RPCResult::Type::STR, "", ""}});
+    }
+    return RPCResult{RPCResult::Type::OBJ, "", "", std::move(fields)};
 }
 
 static UniValue OperatorKeyToJSON(uint32_t index, const CBLSSecretKey& secret)
@@ -2605,9 +2600,9 @@ static RPCHelpMan getnewoperatorkey()
         "\nIssues the next masternode operator key of this wallet. Unlike bls generate, the key is not random: it is\n"
         "derived from the wallet mnemonic and the wallet records that it was issued.\n"
         "Keys follow m/9'/coin'/3'/3'/index with the BLS HD scheme of the DashPay mobile wallets, so restoring\n"
-        "the mnemonic anywhere reproduces the same keys in the same order. Indexes whose key is in the masternode\n"
-        "list at the chain tip are skipped. A key that was assigned and rotated away is skipped only if a rescan\n"
-        "has seen it.\n"
+        "the mnemonic anywhere, with its mnemonic passphrase if it has one, reproduces the same keys in the same\n"
+        "order. Indexes whose key is in the masternode list at the chain tip are skipped. A key that was assigned\n"
+        "and rotated away is skipped only if a rescan has seen it.\n"
         "If a recovery phrase was used before, complete a rescanblockchain before the first getnewoperatorkey call;\n"
         "if that rescan fails or is aborted, run it again first. This is enough only if the phrase was restored into\n"
         "the wallet with a version that has getnewoperatorkey. In any other wallet, call getnewoperatorkey once and\n"
@@ -2616,7 +2611,7 @@ static RPCHelpMan getnewoperatorkey()
         "Use getoperatorkey to read a key issued earlier.\n" +
             HELP_REQUIRING_PASSPHRASE,
         {},
-        OperatorKeyResult(),
+        OperatorKeyResult(/*may_warn=*/true),
         RPCExamples{HelpExampleCli("getnewoperatorkey", "") + HelpExampleRpc("getnewoperatorkey", "")},
         [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue {
             std::shared_ptr<CWallet> const wallet{GetWalletForJSONRPCRequest(request)};
@@ -2669,7 +2664,7 @@ static RPCHelpMan getoperatorkey()
         {
             {"index", RPCArg::Type::NUM, RPCArg::Optional::NO, "Derivation index of the key"},
         },
-        OperatorKeyResult(),
+        OperatorKeyResult(/*may_warn=*/false),
         RPCExamples{HelpExampleCli("getoperatorkey", "0") + HelpExampleRpc("getoperatorkey", "0")},
         [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue {
             std::shared_ptr<CWallet> const wallet{GetWalletForJSONRPCRequest(request)};
