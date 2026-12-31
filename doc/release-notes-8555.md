@@ -9,10 +9,9 @@ testnet, devnets and regtest. RPC results such as `decodescript`,
 (`addr(dash1x…)`), and `validateaddress` describes it. Dash Core prints
 it in lower case and accepts it in all lower or all upper case.
 
-The address is defined on every network. Nothing about the validity or
-relay of transactions changes: such outputs, and inputs that spend them,
-stay non-standard. Until the spend rule of these outputs is active, such
-an output can be spent by anyone, so the wallet refuses to pay to the
+The address is defined on every network. Until the spend rule of these
+outputs is active, such an output is not relayed and can be spent by
+anyone, so the wallet refuses to pay to the
 address, as a recipient or as change (`sendtoaddress`, `sendmany`, `send`,
 `sendall`, `fundrawtransaction`, `walletcreatefundedpsbt` and the GUI),
 with "Post-quantum outputs are not active on this chain".
