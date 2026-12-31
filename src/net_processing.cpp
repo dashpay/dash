@@ -7086,7 +7086,7 @@ bool PeerManagerImpl::SendMessages(CNode* pto)
     MaybeSendAddr(*pto, *peer, current_time);
 
     std::vector<CInv> vGetData;
-    std::optional<uint256> complete_witnesses;
+    std::optional<uint256> decided_witnesses;
     {
         LOCK(cs_main);
 
@@ -7632,8 +7632,8 @@ bool PeerManagerImpl::SendMessages(CNode* pto)
             const uint256 hash{block->GetBlockHash()};
             WitnessDownload* download{AwaitedWitnesses(hash)};
             if (!download) continue;
-            if (download->Complete()) {
-                complete_witnesses = hash;
+            if (download->Complete() || download->TooLarge()) {
+                decided_witnesses = hash;
                 break;
             }
             // Only a peer that has the block is asked
@@ -7652,9 +7652,9 @@ bool PeerManagerImpl::SendMessages(CNode* pto)
                 m_witness_requests.ReceivedInv(pto->GetId(), {MSG_TX, download->wtxids[index]}, preferred, reqtime);
             }
         }
-        AskWitnesses(*pto, *peer, current_time);
+        if (!decided_witnesses) AskWitnesses(*pto, *peer, current_time);
     } // release cs_main
-    if (complete_witnesses) HandWitnesses(*complete_witnesses);
+    if (decided_witnesses) HandWitnesses(*decided_witnesses);
 
     // Handlers defer by state, so the oldest held announcement tells whether any can be requested now
     if (!peer->m_deferred_announcements.empty() && !DeferAnnouncement(peer->m_deferred_announcements.front())) {

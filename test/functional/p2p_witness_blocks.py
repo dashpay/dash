@@ -508,32 +508,45 @@ class WitnessBlocksP2PTest(BitcoinTestFramework):
             cbtx.blockSizeControl = limit << FRAC_BITS
             cbtx.blockSizeBuffer = 0
 
-        block = block_from_template(node, txs, change_cbtx=name_limit)
-        indexes = list(range(len(block.vtx) - len(txs), len(block.vtx)))
-        sender = node.add_p2p_connection(P2PInterface())
-        sender.send_and_ping(msg_block(block))
-        assert_equal(self.tip_status(block), ["valid-headers"])
-        peer = self.serving(block, answers=False)
-        self.wait_asked(peer, indexes, with_list=True)
-        peer.answer(peer.requests[0])
-        peer.send_message(msg_witnesses(block.sha256, indexes[:7], b"".join(block.vtx[i].witness_entry() for i in indexes[:7])))
-        peer.wait_until(lambda: len(peer.requests) == 3)
-        assert_equal(peer.requests[2].indexes, indexes[7:])
-        assert_equal(self.tip_status(block), ["valid-headers"])
-        with node.assert_debug_log([f"Block {block.hash} is given up", "bad-blk-length"]):
-            peer.send_message(msg_witnesses(block.sha256, indexes[7:8], block.vtx[indexes[7]].witness_entry()))
-            # the block is held against the peer that sent it
-            sender.wait_for_disconnect()
-        assert_equal(self.tip_status(block), ["invalid"])
+        # what follows the eighth witness in the message, and whether the peer is disconnected for it
+        for ending, penalised in [("nothing", False), ("an entry that is cut off", False), ("a wrong witness", True)]:
+            self.log.info(f"The witness that exceeds the limit is followed by {ending}")
+            block = block_from_template(node, txs, change_cbtx=name_limit)
+            indexes = list(range(len(block.vtx) - len(txs), len(block.vtx)))
+            entries = [block.vtx[i].witness_entry() for i in indexes]
+            sender = node.add_p2p_connection(P2PInterface())
+            sender.send_and_ping(msg_block(block))
+            assert_equal(self.tip_status(block), ["valid-headers"])
+            peer = self.serving(block, answers=False)
+            self.wait_asked(peer, indexes, with_list=True)
+            peer.answer(peer.requests[0])
+            peer.send_message(msg_witnesses(block.sha256, indexes[:7], b"".join(entries[:7])))
+            peer.wait_until(lambda: len(peer.requests) == 3)
+            assert_equal(peer.requests[2].indexes, indexes[7:])
+            assert_equal(self.tip_status(block), ["valid-headers"])
+            # next in line for what the first peer was asked for
+            other = self.serving(block, answers=False)
+            self.pass_time(0, other)
+            last = {
+                "nothing": msg_witnesses(block.sha256, indexes[7:8], entries[7]),
+                "an entry that is cut off": msg_witnesses(block.sha256, indexes[7:9], entries[7] + entries[8][:-1]),
+                "a wrong witness": msg_witnesses(block.sha256, indexes[7:9], entries[7] + self.other_witnesses(block, indexes[8:9]).vtx[indexes[8]].witness_entry()),
+            }[ending]
+            with node.assert_debug_log([f"Block {block.hash} is given up", "bad-blk-length"]):
+                peer.send_message(last)
+                # the block is held against the peer that sent it
+                sender.wait_for_disconnect()
+            assert_equal(self.tip_status(block), ["invalid"])
 
-        self.log.info("Nobody is asked for it again, the peer that gave the witnesses is not penalised, and the next block is connected")
-        other = self.serving(block, answers=False)
-        self.pass_time(RETRY + 1, peer, other)
-        assert_equal((len(peer.requests), other.requests), (3, []))
-        assert peer.is_connected
-        tip = self.generate(node, 1, sync_fun=self.no_op)[0]
-        assert_equal(node.getbestblockhash(), tip)
-        node.disconnect_p2ps()
+            # Nobody is asked for it again, the peer is penalised only for a wrong witness, and the next block is connected
+            if penalised:
+                peer.wait_for_disconnect()
+            self.pass_time(RETRY + 1, *([other] if penalised else [peer, other]))
+            assert_equal((len(peer.requests), other.requests), (3, []))
+            assert_equal(peer.is_connected, not penalised)
+            tip = self.generate(node, 1, sync_fun=self.no_op)[0]
+            assert_equal(node.getbestblockhash(), tip)
+            node.disconnect_p2ps()
 
     def compact_of(self, block):
         compact = HeaderAndShortIDs()
