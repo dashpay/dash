@@ -38,8 +38,6 @@ elif [ "$BUILD_TARGET" = "linux64_valgrind" ]; then
   source ./ci/test/00_setup_env_native_valgrind.sh
 elif [ "$BUILD_TARGET" = "mac" ]; then
   source ./ci/test/00_setup_env_mac_cross.sh
-elif [ "$BUILD_TARGET" = "s390x" ]; then
-  source ./ci/test/00_setup_env_s390x.sh
 elif [ "$BUILD_TARGET" = "win64" ]; then
   source ./ci/test/00_setup_env_win64.sh
 fi

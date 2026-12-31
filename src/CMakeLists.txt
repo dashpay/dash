@@ -104,6 +104,7 @@ target_link_libraries(bitcoin_consensus
     core_interface
     bitcoin_crypto
     blst
+    PkgConfig::dashpkc
     mldsa65
     secp256k1
     slhdsa
@@ -133,6 +134,7 @@ if(BUILD_CONSENSUS_LIB)
     PRIVATE
       core_interface
       blst
+      PkgConfig::dashpkc
       mldsa65
       secp256k1
       slhdsa
@@ -257,6 +259,7 @@ target_link_libraries(bitcoin_common
     bitcoin_util
     univalue
     blst
+    PkgConfig::dashpkc
     secp256k1
     $<TARGET_NAME_IF_EXISTS:Boost::headers>
     $<TARGET_NAME_IF_EXISTS:USDT::headers>

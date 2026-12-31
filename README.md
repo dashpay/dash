@@ -56,9 +56,7 @@ The CMake build steps, as well as build dependencies, are in [./doc/](/doc) as w
   Ubuntu, Debian, Fedora, Arch, and others
 - **macOS**: [./doc/build-osx.md](/doc/build-osx.md)
 - **Windows**: [./doc/build-windows.md](/doc/build-windows.md)
-- **OpenBSD**: [./doc/build-openbsd.md](/doc/build-openbsd.md)
 - **FreeBSD**: [./doc/build-freebsd.md](/doc/build-freebsd.md)
-- **NetBSD**: [./doc/build-netbsd.md](/doc/build-netbsd.md)
 
 Testing
 -------

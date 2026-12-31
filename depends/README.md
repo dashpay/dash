@@ -8,7 +8,7 @@ as well as [packages.md](packages.md) for how to add packages.
 
 ### Ubuntu & Debian
 
-    apt install automake bison cmake curl libtool make patch pkg-config python3 xz-utils
+    apt install automake bison cmake curl libtool llvm make patch pkg-config python3 xz-utils
 
 To build dependencies for the current arch+OS:
 
@@ -19,7 +19,8 @@ To build dependencies for the current arch+OS:
 Install Xcode Command Line Tools and Homebrew Package Manager,
 see [build-osx.md](../doc/build-osx.md).
 
-    brew install cmake make ninja
+    brew install cmake llvm make ninja
+    export PATH="$PATH:$(brew --prefix llvm)/bin"
 
 To build dependencies for the current arch+OS:
 
@@ -29,25 +30,11 @@ To build dependencies for the current arch+OS:
 
     pkg install bash cmake curl gmake pkgconf
 
+Then [install Bazel](../doc/build-freebsd.md#bazel).
+
 Skip the following packages if you don't intend to use the GUI and will build with [`NO_QT=1`](#dependency-options):
 
     pkg install bison ninja python3
-
-To build dependencies for the current arch+OS:
-
-    gmake
-
-### NetBSD
-
-    pkgin install bash gmake
-
-To build dependencies for the current arch+OS:
-
-    gmake
-
-### OpenBSD
-
-    pkg_add bash gmake gtar
 
 To build dependencies for the current arch+OS:
 
@@ -87,12 +74,11 @@ The following can be set when running make: `make FOO=bar`
 - `NO_SQLITE`: Don't download/build/cache SQLite
 - `NO_USDT`: Don't download/build/cache packages needed for enabling USDT tracepoints
 - `MULTIPROCESS`: Build libmultiprocess (experimental)
-- `PLATFORM_GUI`: build the Rust toolchain and `dash-sdk-cxx` (the Dash Platform SDK's C++ binding) needed for
+- `PLATFORM_GUI`: build `dash-sdk-cxx` (the Dash Platform SDK's C++ binding) needed for
   `-DENABLE_PLATFORM_GUI=ON` (which the toolchain file then sets unless the GUI or wallet is off); cannot be combined with `NO_QT`
   or `NO_WALLET`. Not supported in Guix or release builds (the build refuses `GUIX_ENVIRONMENT`); CI builds and
   tests it on x86_64 Linux only. Uses a pinned prebuilt Rust toolchain and protoc, except on FreeBSD,
-  which builds protoc from source. Not available for `powerpc64-linux-gnu`, NetBSD, OpenBSD, or for hosts
-  `packages/rust_stdlib.mk` has no entry for, such as `powerpc64le-linux-gnu`.
+  which builds protoc from source. Not available for `powerpc64-linux-gnu`.
 - `DEBUG`: Disable some optimizations and enable more runtime checking
 - `HOST_ID_SALT`: Optional salt to use when generating host package ids
 - `BUILD_ID_SALT`: Optional salt to use when generating build package ids
@@ -118,7 +104,6 @@ For example:
 
 Common `host-platform-triplet`s for cross compilation are:
 
-- `i686-pc-linux-gnu` for Linux x86 32 bit
 - `x86_64-pc-linux-gnu` for Linux x86 64 bit
 - `x86_64-w64-mingw32` for Win64
 - `x86_64-apple-darwin` for macOS
@@ -126,10 +111,7 @@ Common `host-platform-triplet`s for cross compilation are:
 - `arm-linux-gnueabihf` for Linux ARM 32 bit
 - `aarch64-linux-gnu` for Linux ARM 64 bit
 - `powerpc64-linux-gnu` for Linux POWER 64 bit (big endian)
-- `powerpc64le-linux-gnu` for Linux POWER 64 bit (little endian)
-- `riscv32-linux-gnu` for Linux RISC-V 32 bit
 - `riscv64-linux-gnu` for Linux RISC-V 64 bit
-- `s390x-linux-gnu` for Linux S390X
 
 The paths are automatically configured and no other options are needed.
 
@@ -146,7 +128,7 @@ For more information, see [SDK Extraction](../contrib/macdeploy/README.md#sdk-ex
 
     apt install g++-mingw-w64-x86-64-posix
 
-#### For linux (including i386, ARM) cross compilation
+#### For linux (including ARM) cross compilation
 
 Common linux dependencies:
 
@@ -162,15 +144,11 @@ For linux AARCH64 cross compilation:
 
 For linux POWER 64-bit cross compilation (there are no packages for 32-bit):
 
-    sudo apt-get install g++-powerpc64-linux-gnu binutils-powerpc64-linux-gnu g++-powerpc64le-linux-gnu binutils-powerpc64le-linux-gnu
+    sudo apt-get install g++-powerpc64-linux-gnu binutils-powerpc64-linux-gnu
 
 For linux RISC-V 64-bit cross compilation (there are no packages for 32-bit):
 
     sudo apt-get install g++-riscv64-linux-gnu binutils-riscv64-linux-gnu
-
-For linux S390X cross compilation:
-
-    sudo apt-get install g++-s390x-linux-gnu binutils-s390x-linux-gnu
 
 ### Additional targets
 

@@ -223,7 +223,7 @@ details.
   bootstrappable build.
 
   _(defaults to "x86\_64-linux-gnu arm-linux-gnueabihf aarch64-linux-gnu
-  powerpc64-linux-gnu powerpc64le-linux-gnu
+  powerpc64-linux-gnu
   x86\_64-w64-mingw32 x86\_64-apple-darwin arm64-apple-darwin")_
 
 * _**SOURCES_PATH**_

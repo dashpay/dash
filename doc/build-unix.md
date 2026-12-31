@@ -38,7 +38,7 @@ cmake -B build -DCMAKE_CXX_FLAGS="--param ggc-min-expand=1 --param ggc-min-heaps
 Build requirements:
 
 ```sh
-sudo apt-get install build-essential cmake pkg-config python3
+sudo apt-get install build-essential cmake curl llvm pkg-config python3
 ```
 
 Now, you can either build from self-compiled [depends](#dependencies) or install the required dependencies:
@@ -49,6 +49,8 @@ sudo apt-get install libbacktrace-dev libevent-dev libboost-dev libzstd-dev
 
 Note: libbacktrace-dev is available in Debian 13 (Trixie) and Ubuntu 25.04+.
 For older releases, use the /depends/README.md which includes all required libraries.
+
+dash-pkc has no system package and must be built using depends, see [dependencies.md](dependencies.md#dash-pkc).
 
 SQLite is required for the descriptor wallet:
 
@@ -113,7 +115,7 @@ pass `-DWITH_QRENCODE=OFF` to disable QR encoding.
 Build requirements:
 
 ```sh
-sudo dnf install gcc-c++ cmake make pkgconf-pkg-config python3
+sudo dnf install gcc-c++ cmake curl llvm make pkgconf-pkg-config python3
 ```
 
 Now, you can either build from self-compiled [depends](#dependencies) or install the required dependencies:
@@ -123,6 +125,8 @@ sudo dnf install libevent-devel boost-devel libzstd-devel
 ```
 
 Note: Fedora repositories do not include libbacktrace. To build Dash Core without stack trace support, configure with `-DENABLE_STACKTRACES=OFF`.
+
+dash-pkc has no system package and must be built using depends, see [dependencies.md](dependencies.md#dash-pkc).
 
 SQLite is required for the descriptor wallet:
 

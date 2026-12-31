@@ -503,6 +503,22 @@ if(ENABLE_PLATFORM_GUI)
   endif()
 endif()
 
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(dashpkc REQUIRED IMPORTED_TARGET dash-pkc++)
+include(CheckSourceCompilesWithFlags)
+check_cxx_source_compiles_with_flags("
+  #include <dashpay/pkc/bls24.hpp>
+  int main()
+  {
+    return dashpay::pkc::Bls24SecretKey::generate().has_value() ? 0 : 1;
+  }
+  " HAVE_WORKING_DASHPKC
+  LINK_LIBRARIES PkgConfig::dashpkc
+)
+if(NOT HAVE_WORKING_DASHPKC)
+  message(FATAL_ERROR "A program using dash-pkc does not link. See CMakeFiles/CMakeConfigureLog.yaml.")
+endif()
+
 include(cmake/introspection.cmake)
 
 include(cmake/ccache.cmake)
@@ -827,13 +843,8 @@ endif()
 # Relevant discussions:
 # - https://github.com/hebasto/bitcoin/pull/236#issuecomment-2183120953
 # - https://github.com/bitcoin/bitcoin/pull/30312#issuecomment-2191235833
-# NetBSD always requires runtime paths to be set for executables.
-if(CMAKE_SYSTEM_NAME STREQUAL "NetBSD")
-  set(CMAKE_INSTALL_RPATH_USE_LINK_PATH TRUE)
-else()
-  set(CMAKE_SKIP_BUILD_RPATH TRUE)
-  set(CMAKE_SKIP_INSTALL_RPATH TRUE)
-endif()
+set(CMAKE_SKIP_BUILD_RPATH TRUE)
+set(CMAKE_SKIP_INSTALL_RPATH TRUE)
 add_subdirectory(test)
 add_subdirectory(doc)
 

@@ -47,7 +47,14 @@ To install, run the following from your terminal:
 See [dependencies.md](dependencies.md) for a complete overview.
 
 ``` bash
-brew install cmake boost pkg-config libevent zstd
+brew install cmake boost pkg-config libevent llvm zstd
+```
+
+dash-pkc has no system package and must be built using depends, see [dependencies.md](dependencies.md#dash-pkc).
+This needs `llvm-ar`, which Homebrew leaves out of `PATH`:
+
+``` bash
+export PATH="$PATH:$(brew --prefix llvm)/bin"
 ```
 
 ### 4. Clone Dash repository

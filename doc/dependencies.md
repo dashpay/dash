@@ -18,8 +18,27 @@ You can find installation instructions in the `build-*.md` file for your platfor
 | --- | --- | --- | --- | --- |
 | [Boost](../depends/packages/boost.mk) | [link](https://www.boost.org/users/download/) | 1.81.0 | [1.73.0](https://github.com/bitcoin/bitcoin/pull/29066) | No |
 | [libevent](../depends/packages/libevent.mk) | [link](https://github.com/libevent/libevent/releases) | [2.1.12-stable](https://github.com/bitcoin/bitcoin/pull/21991) | [2.1.8](https://github.com/bitcoin/bitcoin/pull/24681) | No |
+| [dash-pkc](../depends/packages/dashpkc.mk) (see [below](#dash-pkc)) | [link](https://github.com/dashpay/base-sdk/releases) | 0.5.0-beta | 0.5.0-beta | No |
 | glibc | [link](https://www.gnu.org/software/libc/) | N/A | [2.31](https://github.com/bitcoin/bitcoin/pull/29987) | Yes |
 | Linux Kernel | [link](https://www.kernel.org/) | N/A | [3.17.0](https://github.com/bitcoin/bitcoin/pull/27699) | Yes |
+
+### dash-pkc
+No system packages [dash-pkc](../depends/packages/dashpkc.mk), so builds that otherwise do without depends must build it
+there:
+
+```sh
+make -C depends NO_BOOST=1 NO_LIBEVENT=1 NO_QT=1 NO_WALLET=1 NO_ZMQ=1 NO_ZSTD=1 NO_USDT=1
+export PKG_CONFIG_PATH="$PWD/depends/<host-platform-triplet>/lib/pkgconfig"
+```
+
+Depends provides Rust and Bazel, but LLVM must be installed. On FreeBSD, use `gmake` and
+[install Bazel](build-freebsd.md#bazel) as well, as Bazel publishes no binaries for it.
+
+| Build tool | Releases | Version used | Minimum required |
+| --- | --- | --- | --- |
+| [Rust](../depends/packages/native_rust.mk) | [link](https://forge.rust-lang.org/infra/other-installation-methods.html#standalone-installers) | 1.98.1 | 1.89 |
+| [Bazel](../depends/packages/native_bazel.mk) | [link](https://github.com/bazelbuild/bazel/releases) | 9.1.0 | 9.1.0 |
+| [LLVM](https://llvm.org) (`llvm-ar`, and `llvm-dlltool` for Windows) | [link](https://github.com/llvm/llvm-project/releases) | 19 | |
 
 ## Optional
 
@@ -37,12 +56,11 @@ You can find installation instructions in the `build-*.md` file for your platfor
 
 ### Dash Platform GUI (`-DENABLE_PLATFORM_GUI=ON`, depends `PLATFORM_GUI=1` only)
 `-DENABLE_PLATFORM_GUI=ON` is an opt-in developer build. Official release binaries are built without it (Guix refuses
-`PLATFORM_GUI`), and CI builds and tests it on x86_64 Linux only. Rust and protoc are pinned prebuilt binaries verified
-by SHA256, except on FreeBSD, which builds protoc from source.
+`PLATFORM_GUI`), and CI builds and tests it on x86_64 Linux only. It uses the same Rust as [dash-pkc](#dash-pkc).
+protoc is a pinned prebuilt binary verified by SHA256, except on FreeBSD, which builds it from source.
 
 | Dependency | Releases | Version used | Minimum required | Runtime |
 | --- | --- | --- | --- | --- |
-| [Rust](../depends/packages/native_rust.mk) (compiler and standard library) | [link](https://forge.rust-lang.org/infra/other-installation-methods.html#standalone-installers) | 1.98.1 | 1.98.1 | No |
 | [protoc](../depends/packages/native_protobuf.mk) (build tool) | [link](https://github.com/protocolbuffers/protobuf/releases) | 32.0 | 25.0 | No |
 | [dash-sdk-cxx](../depends/packages/platform_cxx.mk) (Dash Platform SDK C++ binding) | [link](https://github.com/dashpay/platform) | commit [fb463c2...](https://github.com/dashpay/platform/tree/fb463c282ea09adf93dd5d256fc9471969f7a46f) | | No |
 
