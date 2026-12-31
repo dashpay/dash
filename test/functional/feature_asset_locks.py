@@ -942,6 +942,12 @@ class AssetLocksTest(AssetLocksMixin, DashTestFramework):
         assert_equal(node_wallet.getrawtransaction(stable_txid, 1)['instantlock'], True)
         assert_equal(node_wallet.getrawtransaction(child_txid, 1)['instantlock'], True)
 
+        self.log.info("A block template gives the instance hash of the withdrawal as its hash to a client that names pqai, and else the txid")
+        for rules, tx_hash in (([], stable_txid), (["pqai"], unlock_b.rehash())):
+            template = node_wallet.getblocktemplate({"rules": rules})
+            entry = next(tx for tx in template["transactions"] if tx["txid"] == stable_txid)
+            assert_equal(entry["hash"], tx_hash)
+
         self.log.info("Mine the withdrawal with its child")
         tip_hash = self.generate(node, 1)[0]
         block = node_wallet.getblock(tip_hash, 2)

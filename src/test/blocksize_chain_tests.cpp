@@ -22,6 +22,7 @@
 #include <evo/specialtx.h>
 #include <evo/specialtxman.h>
 #include <flatfile.h>
+#include <interfaces/mining.h>
 #include <key.h>
 #include <masternode/payments.h>
 #include <mldsa/mldsa65.h>
@@ -1810,6 +1811,67 @@ BOOST_FIXTURE_TEST_CASE(valid_blocks_at_the_limits, PqOutputsSetup)
         BOOST_CHECK(Connect(CreateBlock({with_pad(pad)}, m_script, Chainman().ActiveChainstate())));
         BOOST_CHECK(!Unspent(tx.vin[0].prevout));
     }
+}
+
+//! A block is assembled up to its limit with witnesses, which count 1/16 of their bytes. Submitted with witnesses that
+//! make it larger than any block, it is refused, and its own witnesses are still taken.
+BOOST_FIXTURE_TEST_CASE(a_block_is_assembled_with_witnesses, PqOutputsSetup)
+{
+    MineTo(ACTIVATION_HEIGHT + 1);
+    const CScript leaf{CScript{} << OP_2DROP << OP_2DROP << OP_2DROP << OP_2DROP << ToByteVector(m_ecdsa_key.GetPubKey()) << OP_CHECKSIG};
+    constexpr uint32_t SPENDS{30};
+    std::pair<COutPoint, CAmount> coin{m_coins[0]};
+    const CMutableTransaction paid{Pay(coin, std::vector<std::pair<CAmount, CScript>>(SPENDS, {COIN, OutputOf(LeafHash(leaf))}))};
+    BOOST_REQUIRE(Process(CreateBlock({paid}, m_script, Chainman().ActiveChainstate())));
+
+    const uint64_t limit{LimitAfter(Tip())};
+    {
+        LOCK2(::cs_main, m_node.mempool->cs);
+        for (uint32_t n{0}; n < SPENDS; ++n) {
+            auto [tx, spent]{Unsigned(paid, {n})};
+            Stack stack(8, valtype(MAX_LEAF_STACK_ELEMENT_SIZE, 0x42));
+            stack.insert(stack.begin(), SignEcdsa(Message(tx, 0, spent, LeafHash(leaf), LeafKeyVersion::ECDSA)));
+            stack.push_back(Bytes(leaf));
+            stack.push_back(Control());
+            tx.vin[0].scriptWitness.stack = std::move(stack);
+            m_node.mempool->addUnchecked(TestMemPoolEntryHelper{}.Fee(10'000).SigOps(GetWitnessSigOpCount(tx.vin[0].scriptWitness)).FromTx(tx));
+        }
+        std::vector<std::pair<COutPoint, CAmount>> coins{m_coins[1]};
+        for (const CMutableTransaction& filler : Fillers(coins, limit)) m_node.mempool->addUnchecked(TestMemPoolEntryHelper{}.FromTx(filler));
+    }
+    // CreateNewBlock() checks the block as a block that arrives is checked; the fillers pay no fee
+    const auto assemble{[&](bool include_witnesses) {
+        node::BlockAssembler::Options options;
+        options.blockMinFeeRate = CFeeRate{0};
+        options.include_witnesses = include_witnesses;
+        CBlock block{node::BlockAssembler{Chainman().ActiveChainstate(), m_node, m_node.mempool.get(), options}.CreateNewBlock(m_script)->block};
+        BOOST_CHECK_LE(GetBlockVirtualSize(block), limit);
+        BOOST_CHECK_GT(GetBlockVirtualSize(block) + 100'000, limit);
+        Finalize(block);
+        return block;
+    }};
+    const auto has_witness{[](const CTransactionRef& tx) { return tx->HasWitness(); }};
+    BOOST_CHECK_EQUAL(std::ranges::count_if(assemble(/*include_witnesses=*/false).vtx, has_witness), 0);
+    const CBlock block{assemble(/*include_witnesses=*/true)};
+    BOOST_CHECK_EQUAL(std::ranges::count_if(block.vtx, has_witness), SPENDS);
+    BOOST_CHECK_GT(::GetSerializeSize(TX_WITH_WITNESS(block)), limit);
+
+    CBlock other{block};
+    CMutableTransaction heavier{**std::ranges::find_if(other.vtx, has_witness)};
+    heavier.vin[0].scriptWitness.stack = Items(MAX_WITNESS_ITEMS);
+    *std::ranges::find_if(other.vtx, has_witness) = MakeTransactionRef(std::move(heavier));
+    BOOST_REQUIRE_GT(GetBlockVirtualSize(other), limit);
+    const std::unique_ptr<interfaces::Mining> mining{interfaces::MakeMining(m_node)};
+    BlockValidationState refused;
+    bool new_block{false};
+    BOOST_CHECK(!mining->processNewBlock(std::make_shared<const CBlock>(other), &new_block, refused));
+    BOOST_CHECK_EQUAL(refused.GetRejectReason(), "bad-witness-merkle-match");
+    BOOST_CHECK(!new_block);
+    BlockValidationState state;
+    BOOST_CHECK(mining->processNewBlock(std::make_shared<const CBlock>(block), &new_block, state));
+    BOOST_CHECK(state.IsValid());
+    BOOST_CHECK(new_block);
+    BOOST_CHECK(Tip()->GetBlockHash() == block.GetHash());
 }
 
 //! The mempool takes no transaction with a witness before pqai is active after the tip; after, a witness is
