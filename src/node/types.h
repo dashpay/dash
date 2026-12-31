@@ -19,6 +19,10 @@ struct BlockCreateOptions {
      * Set false to omit mempool transactions
      */
     bool use_mempool{true};
+    /**
+     * Set false to omit mempool transactions that have a witness
+     */
+    bool include_witnesses{true};
 };
 } // namespace node
 
