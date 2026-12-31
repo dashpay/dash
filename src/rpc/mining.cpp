@@ -161,8 +161,12 @@ static bool GenerateBlock(ChainstateManager& chainman, Mining& miner, CBlock& bl
 
     if (!process_new_block) return true;
 
-    if (!miner.processNewBlock(block_out, nullptr)) {
+    BlockValidationState state;
+    if (!miner.processNewBlock(block_out, /*new_block=*/nullptr, state)) {
         throw JSONRPCError(RPC_INTERNAL_ERROR, "ProcessNewBlock, block not accepted");
+    }
+    if (!state.IsValid()) {
+        throw JSONRPCError(RPC_INTERNAL_ERROR, "ProcessNewBlock, " + state.ToString());
     }
 
     return true;
@@ -416,7 +420,7 @@ static RPCHelpMan generateblock()
     obj.pushKV("hash", block_out->GetHash().GetHex());
     if (!process_new_block) {
         DataStream block_ser;
-        block_ser << TX_NO_WITNESS(*block_out);
+        block_ser << TX_WITH_WITNESS(*block_out);
         obj.pushKV("hex", HexStr(block_ser));
     }
     return obj;
@@ -1070,7 +1074,7 @@ static RPCHelpMan submitblock()
         },
         {
             RPCResult{"If the block was accepted", RPCResult::Type::NONE, "", ""},
-            RPCResult{"Otherwise", RPCResult::Type::STR, "", "According to BIP22"},
+            RPCResult{"Otherwise", RPCResult::Type::STR, "", "According to BIP22; \"unknown-witnesses\" if the block commits to witnesses that it came without and the node does not have"},
         },
         RPCExamples{
                     HelpExampleCli("submitblock", "\"mydata\"")
@@ -1106,18 +1110,23 @@ static RPCHelpMan submitblock()
     const NodeContext& node = EnsureAnyNodeContext(request.context);
     Mining& miner = EnsureMining(node);
 
-    bool new_block;
+    bool new_block{false};
+    BlockValidationState state;
     auto sc = std::make_shared<submitblock_StateCatcher>(block.GetHash());
     CHECK_NONFATAL(chainman.m_options.signals)->RegisterSharedValidationInterface(sc);
-    bool accepted = miner.processNewBlock(blockptr, /*new_block=*/&new_block);
+    bool accepted = miner.processNewBlock(blockptr, /*new_block=*/&new_block, state);
     CHECK_NONFATAL(chainman.m_options.signals)->UnregisterSharedValidationInterface(sc);
+    // A block that was stored without its witnesses can be validated when it is submitted again
+    if (sc->found) {
+        return BIP22ValidationResult(sc->state);
+    }
+    if (!state.IsValid()) {
+        return BIP22ValidationResult(state);
+    }
     if (!new_block && accepted) {
         return "duplicate";
     }
-    if (!sc->found) {
-        return "inconclusive";
-    }
-    return BIP22ValidationResult(sc->state);
+    return "inconclusive";
 },
     };
 }

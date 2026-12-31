@@ -51,11 +51,14 @@ public:
     /**
      * Processes new block. A valid new block is automatically relayed to peers.
      *
-     * @param[in]   block The block we want to process.
+     * @param[in]   block The block we want to process, with its witnesses or without any. A block without the
+     *                    witnesses that it commits to gets those of the mempool.
      * @param[out]  new_block A boolean which is set to indicate if the block was first received via this call
+     * @param[out]  state Why the block was refused before validation took it, or waits for its witnesses. The
+     *                    result of validation itself is signalled through BlockChecked().
      * @returns     If the block was processed, independently of block validity
      */
-    virtual bool processNewBlock(const std::shared_ptr<const CBlock>& block, bool* new_block) = 0;
+    virtual bool processNewBlock(const std::shared_ptr<const CBlock>& block, bool* new_block, BlockValidationState& state) = 0;
 
     //! Return the number of transaction updates in the mempool,
     //! used to decide whether to make a new block template.
@@ -66,7 +69,7 @@ public:
      * Only works on top of our current best block.
      * Does not check proof-of-work.
      *
-     * @param[in] block the block to validate
+     * @param[in] block the block to validate, with its witnesses or without any, as for processNewBlock()
      * @param[in] check_merkle_root call CheckMerkleRoot()
      * @param[out] state details of why a block failed to validate
      * @returns false if it does not build on the current tip, or any of the checks fail

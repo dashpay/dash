@@ -199,6 +199,8 @@ int main(int argc, char* argv[])
             std::cerr << "Block does not start with a coinbase" << std::endl;
             break;
         }
+        // ProcessNewBlock() takes a block without its witnesses
+        AttachWitnesses(block, std::vector<TxWitnessEntry>(block.vtx.size()));
 
         uint256 hash = block.GetHash();
         {
