@@ -37,6 +37,7 @@
 
 static CFeeRate g_dust{DUST_RELAY_TX_FEE};
 static bool g_bare_multi{DEFAULT_PERMIT_BAREMULTISIG};
+static bool g_pq_outputs_active{false};
 
 static std::map<std::string, unsigned int> mapFlagNames = {
     {std::string("P2SH"), (unsigned int) SCRIPT_VERIFY_P2SH},
@@ -436,12 +437,12 @@ BOOST_AUTO_TEST_CASE(test_IsStandard)
 
     constexpr auto CheckIsStandard = [](const auto& t) {
         std::string reason;
-        BOOST_CHECK(IsStandardTx(CTransaction{t}, MAX_OP_RETURN_RELAY, g_bare_multi, g_dust, reason));
+        BOOST_CHECK(IsStandardTx(CTransaction{t}, MAX_OP_RETURN_RELAY, g_bare_multi, g_dust, g_pq_outputs_active, reason));
         BOOST_CHECK(reason.empty());
     };
     constexpr auto CheckIsNotStandard = [](const auto& t, const std::string& reason_in) {
         std::string reason;
-        BOOST_CHECK(!IsStandardTx(CTransaction{t}, MAX_OP_RETURN_RELAY, g_bare_multi, g_dust, reason));
+        BOOST_CHECK(!IsStandardTx(CTransaction{t}, MAX_OP_RETURN_RELAY, g_bare_multi, g_dust, g_pq_outputs_active, reason));
         BOOST_CHECK_EQUAL(reason_in, reason);
     };
 
@@ -492,7 +493,17 @@ BOOST_AUTO_TEST_CASE(test_IsStandard)
 
     // A post-quantum output can be spent by anyone until its spend rule is active
     t.vout[0].scriptPubKey = CScript() << OP_2 << std::vector<unsigned char>(32, 7);
+    t.vout[0].nValue = 1242;
     CheckIsNotStandard(t, "scriptpubkey");
+    g_pq_outputs_active = true;
+    CheckIsStandard(t);
+    // It is dust below the fee of its 43 bytes and a spend of 371 virtual bytes
+    t.vout[0].nValue = 1241;
+    CheckIsNotStandard(t, "dust");
+    t.vout[0].nValue = 90 * CENT;
+    t.vout[0].scriptPubKey = CScript() << OP_2 << std::vector<unsigned char>(31, 7);
+    CheckIsNotStandard(t, "scriptpubkey");
+    g_pq_outputs_active = false;
 
     // MAX_OP_RETURN_RELAY-byte TxoutType::NULL_DATA (standard)
     t.vout[0].scriptPubKey = CScript() << OP_RETURN << ParseHex("04678afdb0fe5548271967f1a67130b7105cd6a828e03909a67962e0ea1f61deb649f6bc3f4cef3804678afdb0fe5548271967f1a67130b7105cd6a828e03909a67962e0ea1f61deb649f6bc3f4cef38");

@@ -43,6 +43,11 @@ static constexpr bool DEFAULT_PERMIT_BAREMULTISIG{false};
 static constexpr unsigned int MAX_STANDARD_SCRIPTSIG_SIZE{1650};
 /** The maximum serialized size of the witness of a standard input */
 static constexpr unsigned int MAX_STANDARD_WITNESS_SIZE{25000};
+/** The virtual size of an input that spends a post-quantum output with one ML-DSA-65 signature through a tree of
+ *  one leaf (dashpay/dips#202): no scriptSig, and a witness of the signature with its hash type, the leaf script
+ *  and the control block */
+static constexpr unsigned int DUST_SPEND_VSIZE_PQ_OUTPUT{
+    (32 + 4 + 1 + 4) + ((1 + (3 + 3310) + (3 + 1956) + (1 + 1)) + WITNESS_SCALE_FACTOR - 1) / WITNESS_SCALE_FACTOR};
 /** Min feerate for defining dust.
  * Changing the dust limit changes which transactions are
  * standard and should be done with care and ideally rarely. It makes sense to
@@ -170,9 +175,11 @@ static constexpr decltype(CTransaction::nVersion) TX_MAX_STANDARD_VERSION{3};
 
 /**
 * Check for standard transaction types
+* @param[in] pq_outputs_active  Whether the rules of post-quantum outputs are active; until then anyone can spend
+*                               such an output, so it is not standard
 * @return True if all outputs (scriptPubKeys) use only standard transaction forms
 */
-bool IsStandardTx(const CTransaction& tx, const std::optional<unsigned>& max_datacarrier_bytes, bool permit_bare_multisig, const CFeeRate& dust_relay_fee, std::string& reason);
+bool IsStandardTx(const CTransaction& tx, const std::optional<unsigned>& max_datacarrier_bytes, bool permit_bare_multisig, const CFeeRate& dust_relay_fee, bool pq_outputs_active, std::string& reason);
 /**
 * Check for standard transaction types
 * @param[in] mapInputs          Map of previous transactions that have outputs we're spending

@@ -37,10 +37,13 @@ CAmount GetDustThreshold(const CTxOut& txout, const CFeeRate& dustRelayFeeIn)
     // so dust is a spendable txout less than
     // 182*dustRelayFee/1000 (in satoshis).
     // 546 satoshis at the default rate of 3000 sat/kB.
+    // A post-quantum txout is 43 bytes big, and will need a CTxIn of
+    // DUST_SPEND_VSIZE_PQ_OUTPUT virtual bytes to spend: 1242 satoshis.
     if (txout.scriptPubKey.IsUnspendable())
         return 0;
 
-    size_t nSize = GetSerializeSize(txout)+148u;
+    size_t nSize = GetSerializeSize(txout);
+    nSize += txout.scriptPubKey.IsPayToMerkleRoot() ? DUST_SPEND_VSIZE_PQ_OUTPUT : 148u;
     return dustRelayFeeIn.GetFee(nSize);
 }
 
@@ -108,9 +111,6 @@ bool IsStandard(const CScript& scriptPubKey, const std::optional<unsigned>& max_
 
     if (whichType == TxoutType::NONSTANDARD) {
         return false;
-    } else if (whichType == TxoutType::MERKLE_ROOT) {
-        // Until post-quantum outputs are active anyone can spend such an output
-        return false;
     } else if (whichType == TxoutType::MULTISIG) {
         unsigned char m = vSolutions.front()[0];
         unsigned char n = vSolutions.back()[0];
@@ -128,7 +128,7 @@ bool IsStandard(const CScript& scriptPubKey, const std::optional<unsigned>& max_
     return true;
 }
 
-bool IsStandardTx(const CTransaction& tx, const std::optional<unsigned>& max_datacarrier_bytes, bool permit_bare_multisig, const CFeeRate& dust_relay_fee, std::string& reason)
+bool IsStandardTx(const CTransaction& tx, const std::optional<unsigned>& max_datacarrier_bytes, bool permit_bare_multisig, const CFeeRate& dust_relay_fee, bool pq_outputs_active, std::string& reason)
 {
     if (tx.nVersion > TX_MAX_STANDARD_VERSION || tx.nVersion < 1) {
         reason = "version";
@@ -186,6 +186,10 @@ bool IsStandardTx(const CTransaction& tx, const std::optional<unsigned>& max_dat
                     continue;
                 }
             }
+            reason = "scriptpubkey";
+            return false;
+        }
+        if (whichType == TxoutType::MERKLE_ROOT && !pq_outputs_active) {
             reason = "scriptpubkey";
             return false;
         }
