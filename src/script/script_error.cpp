@@ -88,6 +88,8 @@ std::string ScriptErrorString(const ScriptError serror)
             return "Leaf version reserved for soft-fork upgrades";
         case SCRIPT_ERR_DISCOURAGE_OP_SUCCESS:
             return "OP_SUCCESSx reserved for soft-fork upgrades";
+        case SCRIPT_ERR_LEAF_ECDSA_DENSITY:
+            return "Too many ECDSA signature checks for the size of the witness";
         case SCRIPT_ERR_PUBKEYTYPE:
             return "Public key is neither compressed or uncompressed";
         case SCRIPT_ERR_CLEANSTACK:
