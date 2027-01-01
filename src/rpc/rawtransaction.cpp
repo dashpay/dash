@@ -1092,6 +1092,10 @@ static RPCHelpMan combinerawtransaction()
         // ... and merge in other signatures:
         for (const CMutableTransaction& txv : txVariants) {
             if (txv.vin.size() > i) {
+                const CScriptWitness& witness{txv.vin[i].scriptWitness};
+                if (!witness.IsNull() && !sigdata.scriptWitness.IsNull() && witness.stack != sigdata.scriptWitness.stack) {
+                    throw JSONRPCError(RPC_VERIFY_ERROR, strprintf("Input %u has different witnesses", i));
+                }
                 sigdata.MergeSignatureData(DataFromTransaction(txv, i, coin.out));
             }
         }
@@ -1128,7 +1132,7 @@ static RPCHelpMan signrawtransactionwithkey()
                                     {"vout", RPCArg::Type::NUM, RPCArg::Optional::NO, "The output number"},
                                     {"scriptPubKey", RPCArg::Type::STR_HEX, RPCArg::Optional::NO, "output script"},
                                     {"redeemScript", RPCArg::Type::STR_HEX, RPCArg::Optional::OMITTED, "(required for P2SH or P2WSH) redeem script"},
-                                    {"amount", RPCArg::Type::AMOUNT, RPCArg::Optional::OMITTED, "The amount spent"},
+                                    {"amount", RPCArg::Type::AMOUNT, RPCArg::Optional::OMITTED, "(required if any input spends a post-quantum output) The amount spent"},
                                 },
                                 },
                         },
@@ -1153,6 +1157,10 @@ static RPCHelpMan signrawtransactionwithkey()
                             {
                                 {RPCResult::Type::STR_HEX, "txid", "The hash of the referenced, previous transaction"},
                                 {RPCResult::Type::NUM, "vout", "The index of the output to spent and used as input"},
+                                {RPCResult::Type::ARR, "witness", "",
+                                {
+                                    {RPCResult::Type::STR_HEX, "witness", ""},
+                                }},
                                 {RPCResult::Type::STR_HEX, "scriptSig", "The hex-encoded signature script"},
                                 {RPCResult::Type::NUM, "sequence", "Script sequence number"},
                                 {RPCResult::Type::STR, "error", "Verification or signing error related to the input"},
