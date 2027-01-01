@@ -27,6 +27,10 @@ once you are definitely at risk of encountering this issue.
 Supported API
 -------------
 
+Transactions and blocks are returned with their witnesses, in binary and hex in the serialization of
+[BIP 144](https://github.com/bitcoin/bips/blob/master/bip-0144.mediawiki), and without them if the
+node does not have them.
+
 #### Transactions
 `GET /rest/tx/<TX-HASH>.<bin|hex|json>`
 
