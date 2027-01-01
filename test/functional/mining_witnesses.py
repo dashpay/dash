@@ -253,8 +253,9 @@ class MiningWitnessesTest(BitcoinTestFramework):
         self.send(*txs)
         block = self.generateblock(node0, "raw(51)", [txs[0].hash], submit=False, sync_fun=self.no_op)
         assert txs[0].serialize_with_witness().hex() in block["hex"]
-        assert_equal(node1.submitblock(block["hex"]), None)
         assert_equal(node0.submitblock(block["hex"]), None)
+        assert_equal(node0.getblock(block["hash"], 0), block["hex"])
+        assert_equal(node1.submitblock(node0.getblock(block["hash"], 0)), None)
         assert_equal(node0.getrawmempool(), [txs[1].hash])
 
         self.log.info("Generated blocks take transactions with witnesses from the mempool")

@@ -76,7 +76,7 @@ class RPCPackagesTest(BitcoinTestFramework):
             # testmempoolaccept returns a list of length one, avoid creating a 2D list
             self.independent_txns_testres.append(testres[0])
         self.independent_txns_testres_blank = [{
-            "txid": res["txid"]} for res in self.independent_txns_testres]
+            "txid": res["txid"], "wtxid": res["wtxid"]} for res in self.independent_txns_testres]
 
         self.test_independent(coin)
         self.test_chain()
@@ -99,7 +99,7 @@ class RPCPackagesTest(BitcoinTestFramework):
         # Package validation is atomic: if the node cannot find a UTXO for any single tx in the package,
         # it terminates immediately to avoid unnecessary, expensive signature verification.
         package_bad = self.independent_txns_hex + [garbage_tx]
-        testres_bad = self.independent_txns_testres_blank + [{"txid": tx.rehash(), "allowed": False, "reject-reason": "missing-inputs"}]
+        testres_bad = self.independent_txns_testres_blank + [{"txid": tx.rehash(), "wtxid": tx.rehash(), "allowed": False, "reject-reason": "missing-inputs"}]
         self.assert_testres_equal(package_bad, testres_bad)
 
         self.log.info("Check testmempoolaccept tells us when some transactions completed validation successfully")
@@ -113,6 +113,7 @@ class RPCPackagesTest(BitcoinTestFramework):
         # transactions here but empty results in other cases.
         assert_equal(testres_bad_sig, self.independent_txns_testres + [{
             "txid": tx_bad_sig.rehash(),
+            "wtxid": tx_bad_sig.rehash(),
             "allowed": False,
             "reject-reason": "mandatory-script-verify-flag-failed (Operation not valid with the current stack size)"
         }])
@@ -121,7 +122,7 @@ class RPCPackagesTest(BitcoinTestFramework):
         tx_high_fee = self.wallet.create_self_transfer(fee=Decimal("0.999"))
         testres_high_fee = node.testmempoolaccept([tx_high_fee["hex"]])
         assert_equal(testres_high_fee, [
-            {"txid": tx_high_fee["txid"], "allowed": False, "reject-reason": "max-fee-exceeded"}
+            {"txid": tx_high_fee["txid"], "wtxid": tx_high_fee["txid"], "allowed": False, "reject-reason": "max-fee-exceeded"}
         ])
         package_high_fee = [tx_high_fee["hex"]] + self.independent_txns_hex
         testres_package_high_fee = node.testmempoolaccept(package_high_fee)
@@ -136,7 +137,7 @@ class RPCPackagesTest(BitcoinTestFramework):
 
         self.log.info("Check that testmempoolaccept requires packages to be sorted by dependency")
         assert_equal(node.testmempoolaccept(rawtxs=chain_hex[::-1]),
-                [{"txid": tx.rehash(), "package-error": "package-not-sorted"} for tx in chain_txns[::-1]])
+                [{"txid": tx.rehash(), "wtxid": tx.rehash(), "package-error": "package-not-sorted"} for tx in chain_txns[::-1]])
 
         self.log.info("Testmempoolaccept a chain of 25 transactions")
         testres_multiple = node.testmempoolaccept(rawtxs=chain_hex)
@@ -226,15 +227,15 @@ class RPCPackagesTest(BitcoinTestFramework):
         self.log.info("Test duplicate transactions in the same package")
         testres = node.testmempoolaccept([tx1["hex"], tx1["hex"]])
         assert_equal(testres, [
-            {"txid": tx1["txid"], "package-error": "package-contains-duplicates"},
-            {"txid": tx1["txid"], "package-error": "package-contains-duplicates"}
+            {"txid": tx1["txid"], "wtxid": tx1["txid"], "package-error": "package-contains-duplicates"},
+            {"txid": tx1["txid"], "wtxid": tx1["txid"], "package-error": "package-contains-duplicates"}
         ])
 
         self.log.info("Test conflicting transactions in the same package")
         testres = node.testmempoolaccept([tx1["hex"], tx2["hex"]])
         assert_equal(testres, [
-            {"txid": tx1["txid"], "package-error": "conflict-in-package"},
-            {"txid": tx2["txid"], "package-error": "conflict-in-package"}
+            {"txid": tx1["txid"], "wtxid": tx1["txid"], "package-error": "conflict-in-package"},
+            {"txid": tx2["txid"], "wtxid": tx2["txid"], "package-error": "conflict-in-package"}
         ])
 
     def assert_equal_package_results(self, node, testmempoolaccept_result, submitpackage_result):

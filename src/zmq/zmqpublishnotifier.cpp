@@ -334,7 +334,7 @@ bool CZMQPublishRawBlockNotifier::NotifyBlock(const CBlockIndex *pindex)
         return false;
     }
 
-    ss << TX_NO_WITNESS(block);
+    ss << TX_WITH_WITNESS(block);
 
     return SendZmqMessage(MSG_RAWBLOCK, &(*ss.begin()), ss.size());
 }
@@ -344,17 +344,13 @@ bool CZMQPublishRawChainLockNotifier::NotifyChainLock(const CBlockIndex *pindex,
     LogPrint(BCLog::ZMQ, "Publish rawchainlock %s to %s\n", pindex->GetBlockHash().GetHex(), this->address);
 
     DataStream ss{};
-    {
-        LOCK(cs_main);
-        CBlock block;
-        if (!m_get_block_by_index(block, *pindex))
-        {
-            zmqError("Can't read block from disk");
-            return false;
-        }
-
-        ss << block;
+    CBlock block;
+    if (!m_get_block_by_index(block, *pindex)) {
+        zmqError("Can't read block from disk");
+        return false;
     }
+
+    ss << TX_WITH_WITNESS(block);
 
     return SendZmqMessage(MSG_RAWCHAINLOCK, &(*ss.begin()), ss.size());
 }
@@ -364,18 +360,14 @@ bool CZMQPublishRawChainLockSigNotifier::NotifyChainLock(const CBlockIndex *pind
     LogPrint(BCLog::ZMQ, "Publish rawchainlocksig %s to %s\n", pindex->GetBlockHash().GetHex(), this->address);
 
     DataStream ss{};
-    {
-        LOCK(cs_main);
-        CBlock block;
-        if (!m_get_block_by_index(block, *pindex))
-        {
-            zmqError("Can't read block from disk");
-            return false;
-        }
-
-        ss << block;
-        ss << *clsig;
+    CBlock block;
+    if (!m_get_block_by_index(block, *pindex)) {
+        zmqError("Can't read block from disk");
+        return false;
     }
+
+    ss << TX_WITH_WITNESS(block);
+    ss << *clsig;
 
     return SendZmqMessage(MSG_RAWCLSIG, &(*ss.begin()), ss.size());
 }
@@ -385,7 +377,7 @@ bool CZMQPublishRawTransactionNotifier::NotifyTransaction(const CTransaction &tr
     uint256 hash = transaction.GetHash();
     LogPrint(BCLog::ZMQ, "Publish rawtx %s to %s\n", hash.GetHex(), this->address);
     DataStream ss;
-    ss << TX_NO_WITNESS(transaction);
+    ss << TX_WITH_WITNESS(transaction);
     return SendZmqMessage(MSG_RAWTX, &(*ss.begin()), ss.size());
 }
 
@@ -435,7 +427,7 @@ bool CZMQPublishRawTransactionLockNotifier::NotifyTransactionLock(const CTransac
     uint256 hash = transaction->GetHash();
     LogPrint(BCLog::ZMQ, "Publish rawtxlock %s to %s\n", hash.GetHex(), this->address);
     DataStream ss{};
-    ss << *transaction;
+    ss << TX_WITH_WITNESS(*transaction);
     return SendZmqMessage(MSG_RAWTXLOCK, &(*ss.begin()), ss.size());
 }
 
@@ -444,7 +436,7 @@ bool CZMQPublishRawTransactionLockSigNotifier::NotifyTransactionLock(const CTran
     uint256 hash = transaction->GetHash();
     LogPrint(BCLog::ZMQ, "Publish rawtxlocksig %s to %s\n", hash.GetHex(), this->address);
     DataStream ss{};
-    ss << *transaction;
+    ss << TX_WITH_WITNESS(*transaction);
     ss << *islock;
     return SendZmqMessage(MSG_RAWTXLOCKSIG, &(*ss.begin()), ss.size());
 }
@@ -471,8 +463,8 @@ bool CZMQPublishRawInstantSendDoubleSpendNotifier::NotifyInstantSendDoubleSpendA
 {
     LogPrint(BCLog::ZMQ, "Publish rawinstantsenddoublespend %s conflicts with %s to %s\n", currentTx->GetHash().ToString(), previousTx->GetHash().ToString(), this->address);
     DataStream ssCurrent{}, ssPrevious{};
-    ssCurrent << *currentTx;
-    ssPrevious << *previousTx;
+    ssCurrent << TX_WITH_WITNESS(*currentTx);
+    ssPrevious << TX_WITH_WITNESS(*previousTx);
     return SendZmqMessage(MSG_RAWISCON, &(*ssCurrent.begin()), ssCurrent.size())
         && SendZmqMessage(MSG_RAWISCON, &(*ssPrevious.begin()), ssPrevious.size());
 }

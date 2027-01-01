@@ -3,11 +3,15 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+#include <chain.h>
 #include <consensus/validation.h>
+#include <flatfile.h>
 #include <index/txindex.h>
 #include <net.h>
 #include <net_processing.h>
 #include <node/blockstorage.h>
+#include <streams.h>
+#include <sync.h>
 #include <txmempool.h>
 #include <validation.h>
 #include <validationinterface.h>
@@ -15,7 +19,9 @@
 #include <node/transaction.h>
 #include <util/translation.h>
 
+#include <algorithm>
 #include <future>
+#include <vector>
 
 namespace node {
 static TransactionError HandleATMPError(const TxValidationState& state, std::string& err_string_out)
@@ -155,5 +161,39 @@ CTransactionRef GetTransaction(const CBlockIndex* const block_index, const CTxMe
         }
     }
     return nullptr;
+}
+
+CTransactionRef WithStoredWitness(const CTransactionRef& tx, const uint256& block_hash, const BlockManager& blockman)
+{
+    if (!tx || block_hash.IsNull() || !TxMayHaveWitness(tx->nType)) return tx;
+
+    const CBlockIndex* index;
+    FlatFilePos witness_pos;
+    {
+        LOCK(::cs_main);
+        index = blockman.LookupBlockIndex(block_hash);
+        if (!index || !(index->nStatus & BLOCK_HAVE_WITNESSES)) return tx;
+        // In a valid block only an input with an empty scriptSig has a witness
+        if (index->IsValid(BLOCK_VALID_SCRIPTS) &&
+            std::ranges::none_of(tx->vin, [](const CTxIn& in) { return in.scriptSig.empty(); })) return tx;
+        witness_pos = index->GetWitnessPos();
+    }
+
+    CBlock block;
+    if (!blockman.ReadBlockFromDisk(block, *index)) return tx;
+    const auto it{std::ranges::find_if(block.vtx, [&](const CTransactionRef& other) { return *other == *tx; })};
+    if (it == block.vtx.end()) return tx;
+
+    const std::vector<uint32_t> position{static_cast<uint32_t>(it - block.vtx.begin())};
+    const auto stored{blockman.ReadWitnessRecord(witness_pos, block_hash, &position)};
+    if (!stored || stored->indexes.empty()) return tx;
+    TxWitnessEntry entry;
+    try {
+        SpanReader{MakeUCharSpan(stored->entries)} >> entry;
+    } catch (const std::ios_base::failure&) {
+        return tx;
+    }
+    const CTransactionRef with_witness{AttachWitnesses(tx, entry)};
+    return with_witness ? with_witness : tx;
 }
 } // namespace node

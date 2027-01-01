@@ -117,6 +117,11 @@ For instance:
                -zmqpubrawtx=ipc:///tmp/dashd.tx.raw \
                -zmqpubhashtxhwm=10000
 
+Transactions and blocks are published with their witnesses, in the serialization of
+[BIP 144](https://github.com/bitcoin/bips/blob/master/bip-0144.mediawiki), and without them
+if the node does not have them. `rawinstantsenddoublespend` leaves out the witnesses of a
+locked transaction that is already in a block.
+
 Each PUB notification has a topic and body, where the header
 corresponds to the notification type. For instance, for the
 notification `-zmqpubhashtx` the topic is `hashtx` (no null

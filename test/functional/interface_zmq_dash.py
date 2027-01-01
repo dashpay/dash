@@ -4,6 +4,7 @@
 # file COPYING or http://www.opensource.org/licenses/mit-license.php.
 """Test the dash specific ZMQ notification interfaces."""
 
+from decimal import Decimal
 from enum import Enum
 import io
 import json
@@ -13,7 +14,18 @@ import time
 from test_framework.test_framework import (
     DashTestFramework,
 )
+from test_framework.key import ECKey
 from test_framework.p2p import P2PInterface
+from test_framework.script import (
+    CScript,
+    KEY_VERSION_ECDSA,
+    LEAF_VERSION,
+    OP_CHECKSIG,
+    SIGHASH_ALL,
+    leaf_hash,
+    leaf_signature_hash,
+    merkle_root_script,
+)
 from test_framework.util import (
     assert_equal,
     assert_raises_rpc_error,
@@ -27,6 +39,8 @@ from test_framework.messages import (
     COutPoint,
     CRecoveredSig,
     CTransaction,
+    CTxIn,
+    CTxOut,
     from_hex,
     hash256,
     msg_clsig,
@@ -50,8 +64,10 @@ class ZMQPublisher(Enum):
     hash_governance_object = "hashgovernanceobject"
     hash_instantsend_doublespend = "hashinstantsenddoublespend"
     hash_recovered_sig = "hashrecoveredsig"
+    raw_block = "rawblock"
     raw_chain_lock = "rawchainlock"
     raw_chain_lock_sig = "rawchainlocksig"
+    raw_tx = "rawtx"
     raw_tx_lock = "rawtxlock"
     raw_tx_lock_sig = "rawtxlocksig"
     raw_governance_vote = "rawgovernancevote"
@@ -112,7 +128,7 @@ class DashZMQTest (DashTestFramework):
         self.add_wallet_options(parser)
 
     def set_test_params(self):
-        self.set_dash_test_params(5, 4)
+        self.set_dash_test_params(5, 4, extra_args=[["-vbparams=pqai:0:999999999999:200:10:8:6:5:0"]] * 5)
 
         # That's where the zmq publisher will listen for subscriber
         self.zmq_port_base = p2p_port(self.num_nodes + 1)
@@ -123,7 +139,7 @@ class DashZMQTest (DashTestFramework):
         node0_extra_args.append("-whitelist=127.0.0.1")
         node0_extra_args.append("-watchquorums")  # have to watch quorums to receive recsigs and trigger zmq
 
-        self.extra_args[0] = node0_extra_args
+        self.extra_args[0] += node0_extra_args
 
         self.set_dash_llmq_test_params(4, 4)
 
@@ -155,6 +171,7 @@ class DashZMQTest (DashTestFramework):
             self.test_governance_publishers()
             self.test_getzmqnotifications()
             self.test_instantsend_publishers()
+            self.test_witness_publishers()
         finally:
             # Destroy the ZMQ context.
             self.log.debug("Destroying ZMQ context")
@@ -346,6 +363,90 @@ class DashZMQTest (DashTestFramework):
         # Unsubscribe from InstantSend messages
         self.unsubscribe(instantsend_publishers)
 
+    def test_witness_publishers(self):
+        node = self.nodes[0]
+        assert node.getdeploymentinfo()["deployments"]["pqai"]["active"]
+        self.log.info("Testing publishers of blocks and transactions with witnesses")
+        key = ECKey()
+        key.set(bytes([7] * 32), compressed=True)
+        leaf = CScript([key.get_pubkey().get_bytes(), OP_CHECKSIG])
+        # the wallet does not pay to this output itself
+        utxo = next(utxo for utxo in node.listunspent() if utxo["amount"] > 2)
+        payment = from_hex(CTransaction(), node.createrawtransaction([utxo], {node.getnewaddress(): utxo["amount"] - 1 - Decimal("0.001")}))
+        payment.vout = [CTxOut(50000000, merkle_root_script(leaf_hash(leaf)))] * 2 + payment.vout
+        payment = from_hex(CTransaction(), node.signrawtransactionwithwallet(payment.serialize().hex())["hex"])
+        self.wait_for_instantlock(node.sendrawtransaction(payment.serialize().hex()))
+        self.wait_for_chainlocked_block_all_nodes(self.generate(node, 1)[0])
+
+        def spend(n, fee=20000):
+            tx = CTransaction()
+            tx.vin = [CTxIn(COutPoint(int(payment.rehash(), 16), n))]
+            tx.vout = [CTxOut(payment.vout[n].nValue - fee, CScript(bytes.fromhex(node.getaddressinfo(node.getnewaddress())["scriptPubKey"])))]
+            message = leaf_signature_hash(tx, 0, [payment.vout[n]], SIGHASH_ALL, leaf, KEY_VERSION_ECDSA)
+            tx.wit = [[key.sign_ecdsa(message) + bytes([SIGHASH_ALL]), bytes(leaf), bytes([LEAF_VERSION | 1])]]
+            tx.rehash()
+            return tx
+
+        def receive(publisher):
+            """The next message of the topic. A subscription matches longer topics too, such as rawtxlock for rawtx."""
+            subscriber = self.subscribers[publisher]
+            while True:
+                topic, body, _ = subscriber.socket.recv_multipart()
+                if topic == subscriber.topic:
+                    return io.BytesIO(body)
+
+        def receive_lock(tx):
+            assert_equal(receive(ZMQPublisher.raw_tx_lock).read(), tx.serialize_with_witness())
+            stream = receive(ZMQPublisher.raw_tx_lock_sig)
+            assert_equal(stream.read(len(tx.serialize_with_witness())), tx.serialize_with_witness())
+            assert_equal(stream.read().hex(), node.getislocks([tx.hash])[0]["hex"])
+
+        publishers = [
+            ZMQPublisher.raw_block,
+            ZMQPublisher.raw_chain_lock,
+            ZMQPublisher.raw_chain_lock_sig,
+            ZMQPublisher.raw_tx,
+            ZMQPublisher.raw_tx_lock,
+            ZMQPublisher.raw_tx_lock_sig,
+            ZMQPublisher.raw_instantsend_doublespend,
+        ]
+        node.syncwithvalidationinterfacequeue()
+        # A socket for each, as the order of their messages is not fixed
+        for publisher in publishers:
+            self.subscribe([publisher])
+
+        in_mempool = spend(0)
+        node.sendrawtransaction(in_mempool.serialize_with_witness().hex())
+        self.wait_for_instantlock(in_mempool.hash)
+        receive_lock(in_mempool)
+
+        # A transaction that the nodes first see in a block is locked after that. generateblock pays no masternode from fees.
+        mined = spend(1, fee=0)
+        block = CBlock()
+        block.deserialize(io.BytesIO(bytes.fromhex(
+            self.generateblock(node, node.getnewaddress(), [mined.serialize_with_witness().hex()], submit=False, sync_fun=self.no_op)["hex"])), allow_witness=True)
+        assert_equal(block.vtx[-1].serialize_with_witness(), mined.serialize_with_witness())
+        block.rehash()
+        assert_equal(node.submitblock(block.serialize_with_witness().hex()), None)
+        self.sync_blocks()
+        assert_equal(receive(ZMQPublisher.raw_block).read(), block.serialize_with_witness())
+        # after the transaction in the mempool and the coinbase
+        while receive(ZMQPublisher.raw_tx).read() != mined.serialize_with_witness():
+            pass
+        receive_lock(mined)
+        self.wait_for_chainlocked_block_all_nodes(block.hash)
+        assert_equal(receive(ZMQPublisher.raw_chain_lock).read(), block.serialize_with_witness())
+        assert_equal(receive(ZMQPublisher.raw_chain_lock_sig).read(),
+                     block.serialize_with_witness() + bytes.fromhex(node.getbestchainlock()["hex"]))
+
+        for locked, n in ((in_mempool, 0), (mined, 1)):
+            conflicting = spend(n, fee=30000)
+            assert_raises_rpc_error(-26, "tx-txlock-conflict", node.sendrawtransaction, conflicting.serialize_with_witness().hex())
+            # The witness of a mined transaction is not looked up: a peer could ask for that at no cost
+            for raw_tx in (conflicting.serialize_with_witness(), locked.serialize() if locked is mined else locked.serialize_with_witness()):
+                assert_equal(receive(ZMQPublisher.raw_instantsend_doublespend).read(), raw_tx)
+        self.unsubscribe(publishers)
+
     def test_governance_publishers(self):
         governance_publishers = [
             ZMQPublisher.hash_governance_object,
@@ -428,12 +529,14 @@ class DashZMQTest (DashTestFramework):
             {"type": "pubhashinstantsenddoublespend", "address": self.address, "hwm": 1000},
             {"type": "pubhashrecoveredsig", "address": self.address, "hwm": 1000},
             {"type": "pubhashtxlock", "address": self.address, "hwm": 1000},
+            {"type": "pubrawblock", "address": self.address, "hwm": 1000},
             {"type": "pubrawchainlock", "address": self.address, "hwm": 1000},
             {"type": "pubrawchainlocksig", "address": self.address, "hwm": 1000},
             {"type": "pubrawgovernanceobject", "address": self.address, "hwm": 1000},
             {"type": "pubrawgovernancevote", "address": self.address, "hwm": 1000},
             {"type": "pubrawinstantsenddoublespend", "address": self.address, "hwm": 1000},
             {"type": "pubrawrecoveredsig", "address": self.address, "hwm": 1000},
+            {"type": "pubrawtx", "address": self.address, "hwm": 1000},
             {"type": "pubrawtxlock", "address": self.address, "hwm": 1000},
             {"type": "pubrawtxlocksig", "address": self.address, "hwm": 1000},
         ])

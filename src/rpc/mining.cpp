@@ -922,7 +922,7 @@ static RPCHelpMan getblocktemplate()
 
         UniValue entry(UniValue::VOBJ);
 
-        entry.pushKV("data", HexStr(DataStream{} << TX_WITH_WITNESS(tx)));
+        entry.pushKV("data", EncodeHexTx(tx));
         entry.pushKV("txid", txHash.GetHex());
         // Clients that do not name the rule build the merkle root from hash
         entry.pushKV("hash", (include_witnesses ? tx.GetWitnessHash().ToUint256() : txHash).GetHex());

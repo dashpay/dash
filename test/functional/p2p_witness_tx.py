@@ -31,15 +31,19 @@ an input that is not spent through one, which fails its script once pqai is acti
 """
 
 import os
+import urllib.parse
+import urllib.request
 
 from test_framework.blocksize import block_from_template
 from test_framework.key import ECKey
 from test_framework.messages import (
+    CAssetLockTx,
+    CInv,
+    COIN,
     COutPoint,
     CTransaction,
     CTxIn,
     CTxOut,
-    CInv,
     MSG_TX,
     MSG_WITNESS_FLAG,
     MSG_WTX,
@@ -64,8 +68,9 @@ from test_framework.script import (
     leaf_signature_hash,
     merkle_root_script,
 )
+from test_framework.script_util import key_to_p2pkh_script
 from test_framework.test_framework import BitcoinTestFramework
-from test_framework.util import assert_equal
+from test_framework.util import assert_equal, assert_raises_rpc_error
 from test_framework.wallet import MiniWallet
 
 IN_FORCE_HEIGHT = 150
@@ -104,7 +109,7 @@ class WitnessTxP2PTest(BitcoinTestFramework):
     def set_test_params(self):
         self.setup_clean_chain = True
         self.num_nodes = 1
-        self.extra_args = [COMMON_ARGS]
+        self.extra_args = [COMMON_ARGS + ["-txindex", "-rest"]]
 
     def with_witness(self, tx, stack):
         copy = tx.__class__(tx)
@@ -141,6 +146,18 @@ class WitnessTxP2PTest(BitcoinTestFramework):
         first.wait_for_getdata([tx.sha256])
         assert_equal(first.last_message["getdata"].inv[0].type, MSG_TX | MSG_WITNESS_FLAG)
         second.send_and_ping(msg_inv([CInv(MSG_TX, tx.sha256)]))
+
+        self.log.info("RPC reads a transaction with its witness")
+        assert_equal(node.decoderawtransaction(early.serialize_with_witness().hex())["vin"][0]["txinwitness"], ["01"])
+        assert "txinwitness" not in node.decoderawtransaction(tx.serialize().hex())["vin"][0]
+        result, = node.testmempoolaccept([early.serialize_with_witness().hex()])
+        assert_equal(result["reject-reason"], "no-witness-yet")
+        assert_equal(result["wtxid"], early.wtxid_bytes()[::-1].hex())
+        unsigned = self.with_witness(tx, [b"\x01"])
+        unsigned.vin[0].scriptSig = CScript()
+        assert_raises_rpc_error(-22, "Inputs must not have scriptSigs and scriptWitnesses", node.converttopsbt,
+                                unsigned.serialize_with_witness().hex())
+        assert_equal(node.converttopsbt(early.serialize_with_witness().hex(), True), node.converttopsbt(tx.serialize().hex(), True))
 
         self.log.info("Before pqai is active, a copy with a witness is refused, and nobody is held to it")
         with node.assert_debug_log(["no-witness-yet"]):
@@ -311,13 +328,24 @@ class WitnessTxP2PTest(BitcoinTestFramework):
         payment.vout[0].scriptPubKey = merkle_root_script(leaf_hash(leaf))
         payment.rehash()
         self.generateblock(node, "raw(51)", [payment.serialize().hex()])
+        # an asset lock, as an example of a special transaction
         spend = CTransaction()
+        spend.nVersion = 3
+        spend.nType = 8
+        spend.vExtraPayload = CAssetLockTx(1, [CTxOut(COIN, key_to_p2pkh_script(key.get_pubkey().get_bytes()))]).serialize()
         spend.vin = [CTxIn(COutPoint(payment.sha256, 0))]
-        spend.vout = [CTxOut(payment.vout[0].nValue - 20000, wallet.get_scriptPubKey())]
+        spend.vout = [
+            CTxOut(payment.vout[0].nValue - COIN - 20000, wallet.get_scriptPubKey()),
+            CTxOut(COIN, CScript([OP_RETURN, b""])),
+        ]
         message = leaf_signature_hash(spend, 0, [payment.vout[0]], SIGHASH_ALL, leaf, KEY_VERSION_ECDSA)
         spend.wit = [[key.sign_ecdsa(message) + bytes([SIGHASH_ALL]), bytes(leaf), bytes([LEAF_VERSION | 1])]]
         spend.rehash()
-        block = block_from_template(node, [spend])
+
+        def lock_amount(cbtx):
+            cbtx.assetLockedAmount += COIN
+
+        block = block_from_template(node, [spend], change_cbtx=lock_amount)
         node.submitblock(block.serialize().hex())
         node.add_p2p_connection(P2PWitnessServer()).serve(block)
         self.wait_until(lambda: node.getbestblockhash() == block.hash)
@@ -330,6 +358,20 @@ class WitnessTxP2PTest(BitcoinTestFramework):
         older = node.add_p2p_connection(OlderPeer())
         older.send_and_ping(msg_getdata([CInv(MSG_TX, spend.sha256)]))
         assert_equal(older.last_message["notfound"].vec[0].hash, spend.sha256)
+
+        self.log.info("RPC and REST find it through -txindex with its witness, and its block has a fee rate per virtual byte")
+        self.wait_until(lambda: node.getindexinfo()["txindex"]["synced"])
+        assert_equal(node.getrawtransaction(spend.hash), spend.serialize_with_witness().hex())
+        assert_equal(node.getrawtransactionmulti({"0": [spend.hash]})[spend.hash], spend.serialize_with_witness().hex())
+        assert_equal(node.getspecialtxes(block.hash, 8, 1, 0, 1), [spend.serialize_with_witness().hex()])
+        special_tx, = node.getspecialtxes(block.hash, 8, 1, 0, 2)
+        assert_equal(special_tx["vin"][0]["txinwitness"], [item.hex() for item in spend.wit[0]])
+        rest = urllib.parse.urlparse(node.url)
+        with urllib.request.urlopen(f"http://{rest.hostname}:{rest.port}/rest/tx/{spend.hash}.hex") as reply:
+            assert_equal(reply.read().decode().strip(), spend.serialize_with_witness().hex())
+        size = sum(len(tx.serialize_with_witness()) for tx in block.vtx[1:])
+        weight = size + 15 * sum(len(tx.serialize()) for tx in block.vtx[1:])
+        assert_equal(node.getblockstats(block.hash, ["total_size", "avgfeerate"]), {"total_size": size, "avgfeerate": 20000 * 16 // weight})
 
         self.log.info("It is given by its wtxid as well, which is not asked for again")
         peer.last_message.clear()
@@ -346,6 +388,7 @@ class WitnessTxP2PTest(BitcoinTestFramework):
 
         node.invalidateblock(block.hash)
         assert_equal(node.getrawmempool(), [spend.hash])
+        assert_equal(node.getmempoolentry(spend.hash)["wtxid"], spend.wtxid_bytes()[::-1].hex())
         assert_equal(node.getmempoolentry(spend.hash)["vsize"], spend.get_vsize())
 
 

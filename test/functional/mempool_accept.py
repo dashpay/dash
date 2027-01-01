@@ -57,6 +57,7 @@ class MempoolAcceptanceTest(BitcoinTestFramework):
         result_test = self.nodes[0].testmempoolaccept(*args, **kwargs)
         for r in result_test:
             # Skip these checks for now
+            r.pop("wtxid")
             if "fees" in r:
                 r["fees"].pop("effective-feerate")
                 r["fees"].pop("effective-includes")

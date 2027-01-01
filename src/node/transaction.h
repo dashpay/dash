@@ -58,6 +58,13 @@ static const CFeeRate DEFAULT_MAX_RAW_TX_FEE_RATE{COIN / 10};
  * @returns                    The tx if found, otherwise nullptr
  */
 CTransactionRef GetTransaction(const CBlockIndex* const block_index, const CTxMemPool* const mempool, const uint256& hash, uint256& hashBlock, const BlockManager& blockman);
+
+/**
+ * GetTransaction() gives a mined transaction without its witness, which the node stores apart from
+ * the block. This returns `tx` of the block `block_hash` with the witness stored for it, or as it is
+ * where there is none.
+ */
+CTransactionRef WithStoredWitness(const CTransactionRef& tx, const uint256& block_hash, const BlockManager& blockman);
 } // namespace node
 
 #endif // BITCOIN_NODE_TRANSACTION_H
