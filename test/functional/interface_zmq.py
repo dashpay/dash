@@ -6,11 +6,13 @@
 import os
 import struct
 import tempfile
+from io import BytesIO
 
 from test_framework.address import ADDRESS_BCRT1_UNSPENDABLE, ADDRESS_BCRT1_P2SH_OP_TRUE
 from test_framework.blocktools import create_block, create_coinbase
 from test_framework.test_framework import BitcoinTestFramework
 from test_framework.messages import (
+    CBlock,
     dashhash,
     hash256,
 )
@@ -211,8 +213,13 @@ class ZMQTest (BitcoinTestFramework):
             assert_equal(hash256_reversed(hex), txid)
 
             # Should receive the generated raw block.
-            block = rawblock.receive()
-            assert_equal(genhashes[x], dashhash_reversed(block[:80]).hex())
+            hex = rawblock.receive()
+            block = CBlock()
+            block.deserialize(BytesIO(hex))
+            assert block.is_valid()
+            assert_equal(block.vtx[0].hash, txid.hex())
+            assert_equal(len(block.vtx), 1)
+            assert_equal(genhashes[x], dashhash_reversed(hex[:80]).hex())
 
             # Should receive the generated block hash.
             hash = hashblock.receive().hex()
