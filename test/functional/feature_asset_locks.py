@@ -110,6 +110,7 @@ class AssetLocksTest(AssetLocksMixin, DashTestFramework):
     def check_mempool_result(self, result_expected, tx, txid=None):
         """Wrapper to check result of testmempoolaccept on node_0's mempool"""
         result_expected['txid'] = txid or tx.rehash()
+        result_expected['wtxid'] = tx.rehash()
         if result_expected['allowed']:
             result_expected['vsize'] = tx.get_vsize()
 

@@ -43,6 +43,7 @@
 
 using node::GetTransaction;
 using node::NodeContext;
+using node::WithStoredWitness;
 
 static const size_t MAX_GETUTXOS_OUTPOINTS = 15; //allow a max of 15 outpoints to be queried at once
 static constexpr unsigned int MAX_REST_HEADERS_RESULTS = 2000;
@@ -760,7 +761,8 @@ static bool rest_tx(const CoreContext& context, HTTPRequest* req, const std::str
     const NodeContext* const node = GetNodeContext(context, req);
     if (!node) return false;
     uint256 hashBlock = uint256();
-    const CTransactionRef tx{GetTransaction(/*block_index=*/nullptr, node->mempool.get(), *hash, hashBlock, node->chainman->m_blockman)};
+    CTransactionRef tx{GetTransaction(/*block_index=*/nullptr, node->mempool.get(), *hash, hashBlock, node->chainman->m_blockman)};
+    tx = WithStoredWitness(tx, hashBlock, node->chainman->m_blockman);
     if (!tx) {
         return RESTERR(req, HTTP_NOT_FOUND, hashStr + " not found");
     }
@@ -768,7 +770,7 @@ static bool rest_tx(const CoreContext& context, HTTPRequest* req, const std::str
     switch (rf) {
     case RESTResponseFormat::BINARY: {
         DataStream ssTx;
-        ssTx << TX_NO_WITNESS(tx);
+        ssTx << TX_WITH_WITNESS(tx);
 
         req->WriteHeader("Content-Type", "application/octet-stream");
         req->WriteReply(HTTP_OK, ssTx);
@@ -777,7 +779,7 @@ static bool rest_tx(const CoreContext& context, HTTPRequest* req, const std::str
 
     case RESTResponseFormat::HEX: {
         DataStream ssTx;
-        ssTx << TX_NO_WITNESS(tx);
+        ssTx << TX_WITH_WITNESS(tx);
 
         std::string strHex = HexStr(ssTx) + "\n";
         req->WriteHeader("Content-Type", "text/plain");
