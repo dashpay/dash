@@ -82,10 +82,10 @@ std::optional<uint32_t> CCoinControl::GetSequence(const COutPoint& outpoint) con
     return it != m_selected.end() ? it->second.GetSequence() : std::nullopt;
 }
 
-std::optional<CScript> CCoinControl::GetScripts(const COutPoint& outpoint) const
+std::pair<std::optional<CScript>, std::optional<CScriptWitness>> CCoinControl::GetScripts(const COutPoint& outpoint) const
 {
     const auto it = m_selected.find(outpoint);
-    return it != m_selected.end() ? m_selected.at(outpoint).GetScripts() : std::nullopt;
+    return it != m_selected.end() ? m_selected.at(outpoint).GetScripts() : std::make_pair(std::nullopt, std::nullopt);
 }
 
 void PreselectedInput::SetTxOut(const CTxOut& txout)
@@ -129,14 +129,19 @@ void PreselectedInput::SetScriptSig(const CScript& script)
     m_script_sig = script;
 }
 
-bool PreselectedInput::HasScripts() const
+void PreselectedInput::SetScriptWitness(const CScriptWitness& script_wit)
 {
-    return m_script_sig.has_value();
+    m_script_witness = script_wit;
 }
 
-std::optional<CScript> PreselectedInput::GetScripts() const
+bool PreselectedInput::HasScripts() const
 {
-    return m_script_sig;
+    return m_script_sig.has_value() || m_script_witness.has_value();
+}
+
+std::pair<std::optional<CScript>, std::optional<CScriptWitness>> PreselectedInput::GetScripts() const
+{
+    return {m_script_sig, m_script_witness};
 }
 
 void PreselectedInput::SetPosition(unsigned int pos)

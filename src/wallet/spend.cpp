@@ -118,6 +118,17 @@ static std::optional<int64_t> GetSignedTxinWeight(const CWallet* wallet, const C
     return {};
 }
 
+static bool SpentThroughWitness(const CTxOut& txout)
+{
+    return txout.scriptPubKey.IsPayToMerkleRoot();
+}
+
+/** What a transaction with a witness has besides the witnesses: the marker, the flag and a byte for each input without one. */
+static int64_t GetWitnessOverhead(size_t input_count)
+{
+    return WeightToVirtualSize(2 + input_count);
+}
+
 // txouts needs to be in the order of tx.vin
 int64_t CalculateMaximumSignedTxSize(const CTransaction &tx, const CWallet *wallet, const std::vector<CTxOut>& txouts, const CCoinControl* coin_control)
 {
@@ -129,6 +140,8 @@ int64_t CalculateMaximumSignedTxSize(const CTransaction &tx, const CWallet *wall
 
     // Add the size of the extra payload of a special transaction.
     if (tx.HasExtraPayloadField()) weight += ::GetSerializeSize(tx.vExtraPayload);
+
+    if (std::ranges::any_of(txouts, SpentThroughWitness)) weight += GetWitnessOverhead(tx.vin.size());
 
     // Add the size of the transaction inputs as if they were signed.
     for (uint32_t i = 0; i < txouts.size(); i++) {
@@ -1176,7 +1189,11 @@ static util::Result<CreatedTransactionResult> CreateTransactionInternal(
 
     // Coin selection can't know in advance how many inputs it will pick, so size the input count for every coin
     // it could pick. Otherwise transactions with 253+ inputs underpay the fee for the 3 byte CompactSize.
-    coin_selection_params.tx_noinputs_size += GetSizeOfCompactSize(preset_inputs.coins.size() + available_coins.Size());
+    const size_t max_input_count{preset_inputs.coins.size() + available_coins.Size()};
+    coin_selection_params.tx_noinputs_size += GetSizeOfCompactSize(max_input_count);
+    if (std::ranges::any_of(preset_inputs.coins, [](const auto& coin) { return SpentThroughWitness(coin->txout); })) {
+        coin_selection_params.tx_noinputs_size += GetWitnessOverhead(max_input_count);
+    }
 
     // Include the fees for things that aren't inputs, excluding the change output
     const CAmount not_input_fees = coin_selection_params.m_effective_feerate.GetFee(coin_selection_params.m_subtract_fee_outputs ? 0 : coin_selection_params.tx_noinputs_size);
@@ -1265,8 +1282,11 @@ static util::Result<CreatedTransactionResult> CreateTransactionInternal(
         txNew.vin.emplace_back(coin->outpoint, CScript{}, sequence.value_or(default_sequence));
 
         auto scripts = coin_control.GetScripts(coin->outpoint);
-        if (scripts) {
-            txNew.vin.back().scriptSig = *scripts;
+        if (scripts.first) {
+            txNew.vin.back().scriptSig = *scripts.first;
+        }
+        if (scripts.second) {
+            txNew.vin.back().scriptWitness = *scripts.second;
         }
     }
     if (coin_control.m_locktime) {
@@ -1549,6 +1569,11 @@ util::Result<CreatedTransactionResult> FundTransaction(CWallet& wallet, const CM
         }
         preset_txin.SetSequence(txin.nSequence);
         preset_txin.SetScriptSig(txin.scriptSig);
+        preset_txin.SetScriptWitness(txin.scriptWitness);
+        // No descriptor knows the size of a spend of a post-quantum output yet, so its witness gives it
+        if (!txin.scriptWitness.IsNull() && !preset_txin.GetInputWeight() && coins[outPoint].out.scriptPubKey.IsPayToMerkleRoot()) {
+            preset_txin.SetInputWeight(::GetSerializeSize(txin) + WeightToVirtualSize(::GetSerializeSize(txin.scriptWitness.stack)));
+        }
     }
 
     auto res = CreateTransaction(wallet, vecSend, change_pos, coinControl, /*sign=*/false, tx.vExtraPayload.size());
