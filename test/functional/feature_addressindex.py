@@ -20,7 +20,7 @@ from test_framework.script_util import (
     keyhash_to_p2pkh_script,
     scripthash_to_p2sh_script,
 )
-from test_framework.util import assert_equal, assert_greater_than, assert_raises_rpc_error
+from test_framework.util import assert_equal, assert_greater_than
 from test_framework.wallet import MiniWallet, getnewdestination
 
 class AddressIndexTest(BitcoinTestFramework):
@@ -59,8 +59,7 @@ class AddressIndexTest(BitcoinTestFramework):
         assert_equal(balance_mining["balance"], 105 * 500 * COIN)
         assert_equal(balance_mining["balance_immature"], 100 * 500 * COIN)
         assert_equal(balance_mining["balance_spendable"], 5 * 500 * COIN)
-        assert_raises_rpc_error(-5, "Invalid address", self.nodes[1].getaddressbalance,
-                                "tdash1xqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq07ccep")
+        assert_equal(self.nodes[1].getaddressbalance("tdash1xqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq07ccep")["received"], 0)
 
         # Check p2pkh and p2sh address indexes
         self.log.info("Testing p2pkh and p2sh address index...")

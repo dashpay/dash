@@ -26,8 +26,7 @@ unsupported prefix for Bech32m address". Dash Platform addresses are
 handled as before.
 
 Governance proposals and superblock triggers do not accept these
-addresses, and the address index RPCs (`getaddressbalance` and the
-others) refuse them. The masternode provider RPCs (`protx register*`,
+addresses. The masternode provider RPCs (`protx register*`,
 `protx update_registrar*`, `protx shared_*` and the others) and the
 masternode dialogs of the GUI refuse them in every address field.
 
