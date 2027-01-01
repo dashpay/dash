@@ -262,6 +262,8 @@ class WitnessBlocksP2PTest(BitcoinTestFramework):
             self.bump_mocktime(2)
             silent.wait_for_disconnect()
         assert_equal(self.tip_status(block), ["valid-headers"])
+        self.serving(block)
+        self.finish(block)
 
         self.log.info("What a peer gave stays when it leaves, and the rest is asked of another peer at once")
         block, index = self.block_with([self.witnessed() for _ in range(3)])
@@ -289,6 +291,10 @@ class WitnessBlocksP2PTest(BitcoinTestFramework):
             self.wait_until(lambda: self.tip_status(block) == ["invalid"])
         assert_equal(len(silent.requests), 2)
 
+        self.log.info("It is kept however late it is, as no block waits for its answer")
+        self.pass_time(BLOCK_TIME + 1, silent, good)
+        assert silent.is_connected
+
         self.log.info("It is once it has answered, if with nothing and for a block that is done with")
         first = silent.requests[0].block_hash
         silent.send_message(msg_wtxids(first))
@@ -299,6 +305,22 @@ class WitnessBlocksP2PTest(BitcoinTestFramework):
         self.wait_asked(silent, [index], with_list=True)
         for request in silent.requests:
             silent.answer(request)
+        self.wait_until(lambda: self.tip_status(block) == ["invalid"])
+
+        self.log.info("A peer that is late for a block that another one completed is disconnected once a block waits for witnesses")
+        block, index = self.block_with([self.witnessed()])
+        silent.requests.clear()
+        silent.serve(block)
+        self.wait_asked(silent, [index], with_list=True)
+        good.serve(block)
+        self.pass_time(LATE, good)
+        self.wait_until(lambda: self.tip_status(block) == ["invalid"])
+        self.pass_time(BLOCK_TIME, silent, good)
+        assert silent.is_connected
+        with self.nodes[0].assert_debug_log([f"Timeout downloading the witnesses of block {block.hash}"]):
+            block, _ = self.block_with([self.witnessed()])
+            silent.wait_for_disconnect()
+        good.serve(block)
         self.wait_until(lambda: self.tip_status(block) == ["invalid"])
 
         self.log.info("An inbound peer is asked a little later where the node has outbound ones")

@@ -7621,12 +7621,13 @@ bool PeerManagerImpl::SendMessages(CNode* pto)
         //
         // Message: getwtxids and getwitnesses, for the blocks that await their witnesses
         //
-        if (peer->m_witness_request && current_time > peer->m_witness_request->since + std::chrono::seconds{consensusParams.nPowTargetSpacing}) {
+        const std::vector<const CBlockIndex*> awaiting{m_chainman.BlocksAwaitingWitnesses()};
+        // A late answer costs nothing once every block has its witnesses or was connected without them
+        if (!awaiting.empty() && peer->m_witness_request && current_time > peer->m_witness_request->since + std::chrono::seconds{consensusParams.nPowTargetSpacing}) {
             LogPrintf("Timeout downloading the witnesses of block %s from peer=%d, disconnecting\n", peer->m_witness_request->block_hash.ToString(), pto->GetId());
             pto->fDisconnect = true;
             return true;
         }
-        const std::vector<const CBlockIndex*> awaiting{m_chainman.BlocksAwaitingWitnesses()};
         std::erase_if(m_witness_downloads, [&](const auto& entry) { return std::ranges::find(awaiting, entry.first, &CBlockIndex::GetBlockHash) == awaiting.end(); });
         for (const CBlockIndex* block : awaiting) {
             const uint256 hash{block->GetBlockHash()};

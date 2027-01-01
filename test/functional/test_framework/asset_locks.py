@@ -181,6 +181,8 @@ class AssetLocksMixin:
 
     def generate_batch(self, count, sync_fun=None):
         self.log.info(f"Generate {count} blocks")
+        # mine_quorum() does not wait for all nodes, and one that is behind can still ask for a block right before the jump
+        self.sync_blocks()
         while count > 0:
             self.log.info(f"Generating batch of blocks {count} left")
             batch = min(50, count)
