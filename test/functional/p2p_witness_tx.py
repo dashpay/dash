@@ -46,9 +46,8 @@ from test_framework.messages import (
     msg_notfound,
     msg_tx,
     msg_witness_tx,
-    witness_entries,
 )
-from test_framework.p2p import P2PInterface
+from test_framework.p2p import P2PInterface, P2PWitnessServer
 from test_framework.script import (
     CScript,
     KEY_VERSION_ECDSA,
@@ -240,8 +239,8 @@ class WitnessTxP2PTest(BitcoinTestFramework):
         spend.rehash()
         block = block_from_template(node, [spend])
         node.submitblock(block.serialize().hex())
-        assert_equal(node.submitblockwitnesses(block.hash, witness_entries(block).hex()), None)
-        assert_equal(node.getbestblockhash(), block.hash)
+        node.add_p2p_connection(P2PWitnessServer()).serve(block)
+        self.wait_until(lambda: node.getbestblockhash() == block.hash)
 
         self.log.info("A transaction of the newest block is given with its witness, which came apart from the block")
         node.syncwithvalidationinterfacequeue()

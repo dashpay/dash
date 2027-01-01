@@ -318,6 +318,10 @@ FUZZ_TARGET_DESERIALIZE(blocktransactionsrequest_deserialize, {
     BlockTransactionsRequest btr;
     DeserializeFromFuzzingInput(buffer, btr);
 })
+FUZZ_TARGET_DESERIALIZE(block_tx_indexes_deserialize, {
+    BlockTxIndexes indexes;
+    DeserializeFromFuzzingInput(buffer, indexes);
+})
 FUZZ_TARGET_DESERIALIZE(snapshotmetadata_deserialize, {
     auto msg_start = Params().MessageStart();
     SnapshotMetadata snapshot_metadata{msg_start};

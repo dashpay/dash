@@ -35,6 +35,7 @@
 #include <util/translation.h>
 #include <versionbits.h>
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -396,10 +397,11 @@ bool CheckBlock(const CBlock& block, BlockValidationState& state, const Consensu
  *  for defence-in-depth, CVE-2012-2459 / 64-byte-transaction malleation). */
 bool IsBlockMutated(const CBlock& block);
 
+/** `tx` with the witnesses of `entry` instead of its own. Null where the entry does not fit it: witnesses
+ *  for a type that never has one, not as many as it has inputs, or all of them empty. */
+CTransactionRef AttachWitnesses(const CTransactionRef& tx, const TxWitnessEntry& entry);
 /** Give each transaction of the block the witnesses of its entry, in block order. False, with the
- *  block unchanged, where there is not one entry for each transaction or an entry does not fit its
- *  transaction (witnesses for a type that never has one, not as many as it has inputs, or all of
- *  them empty): entries that do not fit count as entries that do not decode. */
+ *  block unchanged, where there is not one entry for each transaction or an entry does not fit. */
 bool AttachWitnesses(CBlock& block, const std::vector<TxWitnessEntry>& entries);
 
 /** Read the block of `index` with the witnesses that the node stored for it, or without any where it stored none. */
@@ -417,6 +419,17 @@ bool AttachWitnesses(CBlock& block, const std::vector<TxWitnessEntry>& entries);
  *  (BLOCK_CONSENSUS). A transaction without one is not checked here: its weight is its size times
  *  WITNESS_SCALE_FACTOR, and ContextualCheckTransaction holds its size to the same bound. */
 bool CheckBlockWitnesses(const CBlock& block, BlockValidationState& state);
+
+/** Whether the wtxids of the block's transactions are those that its coinbase payload commits to, as they are
+ *  where no transaction has a witness; true where the payload commits to none */
+bool HasCommittedWitnesses(const CBlock& block);
+
+/** Whether `wtxids`, one for each transaction, are those that the block's coinbase payload commits to */
+bool CommitsToWtxids(const CBlock& block, std::vector<uint256> wtxids);
+
+/** The most virtual size that a valid block with the coinbase payload of `block` can have: the limit of the size state
+ *  the payload names, since a block that names another state than the chain's is invalid, and at most the ceiling. */
+uint64_t CommittedBlockSizeLimit(const CBlock& block, const Consensus::Params& params);
 
 /** Check a block is completely valid from start to finish (only works on top of our current best block) */
 bool TestBlockValidity(BlockValidationState& state,
@@ -1101,6 +1114,11 @@ private:
     //! Whether a snapshot based on `base` would be ahead of the active chain at `active_tip`.
     static bool SnapshotHasMoreWork(const CBlockIndex& active_tip, const CBlockIndex& base);
 
+    //! Whether a chainstate still needs the witnesses of a stored block
+    bool NeedsWitnesses(const CBlockIndex& index) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+    //! Mark a block invalid for the witnesses that it commits to
+    void WitnessesProveInvalid(CBlockIndex& index, const CBlock& block, const BlockValidationState& state) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+
     /**
      * If a block header hasn't already been seen, call CheckBlockHeader on it, ensure
      * that it doesn't descend from an invalid block, and then add it to m_block_index.
@@ -1273,6 +1291,22 @@ public:
     //! Get all chainstates currently being used.
     std::vector<Chainstate*> GetAll();
 
+    //! The blocks that a chainstate could not connect for want of their witnesses. One that has less work than the
+    //! tip is left out unless a candidate builds on it, so that blocks withheld in the past do not add up.
+    std::vector<const CBlockIndex*> BlocksAwaitingWitnesses() EXCLUSIVE_LOCKS_REQUIRED(::cs_main)
+    {
+        std::vector<const CBlockIndex*> blocks;
+        for (const Chainstate* chainstate : GetAll()) {
+            for (const CBlockIndex* block : chainstate->m_blocks_awaiting_witnesses) {
+                const auto builds_on_it{[&](const CBlockIndex* candidate) { return candidate->GetAncestor(block->nHeight) == block; }};
+                const bool open{block->nChainWork >= chainstate->m_chain.Tip()->nChainWork ||
+                                std::ranges::any_of(chainstate->setBlockIndexCandidates, builds_on_it)};
+                if (open && !(block->nStatus & (BLOCK_HAVE_WITNESSES | BLOCK_FAILED_MASK))) blocks.push_back(block);
+            }
+        }
+        return blocks;
+    }
+
     //! Construct and activate a Chainstate on the basis of UTXO snapshot data.
     //!
     //! Steps:
@@ -1426,6 +1460,15 @@ public:
      * @returns false where the set was refused or an error occurred
      */
     bool ProcessBlockWitnesses(const uint256& hash, const std::vector<TxWitnessEntry>& entries, BlockValidationState& state) LOCKS_EXCLUDED(cs_main);
+
+    /**
+     * Mark a stored block invalid if a part of its witnesses is enough to make it larger than its limit.
+     *
+     * @param[in] block  the block, with the witnesses known so far
+     * @param[in] wtxids the wtxids that the block commits to: a witness that does not give its wtxid does not count
+     * @returns whether the block was marked invalid
+     */
+    bool RejectOversizedBlock(const CBlock& block, const std::vector<uint256>& wtxids) LOCKS_EXCLUDED(cs_main);
 
     //! Whether the scripts of `block` are checked, which -assumevalid can skip
     bool ChecksScriptsOf(const CBlockIndex& block) const EXCLUSIVE_LOCKS_REQUIRED(cs_main);

@@ -212,6 +212,28 @@ inline constexpr const char* GETBLOCKTXN{"getblocktxn"};
  */
 inline constexpr const char* BLOCKTXN{"blocktxn"};
 /**
+ * Asks which transactions of a block have a witness, and for their wtxids (block hash).
+ * @since protocol version 70300 as described by dashpay/dips#203
+ */
+inline constexpr const char* GETWTXIDS{"getwtxids"};
+/**
+ * The transactions of a block that have a witness, and their wtxids (BlockTxIndexes, a hash for each index).
+ * Sent in response to a "getwtxids" message, without an index where the sender does not have them.
+ * @since protocol version 70300 as described by dashpay/dips#203
+ */
+inline constexpr const char* WTXIDS{"wtxids"};
+/**
+ * Asks for the witnesses of transactions of a block (BlockTxIndexes).
+ * @since protocol version 70300 as described by dashpay/dips#203
+ */
+inline constexpr const char* GETWITNESSES{"getwitnesses"};
+/**
+ * The witnesses of transactions of a block (BlockTxIndexes, an entry for each index).
+ * Sent in response to a "getwitnesses" message, without an index where the sender does not have them.
+ * @since protocol version 70300 as described by dashpay/dips#203
+ */
+inline constexpr const char* WITNESSES{"witnesses"};
+/**
  * getcfilters requests compact filters for a range of blocks.
  * Only available with service bit NODE_COMPACT_FILTERS as described by
  * BIP 157 & 158.
@@ -370,6 +392,10 @@ inline const std::array ALL_NET_MESSAGE_TYPES{std::to_array<std::string>({
     NetMsgType::CMPCTBLOCK,
     NetMsgType::GETBLOCKTXN,
     NetMsgType::BLOCKTXN,
+    NetMsgType::GETWTXIDS,
+    NetMsgType::WTXIDS,
+    NetMsgType::GETWITNESSES,
+    NetMsgType::WITNESSES,
     NetMsgType::GETCFILTERS,
     NetMsgType::CFILTER,
     NetMsgType::GETCFHEADERS,

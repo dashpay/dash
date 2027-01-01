@@ -2,6 +2,7 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+#include <blockencodings.h>
 #include <coins.h>
 #include <consensus/amount.h>
 #include <consensus/consensus.h>
@@ -33,7 +34,9 @@
 #include <initializer_list>
 #include <ios>
 #include <iterator>
+#include <map>
 #include <memory>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -762,7 +765,7 @@ BOOST_AUTO_TEST_CASE(witness_merkle_root_matches_the_dip_vectors)
 }
 
 //! DIP vector 7: the witnesses of a block of a coinbase and vectors 1 to 3 as entries apart from the
-//! block, the answer that carries them, and the check of the set
+//! block, the messages that carry them and their wtxids, and the check of the set
 BOOST_AUTO_TEST_CASE(witness_set_matches_the_dip_vectors)
 {
     CMutableTransaction coinbase;
@@ -804,9 +807,11 @@ BOOST_AUTO_TEST_CASE(witness_set_matches_the_dip_vectors)
     }
     BOOST_CHECK_EQUAL(HexStr(Ser(entries[1])).substr(0, 4), "0200");
 
-    const auto answer{[&](const std::vector<TxWitnessEntry>& answer_entries, uint32_t first = 0) {
+    // What a message about transactions of the block holds: their indexes, and a wtxid or an entry for each
+    const auto message{[](const std::vector<uint32_t>& indexes, const auto&... given) {
         DataStream ss;
-        ss << Sha("block") << first << answer_entries;
+        ss << BlockTxIndexes{Sha("block"), indexes};
+        ((ss << given), ...);
         return Bytes(ss);
     }};
     const auto sha256{[](const valtype& bytes) {
@@ -814,59 +819,66 @@ BOOST_AUTO_TEST_CASE(witness_set_matches_the_dip_vectors)
         CSHA256().Write(bytes.data(), bytes.size()).Finalize(out.begin());
         return HexStr(out);
     }};
-    // The set read from an answer, attached to the block, and checked
-    const auto check{[&](const valtype& bytes) {
+    const uint256 wtxid1{with_witnesses.vtx[1]->GetWitnessHash()}, wtxid2{with_witnesses.vtx[2]->GetWitnessHash()};
+    const auto matches{[&](const valtype& payload, size_t size, const std::string& hash) { return payload.size() == size && sha256(payload) == hash; }};
+    BOOST_CHECK(matches(message({1, 2}, wtxid1, wtxid2), 99, "4cd848efcf499cd3eb3f59a80a4b053b4920310c9aeadcbd748cd86426ac7e66"));
+    BOOST_CHECK(matches(message({1, 2, 3}), 36, "50697d1d3454eee41cc757aab05062bc7e93472b133f2b99867cc0c302a9028c"));
+    const valtype both{message({1, 2}, entries[1], entries[2])};
+    BOOST_CHECK(matches(both, 6513, "6fe2ee4e0073c4769243273e7cf7ac6434d2a54a383fb99537d672f53c8f89f3"));
+    BOOST_CHECK(matches(message({2}), 34, "44ec6a059cce11c7b3e0166c20fc3de4addb9287b2af93690a39dd9580f86374"));
+    BOOST_CHECK(matches(message({2}, entries[2]), 5871, "3a4de37b2ffeb8d6b85e621f5078f41b9fc2097a044f1f7ae685b0bde816a3e3"));
+    // the answer of a peer that does not have them
+    BOOST_CHECK(matches(message({}), 33, "1a6641c21489774ad5506ae36a70151ddda8198d9995c861b80a67f9bb9c07c0"));
+    // The wtxids are those of the block where every other transaction has its txid for a leaf
+    const auto root{[&](const uint256& leaf1, const uint256& leaf2) { return ComputeMerkleRoot({uint256{}, leaf1, leaf2, block.vtx[3]->GetHash()}).ToString(); }};
+    BOOST_CHECK_EQUAL(root(wtxid1, wtxid2), cbtx.merkleRootWitnesses.ToString());
+    BOOST_CHECK(matches(message({2}, wtxid2), 66, "6c2413886bec94b0898cb8b2a76ade7d81cf8a764f694dc78f0189c5ba8ab602"));
+    BOOST_CHECK_EQUAL(root(block.vtx[1]->GetHash(), wtxid2), "8aa41f72e9350a8b42df86dd8e27b730578d3148d5b15a7b1b0ef68b2c059f22");
+
+    // The entries read from an answer and attached to their transactions: each is checked by its wtxid
+    const auto read_answer{[&](const valtype& bytes) {
         DataStream ss{bytes};
-        uint256 hash;
-        uint32_t first;
-        std::vector<TxWitnessEntry> read;
-        ss >> hash >> first >> read;
-        BOOST_REQUIRE(ss.empty());
+        BlockTxIndexes given;
+        ss >> given;
+        BOOST_CHECK(given.block_hash == Sha("block"));
+        std::map<uint32_t, CTransactionRef> txs;
+        for (const uint32_t index : given.indexes) {
+            TxWitnessEntry entry;
+            ss >> entry;
+            txs[index] = AttachWitnesses(block.vtx[index], entry);
+        }
+        BOOST_CHECK(ss.empty());
+        return txs;
+    }};
+    auto txs{read_answer(both)};
+    BOOST_REQUIRE(txs.size() == 2 && txs[1] && txs[2]);
+    BOOST_CHECK(txs[1]->GetWitnessHash() == wtxid1);
+    BOOST_CHECK(txs[2]->GetWitnessHash() == wtxid2);
+    // Another witness: it decodes, and the wtxid is another
+    std::vector<TxWitnessEntry> other{entries};
+    other[2].witnesses[0].stack[0].back() = 0x12;
+    const valtype other_answer{message({1, 2}, other[1], other[2])};
+    BOOST_CHECK(matches(other_answer, 6513, "094b8ca98aa1eb90113180464632d68d111116e116dd31f4150596007e13e97c"));
+    BOOST_CHECK_EQUAL(Assert(read_answer(other_answer)[2])->GetWitnessHash().ToString(), "f7309574c14bfaf35ecc5db3d448efac6dceafc3b46791a2235fde2fabe3736f");
+    // An entry of one empty witness does not decode
+    TxWitnessEntry empty_witness;
+    empty_witness.witnesses.resize(1);
+    const valtype empty_answer{message({1, 2, 3}, entries[1], entries[2], empty_witness)};
+    BOOST_CHECK(matches(empty_answer, 6516, "a77afd446ad12838c78010c0f8b0b226908f943181c14aecce086b5702cd6ebc"));
+    BOOST_CHECK_EXCEPTION(read_answer(empty_answer), std::ios_base::failure, HasReason("Superfluous witness record"));
+
+    // The set as a whole, as validation takes it
+    const auto check{[&](const std::vector<TxWitnessEntry>& set) {
         CBlock attached{block};
-        BOOST_REQUIRE(AttachWitnesses(attached, read));
+        BOOST_REQUIRE(AttachWitnesses(attached, set));
         BlockValidationState state;
         const bool valid{CheckBlockWitnesses(attached, state)};
         BOOST_CHECK_EQUAL(valid, state.IsValid());
-        return std::make_pair(attached, state);
+        return state;
     }};
-
-    const valtype whole{answer(entries)};
-    BOOST_CHECK_EQUAL(whole.size(), 6517U);
-    BOOST_CHECK_EQUAL(sha256(whole), "8f9505827d9cd004632a685f84ba15663b53f3f334a9d3f04dec5e13a993edb4");
-    // the answer for transaction 2 alone, and that of a peer that does not have the witnesses
-    BOOST_CHECK_EQUAL(answer({entries[2]}, 2).size(), 5874U);
-    BOOST_CHECK_EQUAL(sha256(answer({entries[2]}, 2)), "f58b40aeb1766600a246ae6bce5c6a2c042907de2930ec79a70b7ce3917622f3");
-    BOOST_CHECK_EQUAL(answer({}).size(), 37U);
-    BOOST_CHECK_EQUAL(sha256(answer({})), "59dec5a04102e5a5d1423a0f20cd419208d4a09857cec37146dc7dde9efb61ad");
-    const auto [attached, state]{check(whole)};
-    BOOST_CHECK(state.IsValid());
-    for (size_t i{1}; i < attached.vtx.size(); ++i) {
-        BOOST_CHECK(attached.vtx[i]->GetWitnessHash() == with_witnesses.vtx[i]->GetWitnessHash());
-    }
-
-    // Another witness: it decodes, and the set is not the block's
-    std::vector<TxWitnessEntry> other{entries};
-    other[2].witnesses[0].stack[0].back() = 0x12;
-    const valtype other_answer{answer(other)};
-    BOOST_CHECK_EQUAL(sha256(other_answer), "ada3cacae3dd93d725eb7940b62283c3830f7a8d39068e296029b9adcd98f4e4");
-    const auto [other_attached, other_state]{check(other_answer)};
-    BOOST_CHECK_EQUAL(other_attached.vtx[2]->GetWitnessHash().ToString(), "f7309574c14bfaf35ecc5db3d448efac6dceafc3b46791a2235fde2fabe3736f");
-    BOOST_CHECK_EQUAL(BlockWitnessMerkleRoot(other_attached).ToString(), "cd1c06fa40ce93a372ffdd7a4684d407f0e0a9e6d7ffd327ad8e95da093b880e");
-    BOOST_CHECK(other_state.GetResult() == BlockValidationResult::BLOCK_MUTATED);
-    BOOST_CHECK_EQUAL(other_state.GetRejectReason(), "bad-witness-merkle-match");
-
-    // An entry of one empty witness does not decode
-    std::vector<TxWitnessEntry> empty_witness{entries};
-    empty_witness[3].witnesses.resize(1);
-    const valtype empty_answer{answer(empty_witness)};
-    BOOST_CHECK_EQUAL(sha256(empty_answer), "3a65c7f4fe311e4582c0b29b894c69898c6839e6fa7de9eaafba57c7228bc172");
-    {
-        DataStream ss{empty_answer};
-        uint256 hash;
-        uint32_t first;
-        std::vector<TxWitnessEntry> read;
-        BOOST_CHECK_EXCEPTION(ss >> hash >> first >> read, std::ios_base::failure, HasReason("Superfluous witness record"));
-    }
+    BOOST_CHECK(check(entries).IsValid());
+    BOOST_CHECK(check(other).GetResult() == BlockValidationResult::BLOCK_MUTATED);
+    BOOST_CHECK_EQUAL(check(other).GetRejectReason(), "bad-witness-merkle-match");
 
     // A reader under a bound on witness bytes is charged the serialized size of the entries it takes,
     // an entry 0x00 its byte, and a count that the bound cannot hold is refused before it reads on
@@ -936,8 +948,7 @@ BOOST_AUTO_TEST_CASE(witness_set_matches_the_dip_vectors)
     // A set of entries 0x00 is the set of a block without witnesses: here it gives the transactions
     // the txids as wtxids, which is not this block's root
     const std::vector<TxWitnessEntry> none(entries.size());
-    const auto [none_attached, none_state]{check(answer(none))};
-    BOOST_CHECK_EQUAL(none_state.GetRejectReason(), "bad-witness-merkle-match");
+    BOOST_CHECK_EQUAL(check(none).GetRejectReason(), "bad-witness-merkle-match");
     // nor is a block whose payload has no root a set at all, even one whose root is zero
     CMutableTransaction old_coinbase{*with_witnesses.vtx[0]};
     cbtx.nVersion = CCbTx::Version::MERKLE_ROOT_ASSETUNLOCKS;

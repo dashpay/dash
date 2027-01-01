@@ -53,6 +53,8 @@ from test_framework.messages import (
     msg_getaddr,
     msg_getblocks,
     msg_getblocktxn,
+    msg_getwitnesses,
+    msg_getwtxids,
     msg_getcfcheckpt,
     msg_getcfheaders,
     msg_getcfilters,
@@ -84,6 +86,8 @@ from test_framework.messages import (
     msg_tx,
     msg_verack,
     msg_version,
+    msg_witnesses,
+    msg_wtxids,
     MSG_BLOCK,
     MSG_TX,
     MSG_TYPE_MASK,
@@ -107,13 +111,16 @@ logger = logging.getLogger("TestFramework.p2p")
 # The minimum P2P version that this test framework supports
 MIN_P2P_VERSION_SUPPORTED = 60001
 # The P2P version that this test framework implements and sends in its `version` message
-# Version 70300 introduced transactions with witnesses, asked for with MSG_WITNESS_FLAG;
+# Version 70300 introduced transactions with witnesses, asked for with MSG_WITNESS_FLAG, and the witnesses of a
+# block (getwtxids, wtxids, getwitnesses and witnesses);
 # 70243 bumped PROTOCOL_VERSION and MIN_MASTERNODE_PROTO_VERSION for v24.1.0;
 # 70242 introduced the MSG_ASSET_UNLOCK inventory type; 70241 introduced CoinJoin
 # rebalance (promotion/demotion) sessions and a version-gated flags field in the dsa message
 P2P_VERSION = 70300
 # The services that this test framework offers in its `version` message
 P2P_SERVICES = NODE_NETWORK | NODE_HEADERS_COMPRESSED
+# The most bytes of entries that a witnesses message carries
+MAX_WITNESSES_ENTRY_BYTES = 4_000_000
 # The P2P user agent string that this test framework sends in its `version` message
 P2P_SUBVERSION = "/python-p2p-tester:0.0.3%s/"
 # Value for relay that this test framework sends in its `version` message
@@ -140,6 +147,8 @@ MESSAGEMAP = {
     b"getaddr": msg_getaddr,
     b"getblocks": msg_getblocks,
     b"getblocktxn": msg_getblocktxn,
+    b"getwitnesses": msg_getwitnesses,
+    b"getwtxids": msg_getwtxids,
     b"getcfcheckpt": msg_getcfcheckpt,
     b"getcfheaders": msg_getcfheaders,
     b"getcfilters": msg_getcfilters,
@@ -158,6 +167,8 @@ MESSAGEMAP = {
     b"tx": msg_tx,
     b"verack": msg_verack,
     b"version": msg_version,
+    b"witnesses": msg_witnesses,
+    b"wtxids": msg_wtxids,
     # Dash Specific
     b"clsig": msg_clsig,
     b"dsa": None,
@@ -596,6 +607,8 @@ class P2PInterface(P2PConnection):
     def on_addrv2(self, message): pass
     def on_block(self, message): pass
     def on_blocktxn(self, message): pass
+    def on_witnesses(self, message): pass
+    def on_wtxids(self, message): pass
     def on_cfcheckpt(self, message): pass
     def on_cfheaders(self, message): pass
     def on_cfilter(self, message): pass
@@ -606,6 +619,8 @@ class P2PInterface(P2PConnection):
     def on_getaddr(self, message): pass
     def on_getblocks(self, message): pass
     def on_getblocktxn(self, message): pass
+    def on_getwitnesses(self, message): pass
+    def on_getwtxids(self, message): pass
     def on_getdata(self, message): pass
     def on_getheaders(self, message): pass
     def on_getheaders2(self, message): pass
@@ -1067,3 +1082,46 @@ class P2PMnListDiffStore(P2PInterface):
         self.send_message(msg_getmnlistd(base_block_hash, block_hash))
         self.wait_until(lambda: self.last_mnlistdiff is not None, timeout=30)
         return self.last_mnlistdiff
+
+
+class P2PWitnessServer(P2PInterface):
+    """Answers getwtxids and getwitnesses from `blocks` (block hash to the block with its witnesses), with as many
+    entries as fit in a message, or with nothing for a block that is not there. Keeps the requests, and with
+    `answers` False leaves it to the test to call answer(). A node asks it only for a block it announced, as serve()
+    does."""
+    def __init__(self, answers=True):
+        super().__init__()
+        self.answers = answers
+        self.blocks = {}
+        self.requests = []
+
+    def serve(self, block):
+        self.blocks[block.sha256] = block
+        self.send_and_ping(msg_headers([CBlockHeader(block)]))
+
+    def asked(self, block_hash=None):
+        """The indexes of each getwitnesses received, those for the block `block_hash` where given"""
+        return [r.indexes for r in self.requests if isinstance(r, msg_getwitnesses) and block_hash in (None, r.block_hash)]
+
+    def answer(self, request):
+        block = self.blocks.get(request.block_hash)
+        witnessed = [i for i, tx in enumerate(block.vtx) if tx.has_witness()] if block else []
+        if isinstance(request, msg_getwtxids):
+            self.send_message(msg_wtxids(request.block_hash, witnessed, [block.vtx[i].wtxid_bytes() for i in witnessed]))
+            return
+        indexes, entries = [], b""
+        for index in request.indexes:
+            if index in witnessed:
+                entry = block.vtx[index].witness_entry()
+                if len(entries) + len(entry) > MAX_WITNESSES_ENTRY_BYTES:
+                    break
+                indexes.append(index)
+                entries += entry
+        self.send_message(msg_witnesses(request.block_hash, indexes, entries))
+
+    def on_getwtxids(self, message):
+        self.requests.append(message)
+        if self.answers:
+            self.answer(message)
+
+    on_getwitnesses = on_getwtxids

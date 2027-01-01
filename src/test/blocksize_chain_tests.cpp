@@ -40,6 +40,7 @@
 #include <primitives/block.h>
 #include <primitives/transaction.h>
 #include <protocol.h>
+#include <random.h>
 #include <script/interpreter.h>
 #include <script/script.h>
 #include <script/sign.h>
@@ -73,6 +74,7 @@
 #include <fcntl.h>
 #include <functional>
 #include <initializer_list>
+#include <limits>
 #include <map>
 #include <memory>
 #include <optional>
@@ -80,6 +82,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -1225,6 +1228,12 @@ BOOST_FIXTURE_TEST_CASE(a_block_waits_for_its_witnesses, WitnessBlocksSetup)
     BOOST_CHECK(!Process(never));
     BOOST_CHECK(Tip()->GetBlockHash() == competing.GetHash());
     BOOST_CHECK(!(Status(never) & BLOCK_FAILED_MASK));
+    const auto awaited{[&](const CBlock& block) {
+        LOCK(::cs_main);
+        const auto awaiting{Chainman().BlocksAwaitingWitnesses()};
+        return std::ranges::find(awaiting, block.GetHash(), &CBlockIndex::GetBlockHash) != awaiting.end();
+    }};
+    BOOST_CHECK(awaited(never));
 
     // A block and a child of it arrive before a competing block and its child are connected: once the set
     // passes, the child counts as received after the competing child, which keeps its place
@@ -1233,8 +1242,16 @@ BOOST_FIXTURE_TEST_CASE(a_block_waits_for_its_witnesses, WitnessBlocksSetup)
     BOOST_CHECK(!Process(Arriving(deep)));
     const CBlock rival{CreateAndProcessBlock({}, m_script)};
     BOOST_CHECK(!Process(WithParent(CreateBlock({}, m_script, Chainman().ActiveChainstate()), deep)));
+    const CBlock never_child{WithParent(CreateBlock({}, m_script, Chainman().ActiveChainstate()), never)};
     const CBlock rival_child{CreateAndProcessBlock({}, m_script)};
     BOOST_REQUIRE(Tip()->GetBlockHash() == rival_child.GetHash());
+    // Its witnesses are still wanted, those of a block that fell behind only once a branch on it has more work
+    BOOST_CHECK(awaited(deep));
+    BOOST_CHECK(!awaited(never));
+    BOOST_CHECK(!Process(never_child));
+    BOOST_CHECK(!awaited(never));
+    BOOST_CHECK(!Process(WithParent(CreateBlock({}, m_script, Chainman().ActiveChainstate()), never_child)));
+    BOOST_CHECK(awaited(never));
     const int disconnected{disconnects.Count()};
     BOOST_CHECK_EQUAL(Hand(deep, SetOf(deep)), "");
     BOOST_CHECK(Tip()->GetBlockHash() == rival_child.GetHash());
@@ -1307,6 +1324,79 @@ BOOST_FIXTURE_TEST_CASE(witness_limits_on_a_set, WitnessBlocksSetup)
         BOOST_CHECK(checked.m_reject_reason == reason);
         BOOST_CHECK(Status(block) & BLOCK_FAILED_VALID);
         BOOST_CHECK(!(Status(block) & BLOCK_HAVE_WITNESSES));
+    }
+
+    // A part of the set is enough where it makes the block larger than its limit. What counts is proven by its wtxid
+    const uint64_t limit{LimitAfter(Tip())};
+    std::vector<std::pair<COutPoint, CAmount>> filler_coins{m_coins[2]};
+    std::vector<CMutableTransaction> txs{Fillers(filler_coins, limit - 100'000)};
+    const size_t fillers{txs.size()};
+    std::pair<COutPoint, CAmount> large_coin{m_coins[3]};
+    for (int i{0}; i < 20; ++i) txs.push_back(WithWitness(Spend(large_coin), Items(6)));
+    const CBlock oversized{CreateBlock(txs, m_script, Chainman().ActiveChainstate())};
+    const size_t first{oversized.vtx.size() - (txs.size() - fillers)};
+    BOOST_CHECK(!Process(Arriving(oversized)));
+    std::vector<uint256> wtxids;
+    wtxids.reserve(oversized.vtx.size());
+    for (const auto& tx : oversized.vtx) wtxids.push_back(tx->GetWitnessHash());
+    CBlock partial{Arriving(oversized)};
+    BOOST_REQUIRE_LT(GetBlockVirtualSize(partial), limit);
+    size_t next{first};
+    const auto add{[&] { partial.vtx.at(next) = oversized.vtx.at(next); ++next; }};
+    while (true) {
+        CBlock more{partial};
+        more.vtx.at(next) = oversized.vtx.at(next);
+        if (GetBlockVirtualSize(more) > limit) break;
+        add();
+    }
+    BOOST_REQUIRE_GT(next, first);
+    BOOST_REQUIRE_LT(next + 1, oversized.vtx.size());
+    BOOST_CHECK(!Chainman().RejectOversizedBlock(partial, wtxids));
+    CBlock with_other_copies{partial};
+    for (size_t i{next}; i < partial.vtx.size(); ++i) {
+        std::vector<std::vector<unsigned char>> other{Items(6)};
+        other[0][0] ^= 1;
+        with_other_copies.vtx[i] = MakeTransactionRef(WithWitness(CMutableTransaction{*partial.vtx[i]}, other));
+    }
+    BOOST_REQUIRE_GT(GetBlockVirtualSize(with_other_copies), limit);
+    BOOST_CHECK(!Chainman().RejectOversizedBlock(with_other_copies, wtxids));
+    // nor does a list of wtxids that is not the block's prove anything, or a block with other transactions
+    std::vector<uint256> other_wtxids;
+    other_wtxids.reserve(with_other_copies.vtx.size());
+    for (const auto& tx : with_other_copies.vtx) other_wtxids.push_back(tx->GetWitnessHash());
+    BOOST_CHECK(!Chainman().RejectOversizedBlock(with_other_copies, other_wtxids));
+    add();
+    CBlock other_txs{partial};
+    std::swap(other_txs.vtx[1], other_txs.vtx[2]);
+    BOOST_CHECK(!Chainman().RejectOversizedBlock(other_txs, wtxids));
+    BOOST_CHECK(!(Status(oversized) & BLOCK_FAILED_MASK));
+    {
+        ConnectResult checked{*m_node.validation_signals, oversized};
+        BOOST_CHECK(Chainman().RejectOversizedBlock(partial, wtxids));
+        BOOST_CHECK(checked.m_reject_reason == "bad-blk-length");
+    }
+    BOOST_CHECK(Status(oversized) & BLOCK_FAILED_VALID);
+    BOOST_CHECK(!(Status(oversized) & BLOCK_HAVE_WITNESSES));
+    BOOST_CHECK(!Chainman().RejectOversizedBlock(partial, wtxids));
+
+    // The limit is that of the state in the coinbase payload, and no state gives more than the ceiling
+    const uint64_t ceiling{Chainman().GetConsensus().MaxBlockSizeCeiling()};
+    BOOST_CHECK_EQUAL(CommittedBlockSizeLimit(oversized, Chainman().GetConsensus()), limit);
+    for (const auto& [control, buffer, expected] : std::vector<std::tuple<uint64_t, uint64_t, uint64_t>>{
+             {300 << 8, 200 << 8, 500},
+             {ceiling << 8, 0, ceiling},
+             {ceiling << 8, 1 << 8, ceiling},
+             {std::numeric_limits<uint64_t>::max(), 0, ceiling},
+             {uint64_t{1} << 63, (uint64_t{1} << 63) + (100 << 8), ceiling},
+         }) {
+        CCbTx payload{*Assert(GetTxPayload<CCbTx>(*oversized.vtx[0]))};
+        payload.blockSizeControl = control;
+        payload.blockSizeBuffer = buffer;
+        CMutableTransaction coinbase{*oversized.vtx[0]};
+        SetTxPayload(coinbase, payload);
+        CBlock block;
+        block.vtx.push_back(MakeTransactionRef(coinbase));
+        BOOST_CHECK_EQUAL(CommittedBlockSizeLimit(block, Chainman().GetConsensus()), expected);
     }
 
     // The script check of a transaction in the mempool is cached by its wtxid: a block that has the same
@@ -1647,19 +1737,28 @@ BOOST_FIXTURE_TEST_CASE(valid_blocks_at_the_limits, PqOutputsSetup)
             spends.push_back(tx);
         }
         for (uint32_t n{PADDED}; n < PADDED + MLDSA; ++n) spends.push_back(Spend(paid, {n}, {Leaf::MLDSA}));
-        const uint64_t spends_size{GetBlockVirtualSize(CreateBlock(spends, m_script, Chainman().ActiveChainstate()))};
-        const auto block_of{[&](uint64_t virtual_size) {
+        const int64_t spends_weight{GetBlockWeight(CreateBlock(spends, m_script, Chainman().ActiveChainstate()))};
+        const auto block_of{[&](int64_t weight) {
             std::vector<std::pair<COutPoint, CAmount>> filler_coins{m_coins[1]};
             std::vector<CMutableTransaction> txs{spends};
-            for (const CMutableTransaction& filler : Fillers(filler_coins, virtual_size - spends_size))
+            valtype& pad{txs[0].vin[0].scriptWitness.stack[1]};
+            pad.resize(pad.size() + (weight - spends_weight) % WITNESS_SCALE_FACTOR, 0x42);
+            for (const CMutableTransaction& filler : Fillers(filler_coins, (weight - spends_weight) / WITNESS_SCALE_FACTOR))
                 txs.push_back(filler);
             const CBlock block{CreateBlock(txs, m_script, Chainman().ActiveChainstate())};
-            BOOST_REQUIRE_EQUAL(GetBlockVirtualSize(block), virtual_size);
+            BOOST_REQUIRE_EQUAL(GetBlockWeight(block), weight);
             return block;
         }};
         const uint64_t limit{LimitAfter(Tip())};
-        BOOST_CHECK_EQUAL(Validity(block_of(limit + 1)), "bad-blk-length");
-        const CBlock at_limit{block_of(limit)};
+        const int64_t max_weight{static_cast<int64_t>(limit) * WITNESS_SCALE_FACTOR};
+        const CBlock over{block_of(max_weight + 1)};
+        BOOST_CHECK_EQUAL(Validity(over), "bad-blk-length");
+        // Its set makes it invalid and is not stored
+        BOOST_CHECK(!Process(Arriving(over)));
+        BOOST_CHECK_EQUAL(Hand(over, SetOf(over)), "bad-blk-length");
+        BOOST_CHECK(Status(over) & BLOCK_FAILED_VALID);
+        BOOST_CHECK(!(Status(over) & BLOCK_HAVE_WITNESSES));
+        const CBlock at_limit{block_of(max_weight)};
         BOOST_CHECK_GT(::GetSerializeSize(TX_WITH_WITNESS(at_limit)), limit);
         const uint64_t counted{GetTxPayload<CCbTx>(*at_limit.vtx[0])->blockSizeCounted};
         BOOST_REQUIRE_GT(counted, limit);
@@ -1855,21 +1954,138 @@ BOOST_FIXTURE_TEST_CASE(a_transaction_with_a_witness_between_peers, WitnessBlock
     BOOST_CHECK(announced(filtered));
     SetMockTime(now);
 
-    // A compact block of a block with the transaction: the block is completed from the mempool, and waits for its witnesses
-    // (on a tip whose next block has no quorum commitment, which the mempool does not have)
+    // A compact block of a block with the transaction: the block is completed from the mempool, and checked at once with the
+    // witnesses there (on a tip whose next block has no quorum commitment, which the mempool does not have)
     while (CreateBlock({}, m_script, Chainman().ActiveChainstate()).vtx.size() > 1) {
         BOOST_REQUIRE(Process(CreateBlock({}, m_script, Chainman().ActiveChainstate())));
     }
     const CBlock block{CreateBlock({spend}, m_script, Chainman().ActiveChainstate())};
     receive(reads, NetMsgType::CMPCTBLOCK, CBlockHeaderAndShortTxIDs{block, GetRand<uint64_t>()});
     BOOST_CHECK(Status(block) & BLOCK_HAVE_DATA);
-    BOOST_CHECK(!(Status(block) & (BLOCK_FAILED_VALID | BLOCK_HAVE_WITNESSES)));
+    BOOST_CHECK(Status(block) & BLOCK_HAVE_WITNESSES);
+    BOOST_CHECK(Status(block) & BLOCK_FAILED_VALID);
     BOOST_CHECK(std::ranges::none_of(sent(reads), [](const auto& sent_message) { return sent_message.first == NetMsgType::GETBLOCKTXN; }));
 
     // A reorganisation to a tip after which pqai is not active takes it out of the mempool
     BOOST_REQUIRE(m_node.mempool->exists(tx->GetHash()));
     Invalidate(Tip()->GetAncestor(ACTIVATION_HEIGHT - 1));
     BOOST_CHECK(!m_node.mempool->exists(tx->GetHash()));
+
+    for (const auto& node : nodes) peerman.FinalizeNode(*node);
+}
+
+//! A block of a compact block whose witnesses the node has all in its mempool is connected at once: nobody is asked,
+//! and a peer that was asked first, with a false short id, and does not answer holds nothing back. Where the mempool
+//! has a transaction with another witness than the block, the wtxids tell, and that one entry is asked for. The block is
+//! at its size limit, and would be above it with the witness that the mempool has. Where witnesses of the mempool that are
+//! the block's bring it above its limit, the wtxids are enough to make it invalid.
+BOOST_FIXTURE_TEST_CASE(witnesses_from_the_mempool, PqOutputsSetup)
+{
+    MineTo(ACTIVATION_HEIGHT - 1);
+    std::pair<COutPoint, CAmount> coin{m_coins[0]};
+    const CMutableTransaction paid{Pay(coin, std::vector<std::pair<CAmount, CScript>>(4, {COIN, m_output}))};
+    BOOST_REQUIRE(Process(CreateBlock({paid}, m_script, Chainman().ActiveChainstate())));
+    // to a tip whose next block has no quorum commitment, which the mempool would not have
+    while (CreateBlock({}, m_script, Chainman().ActiveChainstate()).vtx.size() > 1) {
+        BOOST_REQUIRE(Process(CreateBlock({}, m_script, Chainman().ActiveChainstate())));
+    }
+    const auto to_mempool{[&](const CMutableTransaction& tx) {
+        LOCK2(::cs_main, m_node.mempool->cs);
+        m_node.mempool->addUnchecked(TestMemPoolEntryHelper{}.Fee(10'000).Time(Now<NodeSeconds>()).FromTx(MakeTransactionRef(tx)));
+    }};
+
+    LOCK(NetEventsInterface::g_msgproc_mutex);
+    auto& connman{static_cast<ConnmanTestMsg&>(*m_node.connman)};
+    PeerManager& peerman{*m_node.peerman};
+    std::vector<std::unique_ptr<CNode>> nodes;
+    //! The payload of each message sent to the peer since the last call, by type
+    const auto sent{[&](CNode& node) {
+        std::map<std::string, std::vector<unsigned char>> messages;
+        {
+            LOCK(node.cs_vSend);
+            for (const auto& message : node.vSendMsg) messages.emplace(message.m_type, message.data);
+        }
+        connman.FlushSendBuffer(node);
+        return messages;
+    }};
+    for (NodeId id{0}; id < 2; ++id) {
+        nodes.push_back(std::make_unique<CNode>(id, /*sock=*/nullptr, CAddress{CService{}, NODE_NETWORK}, /*nKeyedNetGroupIn=*/0,
+                                                /*nLocalHostNonceIn=*/0, CAddress{}, /*addrNameIn=*/"", ConnectionType::INBOUND, /*inbound_onion=*/false));
+        connman.Handshake(*nodes.back(), /*successfully_connected=*/true, NODE_NETWORK, NODE_NETWORK, PROTOCOL_VERSION, /*relay_txs=*/true);
+        peerman.SendMessages(nodes.back().get());
+        sent(*nodes.back());
+    }
+    CNode &silent{*nodes[0]}, &honest{*nodes[1]};
+    const auto receive{[&](CNode& node, const std::string& type, const auto&... payload) EXCLUSIVE_LOCKS_REQUIRED(NetEventsInterface::g_msgproc_mutex) {
+        DataStream stream{};
+        (stream << ... << payload);
+        std::atomic<bool> interrupt{false};
+        node.fPauseSend = false;
+        peerman.ProcessMessage(node, type, stream, GetTime<std::chrono::microseconds>(), interrupt);
+    }};
+    const auto compact{[](const CBlock& block) { return CBlockHeaderAndShortTxIDs{block, GetRand<uint64_t>()}; }};
+
+    const CMutableTransaction spend{Spend(paid, {0}, {Leaf::MLDSA})};
+    to_mempool(spend);
+    const CBlock block{CreateBlock({spend}, m_script, Chainman().ActiveChainstate())};
+    CBlock false_ids{block};
+    false_ids.vtx.back() = MakeTransactionRef(Unsigned(paid, {2}).first);
+    receive(silent, NetMsgType::CMPCTBLOCK, compact(false_ids));
+    BOOST_CHECK(sent(silent).contains(NetMsgType::GETWITNESSES));
+    receive(honest, NetMsgType::CMPCTBLOCK, compact(block));
+    BOOST_CHECK(Tip()->GetBlockHash() == block.GetHash());
+    BOOST_CHECK(Status(block) & BLOCK_HAVE_WITNESSES);
+    BOOST_CHECK(!sent(honest).contains(NetMsgType::GETWTXIDS));
+
+    const CMutableTransaction other_copy{Spend(paid, {1}, {Leaf::MLDSA})};
+    const CMutableTransaction mined{Spend(paid, {1}, {Leaf::ECDSA})};
+    BOOST_REQUIRE(other_copy.GetHash() == mined.GetHash());
+    to_mempool(other_copy);
+    const uint64_t limit{LimitAfter(Tip())};
+    std::vector<std::pair<COutPoint, CAmount>> filler_coins{m_coins[1]};
+    std::vector<CMutableTransaction> txs{Fillers(filler_coins, limit - GetBlockVirtualSize(CreateBlock({mined}, m_script, Chainman().ActiveChainstate())))};
+    for (const CMutableTransaction& filler : txs) to_mempool(filler);
+    txs.push_back(mined);
+    const CBlock other{CreateBlock(txs, m_script, Chainman().ActiveChainstate())};
+    BOOST_REQUIRE_EQUAL(GetBlockVirtualSize(other), limit);
+    // only a peer known to have the block is asked
+    receive(honest, NetMsgType::HEADERS, TX_NO_WITNESS(std::vector<CBlock>{other.GetBlockHeader()}));
+    receive(honest, NetMsgType::BLOCK, TX_NO_WITNESS(other));
+    BOOST_CHECK(Tip()->GetBlockHash() == block.GetHash());
+    peerman.SendMessages(&honest);
+    // nothing seems to be missing, so only the wtxids are asked for
+    auto messages{sent(honest)};
+    BOOST_CHECK(messages.contains(NetMsgType::GETWTXIDS) && !messages.contains(NetMsgType::GETWITNESSES));
+    const uint32_t index{static_cast<uint32_t>(other.vtx.size() - 1)};
+    const BlockTxIndexes last{other.GetHash(), {index}};
+    receive(honest, NetMsgType::WTXIDS, last, other.vtx.back()->GetWitnessHash().ToUint256());
+    peerman.SendMessages(&honest);
+    messages = sent(honest);
+    BOOST_REQUIRE(messages.contains(NetMsgType::GETWITNESSES));
+    BlockTxIndexes asked;
+    SpanReader{messages[NetMsgType::GETWITNESSES]} >> asked;
+    BOOST_CHECK(asked.block_hash == other.GetHash() && asked.indexes == last.indexes);
+    receive(honest, NetMsgType::WITNESSES, last, SetOf(other).back());
+    BOOST_CHECK(Tip()->GetBlockHash() == other.GetHash());
+
+    const CMutableTransaction known{Spend(paid, {2}, {Leaf::MLDSA})};
+    const CMutableTransaction unknown{Spend(paid, {3}, {Leaf::ECDSA})};
+    to_mempool(known);
+    const uint64_t too_large{LimitAfter(Tip()) + 100};
+    txs = Fillers(filler_coins, too_large - GetBlockVirtualSize(CreateBlock({known, unknown}, m_script, Chainman().ActiveChainstate())));
+    txs.push_back(known);
+    txs.push_back(unknown);
+    const CBlock oversized{CreateBlock(txs, m_script, Chainman().ActiveChainstate())};
+    BOOST_REQUIRE_EQUAL(GetBlockVirtualSize(oversized), too_large);
+    receive(honest, NetMsgType::HEADERS, TX_NO_WITNESS(std::vector<CBlock>{oversized.GetBlockHeader()}));
+    receive(honest, NetMsgType::BLOCK, TX_NO_WITNESS(oversized));
+    peerman.SendMessages(&honest);
+    BOOST_CHECK(!(Status(oversized) & BLOCK_FAILED_MASK));
+    const uint32_t known_index{static_cast<uint32_t>(oversized.vtx.size() - 2)};
+    receive(honest, NetMsgType::WTXIDS, BlockTxIndexes{oversized.GetHash(), {known_index, known_index + 1}},
+            oversized.vtx[known_index]->GetWitnessHash().ToUint256(), oversized.vtx[known_index + 1]->GetWitnessHash().ToUint256());
+    BOOST_CHECK(Status(oversized) & BLOCK_FAILED_VALID);
+    BOOST_CHECK(Tip()->GetBlockHash() == other.GetHash());
 
     for (const auto& node : nodes) peerman.FinalizeNode(*node);
 }
