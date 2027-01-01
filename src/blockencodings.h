@@ -130,6 +130,12 @@ public:
      */
     CBlockHeaderAndShortTxIDs(const CBlock& block, const uint64_t nonce);
 
+    /**
+     * For a block without the witnesses of its transactions, which its short ids need: `wtxids` are those of its
+     * transactions `indexes`, the ones that have a witness, which the coinbase never is
+     */
+    CBlockHeaderAndShortTxIDs(const CBlock& block, const uint64_t nonce, const std::vector<uint32_t>& indexes, const std::vector<uint256>& wtxids);
+
     uint64_t GetShortID(const uint256& txhash) const;
 
     size_t BlockTxCount() const { return shorttxids.size() + prefilledtxn.size(); }

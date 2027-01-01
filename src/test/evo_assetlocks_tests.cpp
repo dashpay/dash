@@ -33,6 +33,7 @@
 #include <script/script.h>
 #include <script/signingprovider.h>
 #include <script/solver.h>
+#include <streams.h>
 #include <sync.h>
 #include <test/util/txmempool.h>
 #include <txmempool.h>
@@ -713,7 +714,12 @@ BOOST_FIXTURE_TEST_CASE(mempool_pending_asset_unlock_amount, TestChain100Setup)
         coinbase.vout.resize(1);
         block.vtx = {MakeTransactionRef(coinbase), unlock};
         PartiallyDownloadedBlock partial_block(&pool);
-        BOOST_REQUIRE(partial_block.InitData(CBlockHeaderAndShortTxIDs{block, GetRand<uint64_t>()}, {}) == READ_STATUS_OK);
+        const uint64_t nonce{GetRand<uint64_t>()};
+        const CBlockHeaderAndShortTxIDs compact{block, nonce};
+        BOOST_REQUIRE(partial_block.InitData(compact, {}) == READ_STATUS_OK);
+        // Made with the wtxids of the transactions that have a witness, of which an asset unlock is none, it is the same
+        const auto bytes{[](const CBlockHeaderAndShortTxIDs& message) { return (DataStream{} << message).str(); }};
+        BOOST_CHECK(bytes(compact) == bytes(CBlockHeaderAndShortTxIDs{block, nonce, {}, {}}));
         return partial_block.IsTxAvailable(1);
     };
     BOOST_CHECK(reconstructs_from_mempool(unlock_v2_resigned));

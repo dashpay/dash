@@ -1627,8 +1627,14 @@ std::optional<StoredWitnesses> BlockManager::ReadWitnessRecord(const FlatFilePos
                     stored.entries.resize(start + row.bytes);
                     const Span entry{Span{stored.entries}.subspan(start)};
                     file.read(entry);
-                    if (EntryChecksum(entry) != row.checksum) throw std::ios_base::failure("checksum mismatch");
-                    stored.indexes.push_back(i);
+                    if (EntryChecksum(entry) == row.checksum) {
+                        stored.indexes.push_back(i);
+                    } else if (indexes) {
+                        LogError("%s: cannot read the witnesses of block %s: checksum mismatch for transaction %u at %s\n", __func__, block_hash.ToString(), i, pos.ToString());
+                        stored.entries.resize(start);
+                    } else {
+                        throw std::ios_base::failure("checksum mismatch");
+                    }
                 }
             }
             entry_pos += row.bytes;

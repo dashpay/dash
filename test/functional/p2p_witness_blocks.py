@@ -91,9 +91,14 @@ class OlderPeer(P2PInterface):
 class WitnessBlocksP2PTest(BitcoinTestFramework):
     def set_test_params(self):
         self.setup_clean_chain = True
-        self.num_nodes = 1
+        self.num_nodes = 2
         # the wallet spends raw OP_TRUE outputs, which the mempool takes only when it takes non-standard ones
-        self.extra_args = [COMMON_ARGS + ["-par=1", "-acceptnonstdtxn=1"]]
+        self.extra_args = [COMMON_ARGS + ["-par=1", "-acceptnonstdtxn=1"]] * 2
+
+    def setup_network(self):
+        # the second node is connected for the scenario of two nodes
+        self.add_nodes(self.num_nodes, self.extra_args)
+        self.start_nodes()
 
     def tip_status(self, block):
         return [tip["status"] for tip in self.nodes[0].getchaintips() if tip["hash"] == block.hash]
@@ -155,7 +160,7 @@ class WitnessBlocksP2PTest(BitcoinTestFramework):
     def run_test(self):
         self.outbound = 0
         self.wallet = MiniWallet(self.nodes[0], mode=MiniWalletMode.RAW_OP_TRUE)
-        self.generate(self.wallet, IN_FORCE_HEIGHT + 180)
+        self.generate(self.wallet, IN_FORCE_HEIGHT + 180, sync_fun=self.no_op)
         assert_equal(self.nodes[0].getdeploymentinfo()["deployments"]["pqai"]["active"], True)
 
         self.test_who_is_asked()
@@ -167,6 +172,7 @@ class WitnessBlocksP2PTest(BitcoinTestFramework):
         self.test_large_sets()
         self.test_oversized_block()
         self.test_compact_blocks()
+        self.test_two_nodes()
 
     def test_who_is_asked(self):
         node = self.nodes[0]
@@ -175,7 +181,7 @@ class WitnessBlocksP2PTest(BitcoinTestFramework):
         compact.send_and_ping(msg_sendcmpct(announce=True, version=1))
         # a peer known to have the tip is sent a new block at once, as a compact block where one is made
         compact.send_and_ping(msg_headers([from_hex(CBlockHeader(), node.getblockheader(node.getbestblockhash(), False))]))
-        tip = int(self.generate(node, 1)[0], 16)
+        tip = int(self.generate(node, 1, sync_fun=self.no_op)[0], 16)
         compact.wait_until(lambda: "cmpctblock" in compact.last_message)
         assert_equal(compact.last_message["cmpctblock"].header_and_shortids.header.rehash(), tip)
         compact.send_and_ping(msg_getdata([CInv(MSG_CMPCT_BLOCK, tip)]))
@@ -196,7 +202,7 @@ class WitnessBlocksP2PTest(BitcoinTestFramework):
         self.wait_asked(good, [index, index + 1], with_list=True)
         assert "getwtxids" not in older.message_count and "getwitnesses" not in older.message_count
 
-        self.log.info("getwtxids and getwitnesses are answered with nothing")
+        self.log.info("getwtxids and getwitnesses are answered with nothing for a block that the node would not send")
         good.send_and_ping(msg_getwtxids(block.sha256))
         assert_equal((good.last_message["wtxids"].block_hash, good.last_message["wtxids"].indexes), (block.sha256, []))
         good.send_and_ping(msg_getwitnesses(block.sha256, [index]))
@@ -663,6 +669,17 @@ class WitnessBlocksP2PTest(BitcoinTestFramework):
         self.wait_until(lambda: self.tip_status(block) == ["invalid"])
         assert honest.is_connected and forger.is_connected
         node.disconnect_p2ps()
+
+    def test_two_nodes(self):
+        node, second = self.nodes
+        self.log.info("A second node syncs the chain of the first; a block for which pqai is active comes as a compact block")
+        self.connect_nodes(1, 0)
+        self.sync_blocks()
+        for _ in range(3):
+            self.wallet.send_self_transfer(from_node=node)
+        self.sync_mempools()
+        with second.assert_debug_log(["Successfully reconstructed block"]):
+            self.generate(node, 1)
 
 
 if __name__ == '__main__':
