@@ -2,7 +2,7 @@
 # Copyright (c) 2026 The Dash Core developers
 # Distributed under the MIT software license, see the accompanying
 # file COPYING or http://www.opensource.org/licenses/mit-license.php.
-"""Post-quantum addresses in a conventional wallet, while their outputs are not active."""
+"""Post-quantum addresses in a conventional wallet, before and after their outputs are active."""
 from decimal import Decimal
 
 from test_framework.descriptors import descsum_create
@@ -11,6 +11,7 @@ from test_framework.util import assert_equal, assert_raises_rpc_error
 
 ADDRESS = "tdash1xqqqzqsrqszsvpcgpy9qkrqdpc83qygjzv2p29shrqv35xcur50p7w4yukl"
 SCRIPT = "5220" + bytes(range(32)).hex()
+ACTIVATION_HEIGHT = 150
 
 
 class WalletPqAddressesTest(BitcoinTestFramework):
@@ -23,6 +24,12 @@ class WalletPqAddressesTest(BitcoinTestFramework):
     def set_test_params(self):
         self.num_nodes = 1
         self.setup_clean_chain = True
+        self.extra_args = [[
+            "-dip3params=2:2",
+            "-testactivationheight=v20@2",
+            "-testactivationheight=v24@1",
+            f"-vbparams=pqai:0:999999999999:{ACTIVATION_HEIGHT}:10:8:6:5:0",
+        ]]
 
     def run_test(self):
         node = self.nodes[0]
@@ -44,7 +51,7 @@ class WalletPqAddressesTest(BitcoinTestFramework):
         psbt = node.createpsbt(inputs, outputs)
         assert_equal(node.decodepsbt(psbt)["tx"]["vout"][0]["scriptPubKey"]["address"], ADDRESS)
 
-        self.log.info("The wallet refuses payments and change to the address")
+        self.log.info("Before post-quantum outputs are active the wallet refuses payments and change to the address")
         reason = "Post-quantum outputs are not active on this chain"
         assert_raises_rpc_error(-6, reason, node.sendtoaddress, ADDRESS, 1)
         assert_raises_rpc_error(-6, reason, node.sendmany, "", outputs)
@@ -89,6 +96,29 @@ class WalletPqAddressesTest(BitcoinTestFramework):
         self.log.info("The wallet does not fund a spend of it, whatever it is told of its script tree")
         assert_raises_rpc_error(-4, "Not solvable pre-selected input", node.fundrawtransaction,
                                 node.createrawtransaction([external], {legacy: 1}), {"solving_data": {"descriptors": [descriptor]}})
+
+        self.log.info("Once they are active for the next block it pays to the address")
+        self.generate(node, ACTIVATION_HEIGHT - 2 - node.getblockcount())
+        assert_raises_rpc_error(-6, reason, node.sendtoaddress, ADDRESS, 1)
+        assert_raises_rpc_error(-8, reason, node.sendall, [ADDRESS])
+        self.generate(node, 1)
+        txids = [node.sendtoaddress(ADDRESS.upper(), 1), node.sendmany("", outputs), node.send(outputs)["txid"]]
+        raw = node.fundrawtransaction(node.createrawtransaction([], {legacy: 1}), {"changeAddress": ADDRESS})["hex"]
+        txids.append(node.sendrawtransaction(node.signrawtransactionwithwallet(raw)["hex"]))
+        psbt = node.walletcreatefundedpsbt([], {legacy: 1}, 0, {"changeAddress": ADDRESS})["psbt"]
+        psbt = node.walletprocesspsbt(psbt)["psbt"]
+        txids.append(node.sendrawtransaction(node.finalizepsbt(psbt)["hex"]))
+        for recipient, fee_payer in ((ADDRESS.upper(), ADDRESS), (ADDRESS, ADDRESS.upper())):
+            txids.append(node.sendmany("", {recipient: 1}, subtractfeefrom=[fee_payer]))
+            payment = node.gettransaction(txids[-1], verbose=True)
+            assert_equal([out["value"] for out in payment["decoded"]["vout"] if out["scriptPubKey"]["hex"] == SCRIPT], [1 + payment["fee"]])
+        txids.append(node.sendall([ADDRESS.upper()])["txid"])
+        assert_equal(node.getbalance(), 0)
+        assert_equal(set(node.getrawmempool()), set(txids))
+        block = node.getblock(self.generate(node, 1)[0], 2)
+        assert_equal({tx["txid"] for tx in block["tx"][1:]}, set(txids))
+        for tx in block["tx"][1:]:
+            assert_equal([out["scriptPubKey"]["hex"] for out in tx["vout"]].count(SCRIPT), 1)
 
 
 if __name__ == '__main__':
