@@ -26,6 +26,11 @@ a block that has one is invalid.
   witness file only with its block file; -reindex on it removes the witness files.
 """
 
+from decimal import Decimal
+import json
+import urllib.parse
+import urllib.request
+
 from test_framework.blocksize import AdaptiveBlockSize, block_from_template
 from test_framework.blocktools import create_block, create_coinbase
 from test_framework.messages import (
@@ -36,6 +41,7 @@ from test_framework.messages import (
     CTransaction,
     MSG_CMPCT_BLOCK,
     from_hex,
+    hash256,
     msg_getdata,
     msg_headers,
 )
@@ -63,7 +69,7 @@ class WitnessBlocksTest(BitcoinTestFramework):
         self.setup_clean_chain = True
         self.num_nodes = 3
         # node0 checks scripts, one input at a time, so that the script failure is reported as it is
-        self.extra_args = [COMMON_ARGS + ["-par=1"], COMMON_ARGS, COMMON_ARGS + [f"-prune={PRUNE_TARGET // 1024 // 1024}", "-fastprune"]]
+        self.extra_args = [COMMON_ARGS + ["-par=1", "-rest"], COMMON_ARGS, COMMON_ARGS + [f"-prune={PRUNE_TARGET // 1024 // 1024}", "-fastprune"]]
         self.rpc_timeout = 240
 
     def setup_network(self):
@@ -117,6 +123,27 @@ class WitnessBlocksTest(BitcoinTestFramework):
             prev = child
         return buried
 
+    def rest(self, node, path):
+        url = urllib.parse.urlparse(node.url)
+        with urllib.request.urlopen(f"http://{url.hostname}:{url.port}/rest/{path}") as reply:
+            return reply.read()
+
+    def shows_block(self, node, block, spend, *, has_witnesses):
+        """getblock and getrawtransaction on a block whose last transaction is spend, with a witness"""
+        stripped_size = len(block.serialize())
+        raw_block = block.serialize_with_witness() if has_witnesses else block.serialize()
+        raw_tx = spend.serialize_with_witness() if has_witnesses else spend.serialize()
+        assert_equal(node.getblock(block.hash, 0), raw_block.hex())
+        shown = node.getblock(block.hash, 2)
+        assert_equal(shown["strippedsize"], stripped_size)
+        assert_equal(shown["size"], len(raw_block))
+        assert_equal(shown.get("weight"), 15 * stripped_size + len(raw_block) if has_witnesses else None)
+        tx = shown["tx"][-1]
+        assert_equal(tx["txid"], spend.hash)
+        assert_equal(tx["hash"], hash256(raw_tx)[::-1].hex())
+        assert_equal(tx["vin"][0].get("txinwitness"), ["01"] if has_witnesses else None)
+        assert_equal(node.getrawtransaction(spend.hash, False, block.hash), raw_tx.hex())
+
     def run_test(self):
         node = self.nodes[0]
         wallet = MiniWallet(node)
@@ -158,6 +185,11 @@ class WitnessBlocksTest(BitcoinTestFramework):
         self.log.info("It gives no block template on a block whose scripts it did not check")
         assert_raises_rpc_error(-10, "did not check the scripts of the newest block", assumes.getblocktemplate)
 
+        self.log.info("RPC shows the block as the node has it, without the witness and without a weight")
+        self.shows_block(assumes, withheld, spend, has_witnesses=False)
+        assert_raises_rpc_error(-1, "Block witnesses not available", assumes.getblockstats, withheld.hash)
+        assert_equal(assumes.getblockstats(withheld.hash, ["height", "txs"]), {"height": IN_FORCE_HEIGHT + 1, "txs": len(withheld.vtx)})
+
         self.log.info("Disconnected, the block's transactions return to the mempool with the witnesses that the node has")
         assumes.invalidateblock(withheld.hash)
         assert_equal(assumes.getrawtransaction(spend.hash), spend.serialize().hex())
@@ -196,6 +228,12 @@ class WitnessBlocksTest(BitcoinTestFramework):
         assert_equal(node.getbestblockhash(), competing.hash)
         assert_equal(self.tip_status(node, withheld), ["valid-headers"])
         peer.peer_disconnect()
+
+        self.log.info("RPC and REST show the block with its witness")
+        self.shows_block(node, withheld, spend, has_witnesses=True)
+        assert_equal(self.rest(node, f"block/{withheld.hash}.bin"), withheld.serialize_with_witness())
+        assert_equal(self.rest(node, f"block/{withheld.hash}.hex").decode().strip(), withheld.serialize_with_witness().hex())
+        assert_equal(json.loads(self.rest(node, f"block/{withheld.hash}.json"), parse_float=Decimal), node.getblock(withheld.hash, 2))
 
         self.log.info("A branch of more work over it has it connected with its set: it is invalid for its script")
         with node.assert_debug_log([SCRIPT_FAILURE]):

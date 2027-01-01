@@ -783,9 +783,11 @@ class CBlock(CBlockHeader):
         super().__init__(header)
         self.vtx = []
 
-    def deserialize(self, f):
+    def deserialize(self, f, allow_witness=False):
         super().deserialize(f)
-        self.vtx = deser_vector(f, CTransaction)
+        self.vtx = [CTransaction() for _ in range(deser_compact_size(f))]
+        for tx in self.vtx:
+            tx.deserialize(f, allow_witness=allow_witness)
 
     def serialize(self):
         r = b""
