@@ -328,7 +328,7 @@ bool CheckProviderNetworkFields(const std::shared_ptr<NetInfoInterface>& net_inf
 
 bool CProRegTx::IsTriviallyValid(TxValidationState& state) const
 {
-    if (nVersion == 0 || nVersion > ProTxVersion::ExtAddr) {
+    if (nVersion == 0 || nVersion > ProTxVersion::PostQuantum) {
         return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-protx-version");
     }
     if (nVersion < ProTxVersion::BasicBLS && nType == MnType::Evo) {
@@ -424,6 +424,9 @@ uint256 CProRegTx::MakeSharedRegConsentHash(const CTransaction& tx) const
     }
     hw << nEarlyPeriodBlocks;
     hw << nEarlyPenalty;
+    if (nVersion >= ProTxVersion::PostQuantum) {
+        hw << pqKeys;
+    }
     return hw.GetHash();
 }
 
@@ -452,7 +455,7 @@ std::string CProRegTx::MakeSignString(bool is_test_chain) const
 
 bool CProUpServTx::IsTriviallyValid(TxValidationState& state) const
 {
-    if (nVersion == 0 || nVersion > ProTxVersion::ExtAddr) {
+    if (nVersion == 0 || nVersion > ProTxVersion::PostQuantum) {
         return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-protx-version");
     }
     if (nVersion < ProTxVersion::BasicBLS && nType == MnType::Evo) {
@@ -477,7 +480,7 @@ bool CProUpServTx::IsTriviallyValid(TxValidationState& state) const
 
 bool CProUpRegTx::IsTriviallyValid(TxValidationState& state) const
 {
-    if (nVersion == 0 || nVersion > ProTxVersion::ExtAddr) {
+    if (nVersion == 0 || nVersion > ProTxVersion::PostQuantum) {
         return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-protx-version");
     }
     if (nMode != 0) {
@@ -493,7 +496,7 @@ bool CProUpRegTx::IsTriviallyValid(TxValidationState& state) const
 
 bool CProUpRevTx::IsTriviallyValid(TxValidationState& state) const
 {
-    if (nVersion == 0 || nVersion > ProTxVersion::ExtAddr) {
+    if (nVersion == 0 || nVersion > ProTxVersion::PostQuantum) {
         return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-protx-version");
     }
 

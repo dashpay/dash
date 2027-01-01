@@ -1407,7 +1407,7 @@ std::optional<ProTx> GetValidatedPayload(const CTransaction& tx, gsl::not_null<c
         return std::nullopt;
     }
     const bool is_v19_active{DeploymentActiveAfter(pindexPrev, consensus_params, Consensus::DEPLOYMENT_V19)};
-    if (opt_ptx->nVersion > ProTxVersion::GetMax(is_v19_active, is_v24_active)) {
+    if (opt_ptx->nVersion > ProTxVersion::GetMax(is_v19_active, is_v24_active, /*is_post_quantum=*/false)) {
         state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-protx-version");
         return std::nullopt;
     }

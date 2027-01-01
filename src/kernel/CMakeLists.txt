@@ -82,6 +82,7 @@ add_library(bitcoinkernel STATIC EXCLUDE_FROM_ALL
   ../policy/packages.cpp
   ../policy/policy.cpp
   ../policy/settings.cpp
+  ../pqmn/keys.cpp
   ../pow.cpp
   ../primitives/block.cpp
   ../primitives/transaction.cpp

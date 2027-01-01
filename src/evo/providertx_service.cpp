@@ -1285,6 +1285,11 @@ ProviderTxResult<SharedSignResult> SignShared(node::NodeContext& node, Wallet& w
         if (!payload || !payload->IsShared()) {
             return Error(ProviderTxErrorCode::INVALID_PARAMETER, "transaction is not a shared masternode registration");
         }
+        if (payload->nVersion > CurrentProviderTxVersion(node)) {
+            return Error(ProviderTxErrorCode::INVALID_PARAMETER,
+                         strprintf("registration has provider transaction version %d, which is not active yet",
+                                   payload->nVersion));
+        }
         if (auto error{check_time_lock("registration")}) return *error;
         shares = payload->shares;
         sign_hash = payload->MakeSharedRegConsentHash(tx);
