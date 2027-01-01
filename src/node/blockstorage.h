@@ -366,10 +366,10 @@ public:
      *  is a fatal error, as for block and undo data. */
     bool WriteWitnesses(CBlockIndex& block, const std::vector<CTransactionRef>& txs, BlockValidationState& state)
         EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
-    /** The witnesses of the transactions `indexes` of a block, in ascending order, or of all its transactions, as many
-     *  as max_bytes hold and one at least, from its record at pos (CBlockIndex::GetWitnessPos()). Only the header of
-     *  the record and these entries are read. nullopt where they cannot be read or a checksum or the block hash does
-     *  not match: damage, which the caller drops. */
+    /** The witnesses of the transactions `indexes` of a block, which have to be sorted in ascending order, or of all its
+     *  transactions, as many as max_bytes hold and one at least, from its record at pos (CBlockIndex::GetWitnessPos()).
+     *  Only the header of the record and these entries are read. nullopt where they cannot be read or a checksum or the
+     *  block hash does not match: validation drops such a record. Of `indexes`, a damaged entry is only left out. */
     std::optional<StoredWitnesses> ReadWitnessRecord(const FlatFilePos& pos, const uint256& block_hash, const std::vector<uint32_t>* indexes = nullptr,
                                                      uint64_t max_bytes = std::numeric_limits<uint64_t>::max()) const;
     /** An entry for each transaction of a block, from its record */

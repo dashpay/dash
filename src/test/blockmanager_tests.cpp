@@ -566,7 +566,7 @@ BOOST_FIXTURE_TEST_CASE(blockmanager_witness_records, TestChain100Setup)
     flip(grandparent_pos + 1'000'000);
     BOOST_CHECK(gives(read_some({1, 2, 4}, NO_LIMIT), {1, 2, 4}));
     BOOST_CHECK(gives(read_some({}, NO_LIMIT), {}));
-    BOOST_CHECK(!read_some({0}, NO_LIMIT));
+    BOOST_CHECK(gives(read_some({0, 1, 4}, NO_LIMIT), {1, 4}));
     BOOST_CHECK(read(grandparent).empty());
     // -reindex takes a record only where every entry of it is whole: the search ends at the damaged one, and
     // the block index names none behind it, as it did here before

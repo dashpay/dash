@@ -1257,6 +1257,9 @@ private:
     /** Hand the witnesses of a block that a chainstate waits for to validation, if this node has them all, or so many
      *  that they prove the block larger than its limit */
     void HandWitnesses(const uint256& hash) LOCKS_EXCLUDED(::cs_main) EXCLUSIVE_LOCKS_REQUIRED(g_msgproc_mutex);
+    /** The compact block of a stored block, whose short ids are made from the wtxids in its witness record, or, where
+     *  it has none, from the block if it lacks no witnesses. Null where the node lacks them or cannot read the record. */
+    std::shared_ptr<const CBlockHeaderAndShortTxIDs> StoredCompactBlock(const CBlockIndex& index, const CBlock& block);
     /** The protocol version this node reports and speaks: -pushversion on a test chain, PROTOCOL_VERSION otherwise */
     int ReportedProtocolVersion() const;
 
@@ -3244,12 +3247,11 @@ void PeerManagerImpl::ProcessGetBlockData(CNode& pfrom, Peer& peer, const CInv& 
             // they won't have a useful mempool to match against a compact block,
             // and we don't feel like constructing the object for them, so
             // instead we respond with the full, non-compact block.
-            const bool compact{can_direct_fetch && pindex->nHeight >= tip->nHeight - MAX_CMPCTBLOCK_DEPTH};
+            const bool compact{can_direct_fetch && pindex->nHeight >= tip->nHeight - MAX_CMPCTBLOCK_DEPTH && FitsCompactBlock(pblock->vtx.size())};
             if (compact && a_recent_compact_block && a_recent_compact_block->header.GetHash() == pindex->GetBlockHash()) {
                 MakeAndPushMessage(pfrom, NetMsgType::CMPCTBLOCK, *a_recent_compact_block);
-            } else if (compact && MakesCompactBlock(*pblock)) {
-                CBlockHeaderAndShortTxIDs cmpctblock{*pblock, GetRand<uint64_t>()};
-                MakeAndPushMessage(pfrom, NetMsgType::CMPCTBLOCK, cmpctblock);
+            } else if (const auto cmpctblock{compact ? StoredCompactBlock(*pindex, *pblock) : nullptr}) {
+                MakeAndPushMessage(pfrom, NetMsgType::CMPCTBLOCK, *cmpctblock);
             } else {
                 MakeAndPushMessage(pfrom, NetMsgType::BLOCK, TX_NO_WITNESS(*pblock));
             }
@@ -4273,6 +4275,17 @@ void PeerManagerImpl::HandWitnesses(const uint256& hash)
     if (!m_chainman.ProcessBlockWitnesses(hash, entries, state)) {
         LogPrint(BCLog::NET, "The witnesses of block %s were not taken: %s\n", hash.ToString(), state.ToString());
     }
+}
+
+std::shared_ptr<const CBlockHeaderAndShortTxIDs> PeerManagerImpl::StoredCompactBlock(const CBlockIndex& index, const CBlock& block)
+{
+    const FlatFilePos pos{WITH_LOCK(cs_main, return index.GetWitnessPos())};
+    if (pos.IsNull()) return HasCommittedWitnesses(block) ? std::make_shared<const CBlockHeaderAndShortTxIDs>(block, GetRand<uint64_t>()) : nullptr;
+    const std::vector<uint32_t> no_entries;
+    const auto stored{m_chainman.m_blockman.ReadWitnessRecord(pos, index.GetBlockHash(), &no_entries)};
+    // A coinbase has neither a witness nor a short id
+    if (!stored || stored->tx_count != block.vtx.size() || (!stored->witnessed.empty() && stored->witnessed.front() == 0)) return nullptr;
+    return std::make_shared<const CBlockHeaderAndShortTxIDs>(block, GetRand<uint64_t>(), stored->witnessed, stored->wtxids);
 }
 
 int PeerManagerImpl::ReportedProtocolVersion() const
@@ -5885,10 +5898,42 @@ void PeerManagerImpl::ProcessMessage(CNode& pfrom, const std::string& msg_type, 
 
     if (msg_type == NetMsgType::GETWTXIDS || msg_type == NetMsgType::GETWITNESSES) {
         if (pfrom.GetCommonVersion() < WITNESS_VERSION) return;
-        BlockTxIndexes answer;
-        vRecv >> answer.block_hash;
-        // Until witnesses are served from the store, a peer is answered as one that does not have them
-        MakeAndPushMessage(pfrom, msg_type == NetMsgType::GETWTXIDS ? NetMsgType::WTXIDS : NetMsgType::WITNESSES, answer);
+        const bool wants_entries{msg_type == NetMsgType::GETWITNESSES};
+        BlockTxIndexes asked;
+        vRecv >> asked.block_hash;
+        if (wants_entries && !UnserializeVectorWithMaxSize<DifferenceFormatter>(vRecv, asked.indexes, MAX_GETWITNESSES_INDEXES)) {
+            Misbehaving(*peer, 100, "getwitnesses for too many transactions");
+            return;
+        }
+        FlatFilePos pos;
+        {
+            LOCK(cs_main);
+            const CBlockIndex* index{m_chainman.m_blockman.LookupBlockIndex(asked.block_hash)};
+            // Checked wherever the number of transactions is known, so that it does not tell whether the block is stored
+            if (wants_entries && (asked.indexes.empty() || (index && index->nTx > 0 && asked.indexes.back() >= index->nTx))) {
+                Misbehaving(*peer, 100, "getwitnesses with out-of-bounds tx indices");
+                return;
+            }
+            if (index && (index->nStatus & BLOCK_HAVE_WITNESSES)) {
+                // The witnesses of a block are served where the block is, within the same limits for old blocks
+                const bool limit_reached{m_connman.OutboundTargetReached(true, m_chainman.ActiveEvo().next_block_size_limit) && !pfrom.HasPermission(NetPermissionFlags::Download) &&
+                                         m_chainman.m_best_header->GetBlockTime() - index->GetBlockTime() > HISTORICAL_BLOCK_AGE};
+                const bool below_prune_threshold{!pfrom.HasPermission(NetPermissionFlags::NoBan) &&
+                                                 (peer->m_our_services & NODE_NETWORK_LIMITED) && !(peer->m_our_services & NODE_NETWORK) &&
+                                                 m_chainman.ActiveChain().Height() - index->nHeight > static_cast<int>(NODE_NETWORK_LIMITED_MIN_BLOCKS) + 2};
+                if (BlockRequestAllowed(index) && !limit_reached && !below_prune_threshold) pos = index->GetWitnessPos();
+            }
+        }
+        // Without a record, or with one that cannot be read, the answer is that of a node that does not have them
+        node::StoredWitnesses stored;
+        if (!pos.IsNull()) {
+            if (auto read{m_chainman.m_blockman.ReadWitnessRecord(pos, asked.block_hash, &asked.indexes, MAX_WITNESSES_ENTRY_BYTES)}) stored = std::move(*read);
+        }
+        if (wants_entries) {
+            MakeAndPushMessage(pfrom, NetMsgType::WITNESSES, BlockTxIndexes{asked.block_hash, stored.indexes}, Span{stored.entries});
+        } else {
+            MakeAndPushMessage(pfrom, NetMsgType::WTXIDS, BlockTxIndexes{asked.block_hash, stored.witnessed}, MakeByteSpan(stored.wtxids));
+        }
         return;
     }
 
@@ -7226,17 +7271,25 @@ bool PeerManagerImpl::SendMessages(CNode* pto)
             if (!fRevertToInv && !vHeaders.empty()) {
                 std::shared_ptr<const CBlockHeaderAndShortTxIDs> cmpctblock;
                 if (vHeaders.size() == 1 && state.m_requested_hb_cmpctblocks && FitsCompactBlock(pBestIndex->nTx)) {
-                    bool recent;
+                    std::shared_ptr<const CBlock> block;
                     {
                         LOCK(m_most_recent_block_mutex);
-                        recent = m_most_recent_block_hash == pBestIndex->GetBlockHash();
-                        if (recent) cmpctblock = m_most_recent_compact_block;
+                        if (m_most_recent_block_hash == pBestIndex->GetBlockHash()) {
+                            block = m_most_recent_block;
+                            cmpctblock = m_most_recent_compact_block;
+                        }
                     }
-                    if (!recent) {
-                        CBlock block;
-                        const bool ret{m_chainman.m_blockman.ReadBlockFromDisk(block, *pBestIndex)};
-                        assert(ret);
-                        if (MakesCompactBlock(block)) cmpctblock = std::make_shared<const CBlockHeaderAndShortTxIDs>(block, GetRand<uint64_t>());
+                    if (!cmpctblock) {
+                        if (!block) {
+                            auto read{std::make_shared<CBlock>()};
+                            const bool ret{m_chainman.m_blockman.ReadBlockFromDisk(*read, *pBestIndex)};
+                            assert(ret);
+                            block = std::move(read);
+                        }
+                        // A block whose witnesses the node lacks is announced by header
+                        cmpctblock = StoredCompactBlock(*pBestIndex, *block);
+                        // The compact block of the newest block, made only once it was connected with its witnesses
+                        if (cmpctblock) WITH_LOCK(m_most_recent_block_mutex, if (m_most_recent_block_hash == pBestIndex->GetBlockHash()) m_most_recent_compact_block = cmpctblock);
                     }
                 }
                 if (cmpctblock) {

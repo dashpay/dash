@@ -35,6 +35,12 @@ CBlockHeaderAndShortTxIDs::CBlockHeaderAndShortTxIDs(const CBlock& block, const 
     }
 }
 
+CBlockHeaderAndShortTxIDs::CBlockHeaderAndShortTxIDs(const CBlock& block, const uint64_t nonce, const std::vector<uint32_t>& indexes,
+                                                     const std::vector<uint256>& wtxids) :
+        CBlockHeaderAndShortTxIDs(block, nonce) {
+    for (size_t i{0}; i < indexes.size(); ++i) shorttxids.at(indexes[i] - 1) = GetShortID(wtxids.at(i));
+}
+
 void CBlockHeaderAndShortTxIDs::FillShortTxIDSelector() const {
     DataStream stream{};
     stream << header << nonce;
