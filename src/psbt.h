@@ -28,11 +28,13 @@ static constexpr uint8_t PSBT_GLOBAL_PROPRIETARY = 0xFC;
 
 // Input types
 static constexpr uint8_t PSBT_IN_NON_WITNESS_UTXO = 0x00;
+static constexpr uint8_t PSBT_IN_WITNESS_UTXO = 0x01;
 static constexpr uint8_t PSBT_IN_PARTIAL_SIG = 0x02;
 static constexpr uint8_t PSBT_IN_SIGHASH = 0x03;
 static constexpr uint8_t PSBT_IN_REDEEMSCRIPT = 0x04;
 static constexpr uint8_t PSBT_IN_BIP32_DERIVATION = 0x06;
 static constexpr uint8_t PSBT_IN_SCRIPTSIG = 0x07;
+static constexpr uint8_t PSBT_IN_SCRIPTWITNESS = 0x08;
 static constexpr uint8_t PSBT_IN_RIPEMD160 = 0x0A;
 static constexpr uint8_t PSBT_IN_SHA256 = 0x0B;
 static constexpr uint8_t PSBT_IN_HASH160 = 0x0C;
@@ -165,8 +167,10 @@ void SerializeHDKeypaths(Stream& s, const std::map<CPubKey, KeyOriginInfo>& hd_k
 struct PSBTInput
 {
     CTransactionRef non_witness_utxo;
+    CTxOut witness_utxo;
     CScript redeem_script;
     CScript final_script_sig;
+    CScriptWitness final_script_witness;
     std::map<CPubKey, KeyOriginInfo> hd_keypaths;
     std::map<CKeyID, SigPair> partial_sigs;
     std::map<uint160, std::vector<unsigned char>> ripemd160_preimages;
@@ -190,8 +194,12 @@ struct PSBTInput
             SerializeToVector(s, CompactSizeWriter(PSBT_IN_NON_WITNESS_UTXO));
             SerializeToVector(s, TX_NO_WITNESS(non_witness_utxo));
         }
+        if (!witness_utxo.IsNull()) {
+            SerializeToVector(s, CompactSizeWriter(PSBT_IN_WITNESS_UTXO));
+            SerializeToVector(s, witness_utxo);
+        }
 
-        if (final_script_sig.empty()) {
+        if (final_script_sig.empty() && final_script_witness.IsNull()) {
             // Write any partial signatures
             for (const auto& sig_pair : partial_sigs) {
                 SerializeToVector(s, CompactSizeWriter(PSBT_IN_PARTIAL_SIG), Span{sig_pair.second.first});
@@ -243,6 +251,11 @@ struct PSBTInput
             SerializeToVector(s, CompactSizeWriter(PSBT_IN_SCRIPTSIG));
             s << final_script_sig;
         }
+        // write script witness
+        if (!final_script_witness.IsNull()) {
+            SerializeToVector(s, CompactSizeWriter(PSBT_IN_SCRIPTWITNESS));
+            SerializeToVector(s, final_script_witness.stack);
+        }
 
         // Write proprietary things
         for (const auto& entry : m_proprietary) {
@@ -291,7 +304,16 @@ struct PSBTInput
                     } else if (key.size() != 1) {
                         throw std::ios_base::failure("Non-witness utxo key is more than one byte type");
                     }
-                    UnserializeFromVector(s, TX_NO_WITNESS(non_witness_utxo));
+                    // Set the stream to unserialize with witness since this is always a valid network transaction
+                    UnserializeFromVector(s, TX_WITH_WITNESS(non_witness_utxo));
+                    break;
+                case PSBT_IN_WITNESS_UTXO:
+                    if (!key_lookup.emplace(key).second) {
+                        throw std::ios_base::failure("Duplicate Key, input witness utxo already provided");
+                    } else if (key.size() != 1) {
+                        throw std::ios_base::failure("Witness utxo key is more than one byte type");
+                    }
+                    UnserializeFromVector(s, witness_utxo);
                     break;
                 case PSBT_IN_PARTIAL_SIG:
                 {
@@ -349,6 +371,22 @@ struct PSBTInput
                         throw std::ios_base::failure("Final scriptSig key is more than one byte type");
                     }
                     s >> final_script_sig;
+                    break;
+                }
+                case PSBT_IN_SCRIPTWITNESS:
+                {
+                    if (!key_lookup.emplace(key).second) {
+                        throw std::ios_base::failure("Duplicate Key, input final scriptWitness already provided");
+                    } else if (key.size() != 1) {
+                        throw std::ios_base::failure("Final scriptWitness key is more than one byte type");
+                    }
+                    // Read as in a transaction, which has a limit of items
+                    const size_t expected_size = ReadCompactSize(s);
+                    const size_t remaining_before = s.size();
+                    UnserializeWitness(s, final_script_witness.stack, /*budget=*/nullptr);
+                    if (s.size() + expected_size != remaining_before) {
+                        throw std::ios_base::failure("Size of value was not the stated size");
+                    }
                     break;
                 }
                 case PSBT_IN_RIPEMD160:

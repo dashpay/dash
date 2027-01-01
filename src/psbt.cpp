@@ -59,6 +59,7 @@ bool PartiallySignedTransaction::AddInput(const CTxIn& txin, PSBTInput& psbtin)
     tx->vin.push_back(txin);
     psbtin.partial_sigs.clear();
     psbtin.final_script_sig.clear();
+    psbtin.final_script_witness.SetNull();
     inputs.push_back(psbtin);
     return true;
 }
@@ -82,6 +83,8 @@ bool PartiallySignedTransaction::GetInputUTXO(CTxOut& utxo, int input_index) con
             return false;
         }
         utxo = input.non_witness_utxo->vout[prevout_index];
+    } else if (!input.witness_utxo.IsNull()) {
+        utxo = input.witness_utxo;
     } else {
         return false;
     }
@@ -90,7 +93,7 @@ bool PartiallySignedTransaction::GetInputUTXO(CTxOut& utxo, int input_index) con
 
 bool PSBTInput::IsNull() const
 {
-    return !non_witness_utxo && partial_sigs.empty() && unknown.empty() && hd_keypaths.empty() && redeem_script.empty();
+    return !non_witness_utxo && witness_utxo.IsNull() && partial_sigs.empty() && unknown.empty() && hd_keypaths.empty() && redeem_script.empty();
 }
 
 void PSBTInput::FillSignatureData(SignatureData& sigdata) const
@@ -149,6 +152,9 @@ void PSBTInput::FromSignatureData(const SignatureData& sigdata)
 void PSBTInput::Merge(const PSBTInput& input)
 {
     if (!non_witness_utxo && input.non_witness_utxo) non_witness_utxo = input.non_witness_utxo;
+    if (witness_utxo.IsNull() && !input.witness_utxo.IsNull()) {
+        witness_utxo = input.witness_utxo;
+    }
 
     partial_sigs.insert(input.partial_sigs.begin(), input.partial_sigs.end());
     ripemd160_preimages.insert(input.ripemd160_preimages.begin(), input.ripemd160_preimages.end());
@@ -160,6 +166,7 @@ void PSBTInput::Merge(const PSBTInput& input)
 
     if (redeem_script.empty() && !input.redeem_script.empty()) redeem_script = input.redeem_script;
     if (final_script_sig.empty() && !input.final_script_sig.empty()) final_script_sig = input.final_script_sig;
+    if (final_script_witness.IsNull() && !input.final_script_witness.IsNull()) final_script_witness = input.final_script_witness;
 }
 
 void PSBTOutput::FillSignatureData(SignatureData& sigdata) const
@@ -211,14 +218,16 @@ bool PSBTInputSignedAndVerified(const PartiallySignedTransaction& psbt, unsigned
             return false;
         }
         utxo = input.non_witness_utxo->vout[prevout.n];
+    } else if (!input.witness_utxo.IsNull()) {
+        utxo = input.witness_utxo;
     } else {
         return false;
     }
 
     if (txdata) {
-        return VerifyScript(input.final_script_sig, utxo.scriptPubKey, STANDARD_SCRIPT_VERIFY_FLAGS, MutableTransactionSignatureChecker{&(*psbt.tx), input_index, utxo.nValue, *txdata, MissingDataBehavior::FAIL});
+        return VerifyScript(input.final_script_sig, utxo.scriptPubKey, &input.final_script_witness, STANDARD_SCRIPT_VERIFY_FLAGS | SCRIPT_VERIFY_PQ_OUTPUTS, MutableTransactionSignatureChecker{&(*psbt.tx), input_index, utxo.nValue, *txdata, MissingDataBehavior::FAIL});
     } else {
-        return VerifyScript(input.final_script_sig, utxo.scriptPubKey, STANDARD_SCRIPT_VERIFY_FLAGS, MutableTransactionSignatureChecker{&(*psbt.tx), input_index, utxo.nValue, MissingDataBehavior::FAIL});
+        return VerifyScript(input.final_script_sig, utxo.scriptPubKey, &input.final_script_witness, STANDARD_SCRIPT_VERIFY_FLAGS | SCRIPT_VERIFY_PQ_OUTPUTS, MutableTransactionSignatureChecker{&(*psbt.tx), input_index, utxo.nValue, MissingDataBehavior::FAIL});
     }
 }
 
@@ -255,7 +264,7 @@ void UpdatePSBTOutput(const SigningProvider& provider, PartiallySignedTransactio
 
 bool PSBTInputSigned(const PSBTInput& input)
 {
-    return !input.final_script_sig.empty();
+    return !input.final_script_sig.empty() || !input.final_script_witness.IsNull();
 }
 
 PrecomputedTransactionData PrecomputePSBTData(const PartiallySignedTransaction& psbt)
@@ -283,12 +292,15 @@ bool SignPSBTInput(const SigningProvider& provider, PartiallySignedTransaction& 
     if (PSBTInputSignedAndVerified(psbt, index, txdata)) {
         return true;
     }
+    // A final witness that does not verify is not a signed input, and is not replaced
+    if (!input.final_script_witness.IsNull()) return false;
 
     // Fill SignatureData with input info
     SignatureData sigdata;
     input.FillSignatureData(sigdata);
 
     // Get UTXO
+    bool require_witness_sig = false;
     CTxOut utxo;
 
     if (input.non_witness_utxo) {
@@ -301,6 +313,13 @@ bool SignPSBTInput(const SigningProvider& provider, PartiallySignedTransaction& 
             return false;
         }
         utxo = input.non_witness_utxo->vout[prevout.n];
+    } else if (!input.witness_utxo.IsNull()) {
+        utxo = input.witness_utxo;
+        // When we're taking our information from a witness UTXO, we can't verify it is actually data from
+        // the output being spent. This is safe in case a witness signature is produced (which includes this
+        // information directly in the hash), but not for non-witness signatures. Remember that we require
+        // a witness signature in this situation.
+        require_witness_sig = true;
     } else {
         return false;
     }
@@ -312,11 +331,18 @@ bool SignPSBTInput(const SigningProvider& provider, PartiallySignedTransaction& 
         MutableTransactionSignatureCreator creator(tx, index, utxo.nValue, txdata, sighash);
         sig_complete = ProduceSignature(provider, creator, utxo.scriptPubKey, sigdata);
     }
+    // Verify that a witness signature was produced in case one was required.
+    if (require_witness_sig && !sigdata.witness) return false;
 
     // If we are not finalizing, set sigdata.complete to false to not set the scriptSig
     if (!finalize && sigdata.complete) sigdata.complete = false;
 
     input.FromSignatureData(sigdata);
+
+    // If we have a witness signature, put a witness UTXO.
+    if (sigdata.witness) {
+        input.witness_utxo = utxo;
+    }
 
     // Fill in the missing info
     if (out_sigdata) {
@@ -330,9 +356,8 @@ bool SignPSBTInput(const SigningProvider& provider, PartiallySignedTransaction& 
 
 void RemoveUnnecessaryTransactions(PartiallySignedTransaction& /* psbtx */, const int& /* sighash_type */)
 {
-    // Dash does not support segwit, so there are no witness_utxos to consider.
     // In Bitcoin, this function drops non_witness_utxos when all inputs are
-    // segwit v1+, which cannot occur in Dash.
+    // segwit v1+. Dash keeps them.
 }
 
 bool FinalizePSBT(PartiallySignedTransaction& psbtx)
@@ -361,6 +386,7 @@ bool FinalizeAndExtractPSBT(PartiallySignedTransaction& psbtx, CMutableTransacti
     result = *psbtx.tx;
     for (unsigned int i = 0; i < result.vin.size(); ++i) {
         result.vin[i].scriptSig = psbtx.inputs[i].final_script_sig;
+        result.vin[i].scriptWitness = psbtx.inputs[i].final_script_witness;
     }
     return true;
 }
