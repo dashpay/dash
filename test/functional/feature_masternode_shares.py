@@ -851,6 +851,16 @@ class MasternodeSharesTest(DashTestFramework):
         assert_raises_rpc_error(-8, "registration carries a lock time", node.protx, "shared_sign",
                                 locked_reg.serialize().hex())
         assert_equal(len(node.protx("shared_sign", locked_reg.serialize().hex(), True)["signatures"]), 2)
+        # Version 4 adds the post-quantum keys before the (here empty) payload signature and a key
+        # with its signature after it. It is not active, so nobody may be asked to consent to it
+        pq_reg = tx_from_hex(sigtest_prepared["tx"])
+        assert_equal((pq_reg.vExtraPayload[:2], pq_reg.vExtraPayload[-1:]), (struct.pack("<H", 3), b"\x00"))
+        operator_key = b"\x03" + ser_string(bytes(1952)) + ser_string(bytes(3309))
+        pq_reg.vExtraPayload = struct.pack("<H", 4) + pq_reg.vExtraPayload[2:-1] + b"\x01" + operator_key + bytes(3)
+        decoded = node.decoderawtransaction(pq_reg.serialize().hex())["proRegTx"]
+        assert_equal((decoded["version"], len(decoded["pqKeys"]), len(decoded["shares"])), (4, 1, 2))
+        assert_raises_rpc_error(-8, "registration has provider transaction version 4, which is not active yet",
+                                node.protx, "shared_sign", pq_reg.serialize().hex())
         sigtest_sigs = node.protx("shared_sign", sigtest_prepared["tx"])["signatures"]
         assert_equal(sorted(s["shareIndex"] for s in sigtest_sigs), [0, 1])
 

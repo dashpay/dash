@@ -47,6 +47,7 @@
 #include <sync.h>
 #include <test/util/setup_common.h>
 #include <uint256.h>
+#include <util/chaintype.h>
 #include <util/result.h>
 #include <util/strencodings.h>
 #include <util/translation.h>
@@ -2407,7 +2408,8 @@ void SharedMnWizardTests::unlockingDiscardsApprovals()
 
 void SharedMnWizardTests::consoleRegistrationIsApprovedAndFunded()
 {
-    TestChain100Setup test;
+    // The registration has provider transaction version 3, which needs v24
+    TestChain100Setup test{ChainType::REGTEST, {"-testactivationheight=v19@101", "-testactivationheight=v24@101"}};
     m_node.setContext(&test.m_node);
     WalletContext& context{*m_node.walletLoader().context()};
     const auto wallet{MasternodeTestUtil::MakeCoinbaseWallet(m_node, context, test, "bob", /*encrypt=*/false)};
