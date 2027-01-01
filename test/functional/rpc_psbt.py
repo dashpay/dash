@@ -25,6 +25,7 @@ from test_framework.psbt import (
     PSBT_IN_HASH160,
     PSBT_IN_HASH256,
     PSBT_IN_NON_WITNESS_UTXO,
+    PSBT_IN_FINAL_SCRIPTSIG,
 )
 from test_framework.script import CScript, OP_TRUE
 from test_framework.test_framework import BitcoinTestFramework
@@ -34,6 +35,7 @@ from test_framework.util import (
     assert_greater_than,
     assert_greater_than_or_equal,
     assert_raises_rpc_error,
+    random_bitflip,
 )
 from test_framework.wallet_util import (
     calculate_input_weight,
@@ -163,6 +165,29 @@ class PSBTTest(BitcoinTestFramework):
             assert_equal(bool(tx["vin"][1]["scriptSig"]["hex"]), sighash == "ALL")
 
         wallet.unloadwallet()
+
+    def test_psbt_with_invalid_signature(self):
+        self.log.info("Test descriptorprocesspsbt with invalid signature in signed PSBT")
+
+        key_info = get_generate_key()
+        descs = [descsum_create(f"pkh({key_info.privkey})")]
+        utxo = self.create_outpoints(self.nodes[0], outputs=[{key_info.p2pkh_addr: 1}])[0]
+        unsigned_psbt = self.nodes[0].createpsbt([utxo], {self.nodes[0].getnewaddress(): 0.5})
+
+        result = self.nodes[0].descriptorprocesspsbt(psbt=unsigned_psbt, descriptors=descs, finalize=True)
+        assert_equal(result["complete"], True)
+        assert_equal("hex" in result, True)
+
+        flawed_psbt = PSBT.from_base64(result["psbt"])
+        valid_script = flawed_psbt.i[0].map.get(PSBT_IN_FINAL_SCRIPTSIG)
+        # The scriptSig is the push of the signature, which ends in S and the hash type, and the push of the public key.
+        # Flip a bit in the last bytes of S only.
+        sig_end = valid_script[0]
+        flawed_psbt.i[0].map[PSBT_IN_FINAL_SCRIPTSIG] = valid_script[:sig_end - 16] + random_bitflip(valid_script[sig_end - 16:sig_end]) + valid_script[sig_end:]
+
+        result = self.nodes[0].descriptorprocesspsbt(psbt=flawed_psbt.to_base64(), descriptors=descs, finalize=True)
+        assert_equal(result["complete"], False)
+        assert_equal("hex" in result, False)
 
     def run_test(self):
         # Create and fund a raw tx for sending 10 DASH
@@ -829,6 +854,8 @@ class PSBTTest(BitcoinTestFramework):
 
         self.log.info("Test descriptorprocesspsbt raises if an invalid sighashtype is passed")
         assert_raises_rpc_error(-8, "'all' is not a valid sighash parameter.", self.nodes[2].descriptorprocesspsbt, psbt, [descriptor], sighashtype="all")
+
+        self.test_psbt_with_invalid_signature()
 
 
 if __name__ == '__main__':
