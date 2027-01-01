@@ -5,9 +5,9 @@
 """Test blocks whose transactions have witnesses, where pqai is active.
 
 A block is sent and stored without the witnesses of its transactions, and a node connects it only with
-them, checked as a set against its merkleRootWitnesses. A scripted peer serves the sets here. The scripts
-of a block are not checked with the rule of post-quantum outputs yet: every witness fails the script of
-its input, and a block that has one is invalid.
+them, checked as a set against its merkleRootWitnesses. A scripted peer serves the sets here. The witnesses
+here are on inputs that do not spend post-quantum outputs: every witness fails the script of its input, and
+a block that has one is invalid.
 
 - blocks without witnesses are connected as before, and a proposed block is checked against its root;
 - a block that commits to a witness is stored, and is neither connected nor marked invalid until its
@@ -16,8 +16,9 @@ its input, and a block that has one is invalid.
   whose witnesses came after the other block was connected, does not displace it;
 - a branch of more work over the block has it connected with its set: it is invalid for its script;
 - -reindex finds the stored set again by the block hash, and -reindex-chainstate connects the chain again;
-- a node that skips the scripts of the block under -assumevalid connects it without its witnesses; disconnected, the
-  block's transactions return to the mempool with the witnesses that the node has, here none;
+- a node that skips the scripts of the block under -assumevalid connects it without its witnesses, and so sends it
+  whole where a compact block of it is asked for; disconnected, the block's transactions return to the mempool with
+  the witnesses that the node has, here none;
 - once it checks them, -checklevel=4 stops before the block it cannot reconnect without its witnesses,
   and a reorganisation that finds a block invalid leaves it on the best chain it can still connect, not
   where the chains fork;
@@ -31,8 +32,11 @@ from test_framework.messages import (
     CBlock,
     CBlockHeader,
     CCbTx,
+    CInv,
     CTransaction,
+    MSG_CMPCT_BLOCK,
     from_hex,
+    msg_getdata,
     msg_headers,
 )
 from test_framework.p2p import P2PInterface, P2PWitnessServer
@@ -156,6 +160,13 @@ class WitnessBlocksTest(BitcoinTestFramework):
         assumes.reconsiderblock(withheld.hash)
         assert_equal(assumes.getbestblockhash(), withheld.hash)
         assert spend.hash not in assumes.getrawmempool()
+
+        # close enough to the tip for a compact block, which needs the witnesses that this node does not have
+        set_node_times([assumes], withheld.nTime + 10)
+        asker = assumes.add_p2p_connection(P2PInterface())
+        asker.send_and_ping(msg_getdata([CInv(MSG_CMPCT_BLOCK, withheld.sha256)]))
+        assert_equal(asker.last_message["block"].block.rehash(), withheld.sha256)
+        assert "cmpctblock" not in asker.message_count
         self.stop_node(1)
 
         self.log.info("A block that commits to a witness waits for it, and a block of the same height is connected")
