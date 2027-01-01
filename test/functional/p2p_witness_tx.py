@@ -20,8 +20,12 @@ an input that is not spent through one, which fails its script once pqai is acti
   and nothing is remembered of it: an orphan that spends it is kept and its parent asked for by txid;
 - a witness above the relay limit is refused (bad-witness-nonstandard) and its sender kept, an item above
   the limit of the network (bad-witness-size) costs the connection;
-- a copy of a transaction that is in the mempool is dropped, whatever its witness, and its sender kept;
+- a copy of a transaction that is in the mempool is refused, whatever its witness, and its sender kept;
 - a tx message with more than 1,600,000 bytes of witnesses does not decode;
+- a peer that sent wtxidrelay before verack is announced transactions as MSG_WTX and asked for them so, without
+  MSG_WITNESS_FLAG, and any other peer as MSG_TX; an announcement of the other type is ignored;
+- a wtxid that was refused, or that the orphanage or the mempool holds, is not asked for again, while another copy of
+  the transaction is; a transaction announced both by txid and by wtxid is asked for once;
 - a valid spend of a post-quantum output, connected in a block and disconnected again, returns to the mempool with
   its witness; while its block is the newest, a peer is given it with its witness, and an older peer is not.
 """
@@ -38,11 +42,13 @@ from test_framework.messages import (
     CInv,
     MSG_TX,
     MSG_WITNESS_FLAG,
+    MSG_WTX,
     msg_getdata,
     msg_inv,
     msg_notfound,
     msg_tx,
     msg_witness_tx,
+    msg_wtxidrelay,
 )
 from test_framework.p2p import P2PInterface, P2PWitnessServer
 from test_framework.script import (
@@ -80,6 +86,20 @@ class OlderPeer(P2PInterface):
         self.on_connection_send_msg.nVersion = 70243
 
 
+class InvRecorder(P2PInterface):
+    """Remembers the entries of the inv and getdata messages that it receives, and answers none of them"""
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.announced = []
+        self.requested = []
+
+    def on_inv(self, message):
+        self.announced += message.inv
+
+    def on_getdata(self, message):
+        self.requested += message.inv
+
+
 class WitnessTxP2PTest(BitcoinTestFramework):
     def set_test_params(self):
         self.setup_clean_chain = True
@@ -92,8 +112,9 @@ class WitnessTxP2PTest(BitcoinTestFramework):
         copy.rehash()
         return copy
 
-    def refused(self, copy, log, kept=True):
-        """A peer sends the copy unasked: the node refuses it with `log`, and keeps the peer or not"""
+    def refused(self, copy, log, kept=True, held=False):
+        """A peer sends the copy unasked: the node refuses it with `log`, and keeps the peer or not. The mempool has a
+        transaction with its txid only if `held`."""
         peer = self.nodes[0].add_p2p_connection(P2PInterface())
         with self.nodes[0].assert_debug_log([log]):
             peer.send_message(msg_witness_tx(copy))
@@ -101,7 +122,7 @@ class WitnessTxP2PTest(BitcoinTestFramework):
                 peer.sync_with_ping()
             else:
                 peer.wait_for_disconnect()
-        assert copy.hash not in self.nodes[0].getrawmempool()
+        assert_equal(copy.hash in self.nodes[0].getrawmempool(), held)
         return peer
 
     def run_test(self):
@@ -113,7 +134,7 @@ class WitnessTxP2PTest(BitcoinTestFramework):
         self.log.info("A transaction is asked of a peer that reads witnesses with the flag")
         tx = wallet.create_self_transfer()["tx"]
         early = self.with_witness(tx, [b"\x01"])
-        first, second = node.add_p2p_connection(P2PInterface()), node.add_p2p_connection(P2PInterface())
+        first, second = [node.add_p2p_connection(P2PInterface(wtxidrelay=False)) for _ in range(2)]
         first.send_and_ping(msg_inv([CInv(MSG_TX, tx.sha256)]))
         # past the delay of a request to an inbound peer
         self.bump_mocktime(10)
@@ -135,7 +156,7 @@ class WitnessTxP2PTest(BitcoinTestFramework):
 
         self.log.info("A notfound for a flagged request answers it: the transaction is asked of the next peer at once")
         tx = wallet.create_self_transfer()["tx"]
-        first, second = node.add_p2p_connection(P2PInterface()), node.add_p2p_connection(P2PInterface())
+        first, second = [node.add_p2p_connection(P2PInterface(wtxidrelay=False)) for _ in range(2)]
         first.send_and_ping(msg_inv([CInv(MSG_TX, tx.sha256)]))
         self.bump_mocktime(10)
         first.wait_for_getdata([tx.sha256])
@@ -197,12 +218,9 @@ class WitnessTxP2PTest(BitcoinTestFramework):
         self.bump_mocktime(10)
         sender.wait_for_getdata([stripped.sha256])
 
-        self.log.info("A copy of a transaction in the mempool is dropped, whatever its witness, and its sender kept")
-        sender = node.add_p2p_connection(P2PInterface())
-        with node.assert_debug_log([], unexpected_msgs=["was not accepted"]):
-            sender.send_and_ping(msg_witness_tx(self.with_witness(tx, [b"\x11" * (ITEM + 1)])))
-            sender.send_and_ping(msg_witness_tx(self.with_witness(tx, [os.urandom(64)])))
-        assert sender.is_connected
+        self.log.info("A copy of a transaction in the mempool is refused, whatever its witness, and its sender kept")
+        self.refused(self.with_witness(tx, [b"\x11" * (ITEM + 1)]), "txn-same-nonwitness-data-in-mempool", held=True)
+        self.refused(self.with_witness(tx, [os.urandom(64)]), "txn-same-nonwitness-data-in-mempool", held=True)
 
         self.log.info("A witness above the relay limit is refused without penalty, an item above the limit of the network with one")
         tx = wallet.create_self_transfer()["tx"]
@@ -214,7 +232,72 @@ class WitnessTxP2PTest(BitcoinTestFramework):
         self.refused(self.with_witness(tx, [b"\x11" * 16000] * 99), "bad-witness-nonstandard")
         self.refused(self.with_witness(tx, [b"\x11" * 16000] * 100), "Witness size limit exceeded")
 
+        self.relay_by_wtxid(wallet)
         self.valid_spend_through_a_witness(wallet)
+
+    def relay_by_wtxid(self, wallet):
+        node = self.nodes[0]
+        self.log.info("wtxidrelay after verack costs a peer the connection")
+        late = node.add_p2p_connection(P2PInterface(wtxidrelay=False))
+        with node.assert_debug_log(["wtxidrelay received after verack"]):
+            late.send_message(msg_wtxidrelay())
+            late.wait_for_disconnect()
+
+        self.log.info("A transaction is announced by wtxid to a peer that sent wtxidrelay, and by txid to another one")
+        by_wtxid = node.add_p2p_connection(InvRecorder())
+        by_txid = node.add_p2p_connection(InvRecorder(wtxidrelay=False))
+        held = wallet.send_self_transfer(from_node=node)["tx"]
+        self.bump_mocktime(60)
+        by_wtxid.wait_until(lambda: by_wtxid.announced)
+        by_txid.wait_until(lambda: by_txid.announced)
+        assert_equal(by_wtxid.announced, [CInv(MSG_WTX, held.wtxid_int)])
+        assert_equal(by_txid.announced, [CInv(MSG_TX, held.sha256)])
+
+        self.log.info("An announcement of the type that was not negotiated is ignored")
+        ignored, asked = wallet.create_self_transfer()["tx"], wallet.create_self_transfer()["tx"]
+        by_wtxid.send_message(msg_inv([CInv(MSG_TX, ignored.sha256), CInv(MSG_WTX, asked.wtxid_int)]))
+        by_txid.send_message(msg_inv([CInv(MSG_WTX, ignored.wtxid_int)]))
+        by_txid.sync_with_ping()
+        by_wtxid.sync_with_ping()
+        # past every delay of a request
+        self.bump_mocktime(10)
+        by_wtxid.wait_until(lambda: by_wtxid.requested)
+        by_txid.sync_with_ping()
+        assert_equal(by_wtxid.requested, [CInv(MSG_WTX, asked.wtxid_int)])
+        assert_equal(by_txid.requested, [])
+        by_wtxid.send_and_ping(msg_tx(asked))
+        assert asked.hash in node.getrawmempool()
+
+        self.log.info("A copy that was refused, or that is held, is not asked for again; another copy of it is")
+        tx = wallet.create_self_transfer()["tx"]
+        refused = self.with_witness(tx, [b"\x11" * ITEM] * 2)
+        parent = wallet.create_self_transfer()
+        orphan = self.with_witness(wallet.create_self_transfer(utxo_to_spend=parent["new_utxo"])["tx"], [b"\x01"])
+        unpaid = wallet.create_self_transfer(fee_rate=0)
+        child_of_refused = self.with_witness(wallet.create_self_transfer(utxo_to_spend=unpaid["new_utxo"])["tx"], [b"\x01"])
+        copy_of_held = self.with_witness(held, [b"\x01"])
+        with node.assert_debug_log(["bad-witness-nonstandard", "stored orphan tx", "not keeping orphan with rejected parents", "txn-same-nonwitness-data-in-mempool"]):
+            for message in (msg_witness_tx(refused), msg_witness_tx(orphan), msg_tx(unpaid["tx"]), msg_witness_tx(child_of_refused), msg_witness_tx(copy_of_held)):
+                by_wtxid.send_and_ping(message)
+        second = node.add_p2p_connection(InvRecorder())
+        second.send_and_ping(msg_inv([CInv(MSG_WTX, copy.wtxid_int) for copy in (refused, orphan, child_of_refused, copy_of_held, held, tx)]))
+        self.bump_mocktime(10)
+        second.wait_until(lambda: second.requested)
+        assert_equal(second.requested, [CInv(MSG_WTX, tx.wtxid_int)])
+
+        self.log.info("A transaction announced by txid and by wtxid is asked for by wtxid first, and once")
+        tx = wallet.create_self_transfer()["tx"]
+        by_txid.send_and_ping(msg_inv([CInv(MSG_TX, tx.sha256)]))
+        second.requested.clear()
+        second.send_and_ping(msg_inv([CInv(MSG_WTX, tx.wtxid_int)]))
+        # past the delay of a request to an inbound peer, within the one of a request by txid
+        self.bump_mocktime(3)
+        second.wait_until(lambda: second.requested)
+        second.send_and_ping(msg_tx(tx))
+        self.bump_mocktime(10)
+        by_txid.sync_with_ping()
+        assert_equal(by_txid.requested, [])
+        node.disconnect_p2ps()
 
     def valid_spend_through_a_witness(self, wallet):
         node = self.nodes[0]
@@ -247,6 +330,19 @@ class WitnessTxP2PTest(BitcoinTestFramework):
         older = node.add_p2p_connection(OlderPeer())
         older.send_and_ping(msg_getdata([CInv(MSG_TX, spend.sha256)]))
         assert_equal(older.last_message["notfound"].vec[0].hash, spend.sha256)
+
+        self.log.info("It is given by its wtxid as well, which is not asked for again")
+        peer.last_message.clear()
+        peer.send_and_ping(msg_getdata([CInv(MSG_WTX, spend.sha256)]))
+        assert_equal(peer.last_message["notfound"].vec, [CInv(MSG_WTX, spend.sha256)])
+        peer.send_and_ping(msg_getdata([CInv(MSG_WTX, spend.wtxid_int)]))
+        assert_equal(peer.last_message["tx"].tx.serialize_with_witness(), spend.serialize_with_witness())
+        unknown = wallet.create_self_transfer()["tx"]
+        recorder = node.add_p2p_connection(InvRecorder())
+        recorder.send_and_ping(msg_inv([CInv(MSG_WTX, spend.wtxid_int), CInv(MSG_WTX, unknown.wtxid_int)]))
+        self.bump_mocktime(10)
+        recorder.wait_until(lambda: recorder.requested)
+        assert_equal(recorder.requested, [CInv(MSG_WTX, unknown.wtxid_int)])
 
         node.invalidateblock(block.hash)
         assert_equal(node.getrawmempool(), [spend.hash])

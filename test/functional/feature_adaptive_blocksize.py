@@ -28,7 +28,7 @@ from test_framework.messages import (
     CTxOut,
     MSG_BLOCK,
     MSG_FILTERED_BLOCK,
-    MSG_TX,
+    MSG_WTX,
     from_hex,
     msg_block,
     msg_getdata,
@@ -98,7 +98,7 @@ class TxAnnouncementPeer(P2PInterface):
         self.tx_announcements = 0
 
     def on_inv(self, message):
-        self.tx_announcements += sum(1 for inv in message.inv if inv.type == MSG_TX)
+        self.tx_announcements += sum(1 for inv in message.inv if inv.type == MSG_WTX)
 
 
 class AdaptiveBlockSizeTest(BitcoinTestFramework):

@@ -32,9 +32,11 @@ from test_framework.messages import (
     msg_clsig,
     msg_inv,
     msg_isdlock,
+    msg_notfound,
     msg_tx,
     MSG_TX,
     MSG_TYPE_MASK,
+    MSG_WTX,
     ser_string,
     uint256_from_str,
     uint256_to_string
@@ -90,15 +92,19 @@ class TestP2PConn(P2PInterface):
         hash = uint256_from_str(hash256(tx.serialize()))
         self.txes[hash] = tx
 
-        inv = msg_inv([CInv(MSG_TX, hash)])
+        inv = msg_inv([CInv(MSG_WTX, hash)])
         self.send_message(inv)
 
     def on_getdata(self, message):
         for inv in message.inv:
             if ((inv.type & MSG_TYPE_MASK) == 30 or (inv.type & MSG_TYPE_MASK) == 31) and inv.hash in self.islocks:
                 self.send_message(self.islocks[inv.hash])
-            if (inv.type & MSG_TYPE_MASK) == MSG_TX and inv.hash in self.txes:
+            if (inv.type & MSG_TYPE_MASK) in (MSG_TX, MSG_WTX) and inv.hash in self.txes:
                 self.send_message(self.txes[inv.hash])
+        # The node asks the sender of a lock for its transaction
+        missing = [inv for inv in message.inv if (inv.type & MSG_TYPE_MASK) in (MSG_TX, MSG_WTX) and inv.hash not in self.txes]
+        if missing:
+            self.send_message(msg_notfound(vec=missing))
 
 
 class DashZMQTest (DashTestFramework):

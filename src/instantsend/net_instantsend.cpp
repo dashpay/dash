@@ -598,7 +598,7 @@ void NetInstantSend::ProcessInstantSendLock(NodeId from, const uint256& hash, co
     } else {
         m_peer_manager->PeerRelayInvFiltered(inv, islock->txid);
     }
-    if (!found_transaction || left_mempool) m_peer_manager->PeerAskPeersForTransaction(islock->txid);
+    if (!found_transaction || left_mempool) m_peer_manager->PeerAskPeersForTransaction(islock->txid, from);
 }
 
 void NetInstantSend::WorkThreadMain()

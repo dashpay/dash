@@ -702,12 +702,10 @@ void CTxMemPool::addUncheckedProTx(indexed_transaction_set::iterator& newit, con
         const auto assetUnlockTx = *Assert(GetTxPayload<CAssetUnlockPayload>(tx));
         m_asset_unlock_indexes.emplace(assetUnlockTx.getIndex(), tx_hash);
         m_pending_asset_unlock_amount += GetAssetUnlockAmount(tx, assetUnlockTx);
-        if (IsAssetUnlockWithStableTxid(tx)) {
-            // Re-signed instances of one withdrawal share the txid. The withdrawal is kept while
-            // expired, awaiting a fresher instance, instead of being expiry-evicted (which would
-            // take its descendants with it); relay identifies instances by instance hash.
-            m_asset_unlock_instances.emplace(tx.GetWitnessHash(), tx_hash);
-        } else {
+        // Re-signed instances of one withdrawal share the txid. The withdrawal is kept while
+        // expired, awaiting a fresher instance, instead of being expiry-evicted (which would
+        // take its descendants with it); relay identifies instances by instance hash.
+        if (!IsAssetUnlockWithStableTxid(tx)) {
             mapAssetUnlockExpiry.insert({tx_hash, assetUnlockTx.getHeightToExpiry()});
         }
     } else if (tx.nType == TRANSACTION_MNHF_SIGNAL) {
@@ -844,11 +842,7 @@ void CTxMemPool::removeUncheckedProTx(const CTransaction& tx)
         const auto amount = GetAssetUnlockAmount(tx, assetUnlockTx);
         Assume(m_pending_asset_unlock_amount >= arith_uint256{static_cast<uint64_t>(amount)});
         m_pending_asset_unlock_amount -= amount;
-        if (IsAssetUnlockWithStableTxid(tx)) {
-            m_asset_unlock_instances.erase(tx.GetWitnessHash());
-        } else {
-            mapAssetUnlockExpiry.erase(tx_hash);
-        }
+        mapAssetUnlockExpiry.erase(tx_hash);
     } else if (tx.nType == TRANSACTION_PROVIDER_DISSOLVE) {
         auto proTx = *Assert(GetTxPayload<CProDisTx>(tx));
         eraseProTxRef(proTx.proTxHash, tx_hash);
@@ -887,28 +881,18 @@ void CTxMemPool::removeAssetUnlockConflicts(const CTransaction& tx)
     }
 }
 
-CTransactionRef CTxMemPool::GetAssetUnlockByInstanceHash(const uint256& instance_hash) const
-{
-    LOCK(cs);
-    auto it = m_asset_unlock_instances.find(instance_hash);
-    if (it == m_asset_unlock_instances.end()) return nullptr;
-    return get(it->second);
-}
-
 void CTxMemPool::ReplaceAssetUnlockInstance(const CTransactionRef& tx)
 {
     AssertLockHeld(cs);
     auto it = mapTx.find(tx->GetHash());
     assert(it != mapTx.end());
-    const uint256 old_instance_hash{it->GetTx().GetWitnessHash()};
     // Sharing a txid implies everything but the quorum signing info is identical, so all cached
-    // entry values (size, fee, ancestry) and multi-index keys remain valid; modify() cannot fail.
+    // entry values (size, fee, ancestry) and the other multi-index keys remain valid. modify() indexes
+    // the entry by its new wtxid, which no other entry can have, so it cannot fail.
     Assume(it->GetTx().GetTotalSize() == tx->GetTotalSize());
     const bool modified{mapTx.modify(it, [&tx](CTxMemPoolEntry& e) { e.ReplaceAssetUnlockTx(tx); })};
     assert(modified);
     txns_randomized[it->idx_randomized].first = tx->GetWitnessHash();
-    m_asset_unlock_instances.erase(old_instance_hash);
-    m_asset_unlock_instances.emplace(tx->GetWitnessHash(), tx->GetHash());
     nTransactionsUpdated++;
 }
 
@@ -1428,7 +1412,6 @@ void CTxMemPool::check(const CCoinsViewCache& active_coins_tip, int64_t spendhei
     uint64_t innerUsage = 0;
     uint64_t pinned_usage{0};
     uint64_t prev_ancestor_count{0};
-    size_t check_asset_unlock_instances{0};
     size_t check_asset_unlock_indexes{0};
     arith_uint256 check_pending_asset_unlock_amount{0};
 
@@ -1441,12 +1424,6 @@ void CTxMemPool::check(const CCoinsViewCache& active_coins_tip, int64_t spendhei
         if (it->IsInstantSendPinned()) pinned_usage += EntryUsage(*it);
         const CTransaction& tx = it->GetTx();
         innerUsage += memusage::DynamicUsage(it->GetMemPoolParentsConst()) + memusage::DynamicUsage(it->GetMemPoolChildrenConst());
-        if (IsAssetUnlockWithStableTxid(tx)) {
-            ++check_asset_unlock_instances;
-            auto instance_it = m_asset_unlock_instances.find(tx.GetWitnessHash());
-            assert(instance_it != m_asset_unlock_instances.end());
-            assert(instance_it->second == tx.GetHash());
-        }
         if (tx.nType == TRANSACTION_ASSET_UNLOCK) {
             const auto payload = *Assert(GetTxPayload<CAssetUnlockPayload>(tx));
             ++check_asset_unlock_indexes;
@@ -1535,7 +1512,6 @@ void CTxMemPool::check(const CCoinsViewCache& active_coins_tip, int64_t spendhei
     assert(m_total_fee == check_total_fee);
     assert(innerUsage == cachedInnerUsage);
     assert(pinned_usage == m_pinned_usage);
-    assert(check_asset_unlock_instances == m_asset_unlock_instances.size());
     assert(check_asset_unlock_indexes == m_asset_unlock_indexes.size());
     assert(check_pending_asset_unlock_amount == m_pending_asset_unlock_amount);
 }
@@ -1645,6 +1621,13 @@ TxMempoolInfo CTxMemPool::info(const uint256& hash) const
     return GetInfo(i);
 }
 
+TxMempoolInfo CTxMemPool::info(const Wtxid& wtxid) const
+{
+    LOCK(cs);
+    const auto i{GetIter(wtxid)};
+    return i ? GetInfo(*i) : TxMempoolInfo{};
+}
+
 TxMempoolInfo CTxMemPool::info_for_relay(const uint256& hash, uint64_t last_sequence) const
 {
     LOCK(cs);
@@ -1654,6 +1637,13 @@ TxMempoolInfo CTxMemPool::info_for_relay(const uint256& hash, uint64_t last_sequ
     } else {
         return TxMempoolInfo();
     }
+}
+
+TxMempoolInfo CTxMemPool::info_for_relay(const Wtxid& wtxid, uint64_t last_sequence) const
+{
+    LOCK(cs);
+    const auto i{GetIter(wtxid)};
+    return i && (*i)->GetSequence() < last_sequence ? GetInfo(*i) : TxMempoolInfo{};
 }
 
 bool CTxMemPool::existsProviderTxCrossSchemeConflict(const CTransaction& tx) const
@@ -2035,6 +2025,14 @@ std::optional<CTxMemPool::txiter> CTxMemPool::GetIter(const uint256& txid) const
     return std::nullopt;
 }
 
+
+std::optional<CTxMemPool::txiter> CTxMemPool::GetIter(const Wtxid& wtxid) const
+{
+    AssertLockHeld(cs);
+    const auto it{mapTx.project<0>(mapTx.get<index_by_wtxid>().find(wtxid.ToUint256()))};
+    return it != mapTx.end() ? std::make_optional(it) : std::nullopt;
+}
+
 CTxMemPool::setEntries CTxMemPool::GetIterSet(const std::set<uint256>& hashes) const
 {
     CTxMemPool::setEntries ret;
@@ -2107,8 +2105,8 @@ void CCoinsViewMemPool::Reset()
 
 size_t CTxMemPool::DynamicMemoryUsage() const {
     LOCK(cs);
-    // Estimate the overhead of mapTx to be 12 pointers + an allocation, as no exact formula for boost::multi_index_contained is implemented.
-    return memusage::MallocUsage(sizeof(CTxMemPoolEntry) + 12 * sizeof(void*)) * mapTx.size() + memusage::DynamicUsage(mapNextTx) + memusage::DynamicUsage(mapDeltas) + memusage::DynamicUsage(txns_randomized) + cachedInnerUsage;
+    // Estimate the overhead of mapTx to be 15 pointers + an allocation, as no exact formula for boost::multi_index_contained is implemented.
+    return memusage::MallocUsage(sizeof(CTxMemPoolEntry) + 15 * sizeof(void*)) * mapTx.size() + memusage::DynamicUsage(mapNextTx) + memusage::DynamicUsage(mapDeltas) + memusage::DynamicUsage(txns_randomized) + cachedInnerUsage;
 }
 
 void CTxMemPool::RemoveUnbroadcastTx(const uint256& txid, const bool unchecked) {
@@ -2131,7 +2129,7 @@ void CTxMemPool::RemoveStaged(setEntries &stage, bool updateDescendants, MemPool
 size_t CTxMemPool::EntryUsage(const CTxMemPoolEntry& entry) const
 {
     AssertLockHeld(cs);
-    return memusage::MallocUsage(sizeof(CTxMemPoolEntry) + 12 * sizeof(void*)) + entry.DynamicMemoryUsage() +
+    return memusage::MallocUsage(sizeof(CTxMemPoolEntry) + 15 * sizeof(void*)) + entry.DynamicMemoryUsage() +
            entry.GetTx().vin.size() * memusage::IncrementalDynamicUsage(mapNextTx) +
            sizeof(decltype(txns_randomized)::value_type);
 }

@@ -80,4 +80,7 @@ static const int INCREASE_MAX_MESSAGE_LENGTH_VERSION = 70243;
 //! Versions 70244 to 70299 are left to the releases before the one that activates pqai
 static const int WITNESS_VERSION = 70300;
 
+//! "wtxidrelay" command for wtxid-based relay starts with this version
+static const int WTXID_RELAY_VERSION = 70300;
+
 #endif // BITCOIN_NODE_PROTOCOL_VERSION_H

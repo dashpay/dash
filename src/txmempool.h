@@ -73,6 +73,21 @@ struct mempoolentry_txid
     }
 };
 
+// extracts a transaction witness-hash from CTxMemPoolEntry or CTransactionRef
+struct mempoolentry_wtxid
+{
+    typedef uint256 result_type;
+    result_type operator() (const CTxMemPoolEntry &entry) const
+    {
+        return entry.GetTx().GetWitnessHash();
+    }
+
+    result_type operator() (const CTransactionRef& tx) const
+    {
+        return tx->GetWitnessHash();
+    }
+};
+
 /** \class CompareTxMemPoolEntryByDescendantScore
  *
  *  Sort an entry by max(score/size of entry's tx, score/size with all descendants).
@@ -196,6 +211,7 @@ public:
 struct descendant_score {};
 struct entry_time {};
 struct ancestor_score {};
+struct index_by_wtxid {};
 
 class CBlockIndex;
 class CDeterministicMNList;
@@ -240,8 +256,9 @@ struct TxMempoolInfo
  *
  * CTxMemPool::mapTx, and CTxMemPoolEntry bookkeeping:
  *
- * mapTx is a boost::multi_index that sorts the mempool on 4 criteria:
- * - transaction hash
+ * mapTx is a boost::multi_index that sorts the mempool on 5 criteria:
+ * - transaction hash (txid)
+ * - witness-transaction hash (wtxid)
  * - descendant feerate [we use max(feerate of tx, feerate of tx with all descendants)]
  * - time in mempool
  * - ancestor feerate [we use min(feerate of tx, feerate of tx with all unconfirmed ancestors)]
@@ -338,6 +355,12 @@ public:
         boost::multi_index::indexed_by<
             // sorted by txid
             boost::multi_index::hashed_unique<mempoolentry_txid, SaltedTxidHasher>,
+            // sorted by wtxid
+            boost::multi_index::hashed_unique<
+                boost::multi_index::tag<index_by_wtxid>,
+                mempoolentry_wtxid,
+                SaltedTxidHasher
+            >,
             // sorted by fee rate
             boost::multi_index::ordered_non_unique<
                 boost::multi_index::tag<descendant_score>,
@@ -409,9 +432,6 @@ private:
     std::map<uint160, uint256> mapProTxPlatformNodeIDs;
     std::map<COutPoint, uint256> mapProTxCollaterals;
     std::map<uint256, int64_t /* expiry height */> mapAssetUnlockExpiry; // tx hash -> height (version 1 only)
-    /** Instance hash (see CTransaction::GetWitnessHash) -> txid of version 2+ asset unlocks.
-     *  Relay identifies the re-signed instances of one withdrawal by instance hash. */
-    std::map<uint256, uint256> m_asset_unlock_instances GUARDED_BY(cs);
     /** Withdrawal index -> txid of every asset unlock in the pool (any version). Instances of one
      *  withdrawal signed under different versions have different txids, so this is a multimap. */
     std::multimap<uint64_t, uint256> m_asset_unlock_indexes GUARDED_BY(cs);
@@ -596,6 +616,9 @@ public:
     /** Returns an iterator to the given hash, if found */
     std::optional<txiter> GetIter(const uint256& txid) const EXCLUSIVE_LOCKS_REQUIRED(cs);
 
+    /** Returns an iterator to the given wtxid, if found */
+    std::optional<txiter> GetIter(const Wtxid& wtxid) const EXCLUSIVE_LOCKS_REQUIRED(cs);
+
     /** Translate a set of hashes into a set of pool iterators to avoid repeated lookups.
      * Does not require that all of the hashes correspond to actual transactions in the mempool,
      * only returns the ones that exist. */
@@ -778,19 +801,25 @@ public:
         return (mapTx.count(hash) != 0);
     }
 
+    bool exists(const Wtxid& wtxid) const
+    {
+        LOCK(cs);
+        return (mapTx.get<index_by_wtxid>().count(wtxid.ToUint256()) != 0);
+    }
+
     const CTxMemPoolEntry* GetEntry(const uint256& txid) const LIFETIMEBOUND EXCLUSIVE_LOCKS_REQUIRED(cs);
 
     CTransactionRef get(const uint256& hash) const;
     TxMempoolInfo info(const uint256& hash) const;
+    TxMempoolInfo info(const Wtxid& wtxid) const;
 
     /** Returns info for a transaction if its entry_sequence < last_sequence */
     TxMempoolInfo info_for_relay(const uint256& hash, uint64_t last_sequence) const;
+    TxMempoolInfo info_for_relay(const Wtxid& wtxid, uint64_t last_sequence) const;
 
     std::vector<CTxMemPoolEntryRef> entryAll() const EXCLUSIVE_LOCKS_REQUIRED(cs);
     std::vector<TxMempoolInfo> infoAll() const;
 
-    /** Get the transaction holding this version 2 asset unlock instance hash, if any. */
-    CTransactionRef GetAssetUnlockByInstanceHash(const uint256& instance_hash) const;
     /** Txids of the asset unlocks in the pool claiming this withdrawal index. */
     std::vector<uint256> GetAssetUnlockTxidsByIndex(uint64_t index) const EXCLUSIVE_LOCKS_REQUIRED(cs);
     /** Sum of the withdrawal amounts of every asset unlock in the pool. When it does not exceed
