@@ -273,6 +273,8 @@ class AssetLocksTest(AssetLocksMixin, DashTestFramework):
 
     def test_asset_unlocks(self, node_wallet, node, pubkey):
         self.log.info("Testing asset unlock...")
+        # mine_quorum() does not wait for this node, whose height is read below
+        self.sync_blocks()
 
         self.log.info("Generating several txes by same quorum....")
         locked = self.get_credit_pool_balance()
