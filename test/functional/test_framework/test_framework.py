@@ -916,6 +916,10 @@ class BitcoinTestFramework(metaclass=BitcoinTestMetaClass):
             return
 
         nodes_to_update = nodes or self.nodes
+        if t > 60:
+            # After the jump a node that still downloads a block would disconnect its peer for being late
+            for node in nodes_to_update:
+                self.wait_until(lambda: not any(peer["inflight"] for peer in node.getpeerinfo() if "testnode" in peer["subver"]))
         set_node_times(nodes_to_update, self.mocktime)
 
         if not update_schedulers:
