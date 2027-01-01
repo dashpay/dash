@@ -83,4 +83,7 @@ static const int WITNESS_VERSION = 70300;
 //! "wtxidrelay" command for wtxid-based relay starts with this version
 static const int WTXID_RELAY_VERSION = 70300;
 
+//! Entries of the simplified masternode list have the identifiers of post-quantum keys (dashpay/dips#200)
+static const int SMNLE_PQ_KEYS_PROTO_VERSION = 70300;
+
 #endif // BITCOIN_NODE_PROTOCOL_VERSION_H

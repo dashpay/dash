@@ -809,11 +809,12 @@ std::string CSimplifiedMNListEntry::ToString() const
 
     return strprintf("CSimplifiedMNListEntry(nVersion=%d, nType=%d, proRegTxHash=%s, confirmedHash=%s, netInfo=%s, "
                      "pubKeyOperator=%s, votingAddress=%s, isValid=%d, payoutAddress=%s, operatorPayoutAddress=%s, "
-                     "platformNodeID=%s%s)\n",
+                     "platformNodeID=%s%s, votingKeyId=%s, operatorKeyId=%s)\n",
                      nVersion, std23::to_underlying(nType), proRegTxHash.ToString(), confirmedHash.ToString(),
                      netInfo->ToString(), OperatorKey().ToString(), EncodeDestination(PKHash(keyIDVoting)), isValid,
                      payoutAddress, operatorPayoutAddress, platformNodeID.ToString(),
-                     (nVersion >= ProTxVersion::ExtAddr ? "" : strprintf(", platformHTTPPort=%d", platformHTTPPort)));
+                     (nVersion >= ProTxVersion::ExtAddr ? "" : strprintf(", platformHTTPPort=%d", platformHTTPPort)),
+                     votingKeyId.ToString(), operatorKeyId.ToString());
 }
 
 UniValue CSimplifiedMNListEntry::ToJson(bool extended) const
@@ -839,6 +840,8 @@ UniValue CSimplifiedMNListEntry::ToJson(bool extended) const
         }
         obj.pushKV("platformNodeID", platformNodeID.ToString());
     }
+    if (!votingKeyId.IsNull()) obj.pushKV("votingKeyId", votingKeyId.ToString());
+    if (!operatorKeyId.IsNull()) obj.pushKV("operatorKeyId", operatorKeyId.ToString());
 
     if (extended) {
         CTxDestination dest;

@@ -1541,7 +1541,8 @@ class ExtNetInfo:
 
 
 class CSimplifiedMNListEntry:
-    __slots__ = ("proRegTxHash", "confirmedHash", "service", "pubKeyOperator", "keyIDVoting", "isValid", "nVersion", "type", "platformHTTPPort", "platformNodeID")
+    __slots__ = ("proRegTxHash", "confirmedHash", "service", "pubKeyOperator", "keyIDVoting", "isValid", "nVersion", "type", "platformHTTPPort", "platformNodeID",
+                 "votingKeyId", "operatorKeyId")
 
     def __init__(self):
         self.set_null()
@@ -1557,9 +1558,13 @@ class CSimplifiedMNListEntry:
         self.type = 0
         self.platformHTTPPort = 0
         self.platformNodeID = b'\x00' * 20
+        self.votingKeyId = 0
+        self.operatorKeyId = 0
 
     def deserialize(self, f):
         self.nVersion = int.from_bytes(f.read(2), "little")
+        is_extended = bool(self.nVersion & 0x4000)
+        self.nVersion &= ~0x4000
         self.proRegTxHash = deser_uint256(f)
         self.confirmedHash = deser_uint256(f)
         self.service = ExtNetInfo() if self.nVersion >= 3 else CService()
@@ -1573,11 +1578,16 @@ class CSimplifiedMNListEntry:
                 if self.nVersion < 3:
                     self.platformHTTPPort = int.from_bytes(f.read(2), "little")
                 self.platformNodeID = f.read(20)
+        ext_flags = f.read(1)[0] if is_extended else 0
+        assert ext_flags in ((2, 4, 6) if is_extended else (0,))
+        self.votingKeyId = deser_uint256(f) if ext_flags & 2 else 0
+        self.operatorKeyId = deser_uint256(f) if ext_flags & 4 else 0
 
     def serialize(self, with_version = True):
         r = b""
+        ext_flags = (2 if self.votingKeyId else 0) | (4 if self.operatorKeyId else 0)
         if with_version:
-            r += self.nVersion.to_bytes(2, "little")
+            r += (self.nVersion | (0x4000 if ext_flags else 0)).to_bytes(2, "little")
         r += ser_uint256(self.proRegTxHash)
         r += ser_uint256(self.confirmedHash)
         r += self.service.serialize()
@@ -1590,6 +1600,12 @@ class CSimplifiedMNListEntry:
                 if self.nVersion < 3:
                     r += self.platformHTTPPort.to_bytes(2, "little")
                 r += self.platformNodeID
+        if ext_flags:
+            r += ext_flags.to_bytes(1, "little")
+        if self.votingKeyId:
+            r += ser_uint256(self.votingKeyId)
+        if self.operatorKeyId:
+            r += ser_uint256(self.operatorKeyId)
         return r
 
 
