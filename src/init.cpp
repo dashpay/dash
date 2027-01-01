@@ -2183,7 +2183,7 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
     g_zmq_notification_interface = CZMQNotificationInterface::Create(
         [&chainman = node.chainman](CBlock& block, const CBlockIndex& index) {
             assert(chainman);
-            return chainman->m_blockman.ReadBlockFromDisk(block, index);
+            return ReadBlockWithWitnesses(chainman->m_blockman, index, block);
         },
         [&chainman = node.chainman, &mempool = node.mempool](const uint256& txid) {
             assert(chainman);

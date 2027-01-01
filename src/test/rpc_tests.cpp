@@ -450,7 +450,7 @@ BOOST_AUTO_TEST_CASE(rpc_getblockstats_calculate_percentiles_by_size)
         feerates.emplace_back(2 ,1);
     }
 
-    CalculatePercentilesBySize(result, feerates, total_size);
+    CalculatePercentilesByWeight(result, feerates, total_size);
     BOOST_CHECK_EQUAL(result[0], 1);
     BOOST_CHECK_EQUAL(result[1], 1);
     BOOST_CHECK_EQUAL(result[2], 1);
@@ -468,7 +468,7 @@ BOOST_AUTO_TEST_CASE(rpc_getblockstats_calculate_percentiles_by_size)
     feerates.emplace_back(5 ,10);
     feerates.emplace_back(9 ,15);  // 90th percentile
 
-    CalculatePercentilesBySize(result2, feerates, total_size);
+    CalculatePercentilesByWeight(result2, feerates, total_size);
 
     BOOST_CHECK_EQUAL(result2[0], 2);
     BOOST_CHECK_EQUAL(result2[1], 2);
@@ -488,7 +488,7 @@ BOOST_AUTO_TEST_CASE(rpc_getblockstats_calculate_percentiles_by_size)
     feerates.emplace_back(5 ,10);
     feerates.emplace_back(9 ,15); // 90th percentile
 
-    CalculatePercentilesBySize(result3, feerates, total_size);
+    CalculatePercentilesByWeight(result3, feerates, total_size);
 
     BOOST_CHECK_EQUAL(result3[0], 2);
     BOOST_CHECK_EQUAL(result3[1], 2);
@@ -507,7 +507,7 @@ BOOST_AUTO_TEST_CASE(rpc_getblockstats_calculate_percentiles_by_size)
     feerates.emplace_back(3, 1);
     feerates.emplace_back(999999, 1);
 
-    CalculatePercentilesBySize(result4, feerates, total_size);
+    CalculatePercentilesByWeight(result4, feerates, total_size);
 
     for (int64_t i = 0; i < NUM_GETBLOCKSTATS_PERCENTILES; i++) {
         BOOST_CHECK_EQUAL(result4[i], 1);

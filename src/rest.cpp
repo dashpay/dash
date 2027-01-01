@@ -343,14 +343,14 @@ static bool rest_block(const CoreContext& context,
         }
     }
 
-    if (!chainman.m_blockman.ReadBlockFromDisk(block, *pblockindex)) {
+    if (!ReadBlockWithWitnesses(chainman.m_blockman, *pblockindex, block)) {
         return RESTERR(req, HTTP_NOT_FOUND, hashStr + " not found");
     }
 
     switch (rf) {
     case RESTResponseFormat::BINARY: {
         DataStream ssBlock;
-        ssBlock << TX_NO_WITNESS(block);
+        ssBlock << TX_WITH_WITNESS(block);
         req->WriteHeader("Content-Type", "application/octet-stream");
         req->WriteReply(HTTP_OK, ssBlock);
         return true;
@@ -358,7 +358,7 @@ static bool rest_block(const CoreContext& context,
 
     case RESTResponseFormat::HEX: {
         DataStream ssBlock;
-        ssBlock << TX_NO_WITNESS(block);
+        ssBlock << TX_WITH_WITNESS(block);
         std::string strHex = HexStr(ssBlock) + "\n";
         req->WriteHeader("Content-Type", "text/plain");
         req->WriteReply(HTTP_OK, strHex);
