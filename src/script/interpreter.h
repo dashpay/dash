@@ -118,11 +118,23 @@ enum : uint32_t {
     //
     SCRIPT_VERIFY_CONST_SCRIPTCODE = (1U << 16),
 
+    // Making unknown OP_SUCCESS non-standard
+    SCRIPT_VERIFY_DISCOURAGE_OP_SUCCESS = (1U << 19),
+
     // An output OP_2 <32 bytes> is spent only through the witness of its input, by a leaf script of
     // the tree it commits to (dashpay/dips#202). Unlike the flags above, this one makes scripts
     // valid that are invalid without it: the deployment that sets it is a hard fork.
     //
     SCRIPT_VERIFY_PQ_OUTPUTS = (1U << 21),
+
+    // Making unknown leaf versions of post-quantum outputs non-standard
+    //
+    SCRIPT_VERIFY_DISCOURAGE_UPGRADABLE_LEAF_VERSION = (1U << 22),
+
+    // Making a leaf script non-standard that verifies more ECDSA signatures than its witness pays for
+    // (dashpay/dips#203)
+    //
+    SCRIPT_VERIFY_LEAF_ECDSA_DENSITY = (1U << 23),
 
     // Constants to point to the highest flag in use. Add new flags above this line.
     //
@@ -179,7 +191,15 @@ struct ScriptExecutionData
     bool m_validation_weight_left_init = false;
     //! How much validation weight is left (decremented by its scheme's cost for every non-empty signature).
     int64_t m_validation_weight_left;
+
+    //! What is left for ECDSA signatures under SCRIPT_VERIFY_LEAF_ECDSA_DENSITY.
+    int64_t m_ecdsa_density_left{0};
 };
+
+/** Under SCRIPT_VERIFY_LEAF_ECDSA_DENSITY a leaf script verifies at most one ECDSA signature per
+ *  LEAF_ECDSA_DENSITY_UNIT of LEAF_ECDSA_DENSITY_BASE plus the size of its witness (dashpay/dips#203) */
+static constexpr int64_t LEAF_ECDSA_DENSITY_BASE{300};
+static constexpr int64_t LEAF_ECDSA_DENSITY_UNIT{168};
 
 /** The scheme of a signature check in a leaf script of a post-quantum output, which is the
  *  key_version of its signature message (dashpay/dips#202). */

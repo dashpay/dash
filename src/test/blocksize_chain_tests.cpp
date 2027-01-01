@@ -1848,6 +1848,83 @@ BOOST_FIXTURE_TEST_CASE(transactions_with_witnesses_in_the_mempool, WitnessBlock
     BOOST_CHECK_LT(vsize, static_cast<int64_t>(::GetSerializeSize(TX_WITH_WITNESS(*witnessed))));
 }
 
+//! Once pqai is active for the next block the mempool takes payments to post-quantum outputs and spends of them;
+//! what relay policy alone refuses is no failure of consensus and is valid in a block. A reorganisation to a tip
+//! after which pqai is not active takes both out. The script check of a transaction in the mempool is not reused
+//! for a block that has it with another witness.
+BOOST_FIXTURE_TEST_CASE(post_quantum_outputs_in_the_mempool, PqOutputsSetup)
+{
+    using enum TxValidationResult;
+    const auto accept{[&](const CMutableTransaction& tx) {
+        const TxValidationState state{WITH_LOCK(::cs_main, return Chainman().ProcessTransaction(MakeTransactionRef(tx)).m_state)};
+        return std::pair{state.GetResult(), state.GetRejectReason()};
+    }};
+    const std::pair accepted{TX_RESULT_UNSET, std::string{}};
+    const auto in_mempool{[&](const CMutableTransaction& tx) { return m_node.mempool->exists(tx.GetHash()); }};
+
+    const CScript failing_leaf{CScript{} << OP_RETURN};
+    const CScript success_leaf{CScript{} << OP_RETURN << static_cast<opcodetype>(0xc0)};
+    constexpr uint8_t OTHER_VERSION{0xc0};
+    MineTo(ACTIVATION_HEIGHT - 3);
+    std::pair<COutPoint, CAmount> coin{m_coins[0]};
+    const CMutableTransaction paid{Pay(coin, {{COIN, m_output},
+                                              {COIN, m_output},
+                                              {COIN, OutputOf(ComputeTapleafHash(OTHER_VERSION, Bytes(failing_leaf)))},
+                                              {COIN, OutputOf(LeafHash(success_leaf))}})};
+    BOOST_REQUIRE(Process(CreateBlock({paid}, m_script, Chainman().ActiveChainstate())));
+
+    const CScript p2pkh{GetScriptForDestination(PKHash(coinbaseKey.GetPubKey()))};
+    CMutableTransaction payment;
+    payment.vin.emplace_back(m_coins[1].first);
+    payment.vout.emplace_back(COIN, m_output);
+    payment.vout.emplace_back(m_coins[1].second - COIN - 10'000, p2pkh);
+    SignatureData sig_data;
+    BOOST_REQUIRE(SignSignature(m_keystore, m_script, payment, 0, m_coins[1].second, SIGHASH_ALL, sig_data));
+    const auto unsigned_spend{[&](uint32_t n) {
+        CMutableTransaction tx{Unsigned(paid, {n}).first};
+        tx.vout[0].scriptPubKey = p2pkh;
+        return tx;
+    }};
+    CMutableTransaction spend{unsigned_spend(0)};
+    spend.vin[0].scriptWitness.stack = Witness(spend, 0, {paid.vout[0]}, Leaf::MLDSA);
+    CMutableTransaction wrong_signature{spend};
+    wrong_signature.vin[0].scriptWitness.stack[0][10] ^= 1;
+    CMutableTransaction other_version{unsigned_spend(2)};
+    other_version.vin[0].scriptWitness.stack = {Bytes(failing_leaf), {OTHER_VERSION | 1}};
+    CMutableTransaction success{unsigned_spend(3)};
+    success.vin[0].scriptWitness.stack = {Bytes(success_leaf), Control()};
+
+    BOOST_REQUIRE(!DeploymentActiveAfter(Tip(), Chainman(), Consensus::DEPLOYMENT_PQAI));
+    BOOST_CHECK(accept(payment) == std::pair(TX_NOT_STANDARD, std::string{"scriptpubkey"}));
+    BOOST_CHECK(accept(unsigned_spend(1)) == std::pair(TX_INPUTS_NOT_STANDARD, std::string{"bad-txns-nonstandard-inputs"}));
+
+    MineTo(ACTIVATION_HEIGHT - 1);
+    const CBlockIndex* const activating_tip{Tip()};
+    BOOST_REQUIRE(DeploymentActiveAfter(activating_tip, Chainman(), Consensus::DEPLOYMENT_PQAI));
+    BOOST_CHECK(accept(wrong_signature) ==
+                std::pair(TX_CONSENSUS, std::string{"mandatory-script-verify-flag-failed (Invalid signature in a leaf script)"}));
+    BOOST_CHECK(accept(other_version) ==
+                std::pair(TX_NOT_STANDARD, std::string{"non-mandatory-script-verify-flag (Leaf version reserved for soft-fork upgrades)"}));
+    BOOST_CHECK(accept(success) ==
+                std::pair(TX_NOT_STANDARD, std::string{"non-mandatory-script-verify-flag (OP_SUCCESSx reserved for soft-fork upgrades)"}));
+    BOOST_CHECK(accept(payment) == accepted);
+    BOOST_CHECK(accept(spend) == accepted);
+
+    Invalidate(activating_tip);
+    BOOST_CHECK(!in_mempool(payment));
+    BOOST_CHECK(!in_mempool(spend));
+    Reconsider(activating_tip);
+    BOOST_REQUIRE(Tip() == activating_tip);
+
+    BOOST_CHECK(accept(spend) == accepted);
+    const CBlock invalid{CreateBlock({wrong_signature}, m_script, Chainman().ActiveChainstate())};
+    BOOST_CHECK(!Connect(invalid));
+    BOOST_CHECK(Status(invalid) & BLOCK_FAILED_VALID);
+    BOOST_CHECK(in_mempool(spend));
+    BOOST_CHECK(Connect(CreateBlock({spend, other_version, success}, m_script, Chainman().ActiveChainstate())));
+    BOOST_CHECK(!in_mempool(spend));
+}
+
 //! A transaction with a witness, put into the mempool as it is (none passes its script yet), is sent with its
 //! witnesses to a peer that asks so, and is neither announced nor sent to a peer from before witnesses unless that
 //! peer has loaded a filter. A compact block of it is completed from the mempool, and the set is handed over with

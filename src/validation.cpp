@@ -436,6 +436,8 @@ void Chainstate::MaybeUpdateMempoolForReorg(
     // the disconnectpool that were added back and cleans up the mempool state.
     m_mempool->UpdateTransactionsFromBlock(vHashUpdate);
 
+    const bool pqai_active{DeploymentActiveAfter(m_chain.Tip(), m_chainman, Consensus::DEPLOYMENT_PQAI)};
+
     // Predicate to use for filtering transactions in removeForReorg.
     // Checks whether the transaction is still final and, if it spends a coinbase output, mature.
     // A provider transaction must also still pass CheckSpecialTx() at the tip, as the reorg may have
@@ -443,7 +445,7 @@ void Chainstate::MaybeUpdateMempoolForReorg(
     // Also updates valid entries' cached LockPoints if needed.
     // If false, the tx is still valid and its lockpoints are updated.
     // If true, the tx would be invalid in the next block; remove this entry and all of its descendants.
-    const auto filter_final_and_mature = [this](CTxMemPool::txiter it)
+    const auto filter_final_and_mature = [this, pqai_active](CTxMemPool::txiter it)
         EXCLUSIVE_LOCKS_REQUIRED(m_mempool->cs, ::cs_main) {
         AssertLockHeld(m_mempool->cs);
         AssertLockHeld(::cs_main);
@@ -452,7 +454,13 @@ void Chainstate::MaybeUpdateMempoolForReorg(
         // The transaction must be final.
         if (!CheckFinalTxAtTip(*Assert(m_chain.Tip()), tx)) return true;
 
-        if (tx.HasWitness() && !DeploymentActiveAfter(m_chain.Tip(), m_chainman, Consensus::DEPLOYMENT_PQAI)) return true;
+        // Without the rules of pqai a witness is not valid, and anyone can spend a post-quantum output.
+        if (!pqai_active &&
+            (tx.HasWitness() || (m_mempool->m_require_standard && std::ranges::any_of(tx.vout, [](const CTxOut& txout) {
+                return txout.scriptPubKey.IsPayToMerkleRoot();
+            })))) {
+            return true;
+        }
 
         if (IsProviderTx(tx)) {
             const CBlockIndex* tip{m_chain.Tip()};
@@ -884,9 +892,11 @@ bool MemPoolAccept::PreChecks(ATMPArgs& args, Workspace& ws)
     if (tx.IsCoinBase())
         return state.Invalid(TxValidationResult::TX_CONSENSUS, "coinbase");
 
+    const bool pqai_active{DeploymentActiveAfter(m_active_chainstate.m_chain.Tip(), m_active_chainstate.m_chainman, Consensus::DEPLOYMENT_PQAI)};
+
     // Rather not work on nonstandard transactions (unless -testnet/-regtest)
     std::string reason;
-    if (m_pool.m_require_standard && !IsStandardTx(tx, m_pool.m_max_datacarrier_bytes, m_pool.m_permit_bare_multisig, m_pool.m_dust_relay_feerate, reason)) {
+    if (m_pool.m_require_standard && !IsStandardTx(tx, m_pool.m_max_datacarrier_bytes, m_pool.m_permit_bare_multisig, m_pool.m_dust_relay_feerate, pqai_active, reason)) {
         return state.Invalid(TxValidationResult::TX_NOT_STANDARD, reason);
     }
 
@@ -916,7 +926,7 @@ bool MemPoolAccept::PreChecks(ATMPArgs& args, Workspace& ws)
 
     if (tx.HasWitness()) {
         // The tip of whoever sent it may be a block ahead
-        if (!DeploymentActiveAfter(m_active_chainstate.m_chain.Tip(), m_active_chainstate.m_chainman, Consensus::DEPLOYMENT_PQAI)) {
+        if (!pqai_active) {
             return state.Invalid(TxValidationResult::TX_NOT_STANDARD, "no-witness-yet");
         }
         if (!CheckTransactionWitness(tx, state)) return false;
@@ -1039,7 +1049,7 @@ bool MemPoolAccept::PreChecks(ATMPArgs& args, Workspace& ws)
     assert(m_active_chainstate.m_blockman.LookupBlockIndex(m_view.GetBestBlock()) == m_active_chainstate.m_chain.Tip());
 
     // A copy that lacks the witness of an input spent through one is not the transaction (dashpay/dips#203)
-    if (DeploymentActiveAfter(m_active_chainstate.m_chain.Tip(), m_active_chainstate.m_chainman, Consensus::DEPLOYMENT_PQAI) &&
+    if (pqai_active &&
         std::ranges::any_of(tx.vin, [&](const CTxIn& txin) {
             return txin.scriptWitness.IsNull() && m_view.AccessCoin(txin.prevout).out.scriptPubKey.IsPayToMerkleRoot();
         })) {
@@ -1070,7 +1080,7 @@ bool MemPoolAccept::PreChecks(ATMPArgs& args, Workspace& ws)
         return false; // state filled in by CheckSharedCollateralTemplateOutputs
     }
 
-    if (m_pool.m_require_standard && !AreInputsStandard(tx, m_view)) {
+    if (m_pool.m_require_standard && !AreInputsStandard(tx, m_view, pqai_active)) {
         return state.Invalid(TxValidationResult::TX_INPUTS_NOT_STANDARD, "bad-txns-nonstandard-inputs");
     }
 

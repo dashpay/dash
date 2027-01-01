@@ -10,4 +10,4 @@ Post-quantum outputs
 - A node running an earlier version does not accept a block that spends such an output through a
   leaf script, so nodes on a network that schedules `pqai` have to upgrade before it activates.
   `pqai` is not scheduled on mainnet or testnet in this release.
-- Such spends are not relayed or mined from the mempool yet.
+- Such spends are not mined from the mempool yet.

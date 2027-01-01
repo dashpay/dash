@@ -65,6 +65,9 @@ typedef enum ScriptError_t
 
     /* softfork safeness */
     SCRIPT_ERR_DISCOURAGE_UPGRADABLE_NOPS,
+    SCRIPT_ERR_DISCOURAGE_UPGRADABLE_LEAF_VERSION,
+    SCRIPT_ERR_DISCOURAGE_OP_SUCCESS,
+    SCRIPT_ERR_LEAF_ECDSA_DENSITY,
 
     /* Spends through a witness */
     SCRIPT_ERR_WITNESS_MALLEATED,

@@ -7,6 +7,7 @@
 #include <core_io.h>
 #include <key.h>
 #include <mldsa/mldsa65.h>
+#include <policy/policy.h>
 #include <primitives/transaction.h>
 #include <pubkey.h>
 #include <script/interpreter.h>
@@ -31,6 +32,7 @@ using valtype = std::vector<unsigned char>;
 using Stack = std::vector<valtype>;
 
 constexpr unsigned int FLAGS{SCRIPT_VERIFY_P2SH | SCRIPT_VERIFY_PQ_OUTPUTS};
+constexpr unsigned int POLICY{STANDARD_SCRIPT_VERIFY_FLAGS | SCRIPT_VERIFY_PQ_OUTPUTS};
 constexpr CAmount AMOUNT{30 * COIN};
 
 valtype Bytes(const CScript& script) { return {script.begin(), script.end()}; }
@@ -357,6 +359,7 @@ BOOST_AUTO_TEST_CASE(upgrade_hooks)
         const uint256 leaf_hash{ComputeTapleafHash(version, Bytes(failing))};
         const auto [tx, spent]{SpendOf(leaf_hash)};
         CHECK_ERROR(Verify(tx, spent, {Bytes(failing), Control(version)}), SCRIPT_ERR_OK);
+        CHECK_ERROR(Verify(tx, spent, {Bytes(failing), Control(version)}, POLICY), SCRIPT_ERR_DISCOURAGE_UPGRADABLE_LEAF_VERSION);
     }
     CHECK_ERROR(VerifyLeaf(failing, {}), SCRIPT_ERR_OP_RETURN);
 
@@ -364,6 +367,7 @@ BOOST_AUTO_TEST_CASE(upgrade_hooks)
     for (const int opcode : {0xc0, 0xd0, 0xfe}) {
         const auto op{static_cast<opcodetype>(opcode)};
         CHECK_ERROR(VerifyLeaf(CScript{} << OP_RETURN << op, {}), SCRIPT_ERR_OK);
+        CHECK_ERROR(VerifyLeaf(CScript{} << OP_RETURN << op, {}, POLICY), SCRIPT_ERR_DISCOURAGE_OP_SUCCESS);
         CHECK_ERROR(VerifyLeaf(CScript{} << OP_0 << OP_IF << op << OP_ENDIF << OP_RETURN, {}), SCRIPT_ERR_OK);
         CScript truncated_after{CScript{} << op};
         truncated_after.push_back(0x4c);
@@ -581,6 +585,31 @@ BOOST_AUTO_TEST_CASE(validation_budget)
     CScript empties;
     for (int i = 0; i < 20; ++i) empties << OP_0 << EcdsaKey() << OP_CHECKSIG << OP_DROP;
     CHECK_ERROR(VerifyLeaf(empties << OP_1, {}), SCRIPT_ERR_OK);
+}
+
+BOOST_AUTO_TEST_CASE(ecdsa_density)
+{
+    // Relay policy (dashpay/dips#203): at most one ECDSA signature per 168 bytes of 300 plus the size of
+    // the witness. Four signatures need a witness of 4 * 168 - 300 = 372 bytes.
+    const auto verify{[&](size_t witness_size, unsigned int flags) {
+        CScript leaf{CScript{} << OP_DROP};
+        for (int i = 0; i < 3; ++i) leaf << OP_DUP << EcdsaKey() << OP_CHECKSIGVERIFY;
+        leaf << EcdsaKey() << OP_CHECKSIG;
+        const uint256 leaf_hash{ComputeTapleafHash(PQ_LEAF_VERSION, Bytes(leaf))};
+        const auto [tx, spent] = SpendOf(leaf_hash);
+        Stack witness{SignEcdsa(Message(tx, spent, leaf_hash, LeafKeyVersion::ECDSA, SIGHASH_ALL)), {}, Bytes(leaf), Control(PQ_LEAF_VERSION)};
+        witness[1].resize(witness_size - ::GetSerializeSize(witness));
+        BOOST_REQUIRE_EQUAL(::GetSerializeSize(witness), witness_size);
+        return Verify(tx, spent, witness, flags);
+    }};
+    CHECK_ERROR(verify(372, POLICY), SCRIPT_ERR_OK);
+    CHECK_ERROR(verify(371, POLICY), SCRIPT_ERR_LEAF_ECDSA_DENSITY);
+    CHECK_ERROR(verify(371, FLAGS), SCRIPT_ERR_OK);
+
+    // Checks with empty signatures verify nothing
+    CScript empties;
+    for (int i = 0; i < 20; ++i) empties << OP_0 << EcdsaKey() << OP_CHECKSIG << OP_DROP;
+    CHECK_ERROR(VerifyLeaf(empties << OP_1, {}, POLICY), SCRIPT_ERR_OK);
 }
 
 BOOST_AUTO_TEST_CASE(hash_types)

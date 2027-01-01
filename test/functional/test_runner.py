@@ -169,6 +169,7 @@ BASE_SCRIPTS = [
     'p2p_addr_relay.py',
     'p2p_v2_misbehaving.py',
     'mempool_accept.py',
+    'feature_pq_outputs.py',
     'p2p_node_network_limited.py --v1transport',
     'p2p_node_network_limited.py --v2transport',
     'mining_getblocktemplate_longpoll.py',

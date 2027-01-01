@@ -383,7 +383,7 @@ bool CheckLeafCopy(SigVersion sigversion, const valtype& element, ScriptError* s
  * empty signature makes the check false at no cost; any other signature costs the scheme's
  * share of the validation budget and must be valid.
  */
-static bool EvalChecksigLeaf(const valtype& sig, const valtype& pubkey, opcodetype opcode, ScriptExecutionData& execdata, const BaseSignatureChecker& checker, SigVersion sigversion, ScriptError* serror, bool& success)
+static bool EvalChecksigLeaf(const valtype& sig, const valtype& pubkey, opcodetype opcode, ScriptExecutionData& execdata, unsigned int flags, const BaseSignatureChecker& checker, SigVersion sigversion, ScriptError* serror, bool& success)
 {
     assert(sigversion == SigVersion::LEAF);
 
@@ -402,6 +402,10 @@ static bool EvalChecksigLeaf(const valtype& sig, const valtype& pubkey, opcodety
 
     switch (scheme.key_version) {
     case LeafKeyVersion::ECDSA:
+        if (flags & SCRIPT_VERIFY_LEAF_ECDSA_DENSITY) {
+            execdata.m_ecdsa_density_left -= LEAF_ECDSA_DENSITY_UNIT;
+            if (execdata.m_ecdsa_density_left < 0) return set_error(serror, SCRIPT_ERR_LEAF_ECDSA_DENSITY);
+        }
         if (!IsLowDERSignature(sig, serror)) return false;
         break;
     case LeafKeyVersion::MLDSA65:
@@ -426,7 +430,7 @@ static bool EvalChecksig(const valtype& sig, const valtype& pubkey, CScript::con
     case SigVersion::BASE:
         return EvalChecksigPreTapscript(sig, pubkey, pbegincodehash, pend, flags, checker, sigversion, serror, success);
     case SigVersion::LEAF:
-        return EvalChecksigLeaf(sig, pubkey, opcode, execdata, checker, sigversion, serror, success);
+        return EvalChecksigLeaf(sig, pubkey, opcode, execdata, flags, checker, sigversion, serror, success);
     }
     assert(false);
 }
@@ -1969,6 +1973,9 @@ static bool ExecuteWitnessScript(const Span<const valtype>& stack_span, const CS
             }
             // New opcodes will be listed here. May use a different sigversion to modify existing opcodes.
             if (IsLeafOpSuccess(opcode)) {
+                if (flags & SCRIPT_VERIFY_DISCOURAGE_OP_SUCCESS) {
+                    return set_error(serror, SCRIPT_ERR_DISCOURAGE_OP_SUCCESS);
+                }
                 return set_success(serror);
             }
         }
@@ -2050,11 +2057,16 @@ static bool VerifyScriptTreeSpend(const CScriptWitness& witness, Span<const unsi
     }
     execdata.m_tapleaf_hash_init = true;
     if (leaf_version == PQ_LEAF_VERSION) {
-        execdata.m_validation_weight_left = ::GetSerializeSize(witness.stack) + LEAF_VALIDATION_BUDGET_BASE;
+        const int64_t witness_size{static_cast<int64_t>(::GetSerializeSize(witness.stack))};
+        execdata.m_validation_weight_left = witness_size + LEAF_VALIDATION_BUDGET_BASE;
         execdata.m_validation_weight_left_init = true;
+        execdata.m_ecdsa_density_left = witness_size + LEAF_ECDSA_DENSITY_BASE;
         return ExecuteWitnessScript(stack, CScript(script.begin(), script.end()), flags, SigVersion::LEAF, checker, execdata, serror);
     }
     // Other leaf versions are upgrade hooks
+    if (flags & SCRIPT_VERIFY_DISCOURAGE_UPGRADABLE_LEAF_VERSION) {
+        return set_error(serror, SCRIPT_ERR_DISCOURAGE_UPGRADABLE_LEAF_VERSION);
+    }
     return set_success(serror);
 }
 
