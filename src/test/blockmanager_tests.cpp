@@ -322,7 +322,7 @@ BOOST_FIXTURE_TEST_CASE(blockmanager_scan_unlink_already_pruned_files, TestChain
     {
         LOCK(chainman.GetMutex());
         file_number = old_tip->GetBlockPos().nFile;
-        blockman.PruneOneBlockFile(file_number);
+        blockman.PruneBlockFiles({file_number});
     }
 
     const FlatFilePos pos(file_number, 0);
@@ -595,7 +595,7 @@ BOOST_FIXTURE_TEST_CASE(blockmanager_witness_records, TestChain100Setup)
 
     // -prune drops the witnesses of a block with the block, and frees the witness file with the block file
     const CBlockFileInfo block_file{*Assert(blockman.GetBlockFileInfo(parent.nFile))};
-    blockman.PruneOneBlockFile(parent.nFile);
+    blockman.PruneBlockFiles({parent.nFile});
     BOOST_CHECK(!(parent.nStatus & BLOCK_HAVE_WITNESSES));
     BOOST_CHECK_EQUAL(parent.nWitnessPos, 0U);
     BOOST_CHECK_EQUAL(blockman.CalculateCurrentUsage(), usage_without_witnesses - block_file.nSize - block_file.nUndoSize);
