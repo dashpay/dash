@@ -786,6 +786,9 @@ class CBlock(CBlockHeader):
         r += ser_vector(self.vtx)
         return r
 
+    def serialize_with_witness(self):
+        return super().serialize() + ser_compact_size(len(self.vtx)) + b"".join(tx.serialize_with_witness() for tx in self.vtx)
+
     # Calculate the merkle root given a vector of transaction hashes
     @staticmethod
     def get_merkle_root(hashes):

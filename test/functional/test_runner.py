@@ -151,6 +151,7 @@ BASE_SCRIPTS = [
     'feature_notifications.py',
     # vv Tests less than 60s vv
     'mining_basic.py',
+    'mining_witnesses.py',
     'rpc_blockchain.py --v2transport',
     'rpc_net.py --v1transport',
     'rpc_blockchain.py --v1transport',

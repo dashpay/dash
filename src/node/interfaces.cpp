@@ -11,8 +11,10 @@
 #include <coinjoin/common.h>
 #include <common/args.h>
 #include <common/system.h>
+#include <consensus/merkle.h>
 #include <consensus/validation.h>
 #include <deploymentstatus.h>
+#include <evo/cbtx.h>
 #include <evo/creditpool.h>
 #include <evo/deterministicmns.h>
 #include <evo/evochainstate.h>
@@ -1833,6 +1835,43 @@ public:
     NodeContext& m_node;
 };
 
+static bool HasWitness(const CBlock& block)
+{
+    return std::ranges::any_of(block.vtx, [](const CTransactionRef& tx) { return tx->HasWitness(); });
+}
+
+//! Whether the transactions of `block` have the witnesses that its coinbase commits to. Where none of them has a
+//! witness and the block commits to some, they get those of their copies in the mempool, if these are the block's.
+static bool CompleteWitnesses(CBlock& block, const CTxMemPool& mempool, BlockValidationState& state)
+{
+    if (HasWitness(block)) return CheckBlockWitnesses(block, state);
+    const auto cbtx{DecodeCbTxPayload(*block.vtx.at(0))};
+    if (!cbtx || !cbtx->HasMerkleRootWitnesses() || cbtx->merkleRootWitnesses == BlockWitnessMerkleRoot(block)) return true;
+    CBlock completed{block};
+    for (CTransactionRef& tx : completed.vtx) {
+        if (auto held{mempool.get(tx->GetHash())}; held && held->HasWitness()) tx = std::move(held);
+    }
+    if (cbtx->merkleRootWitnesses != BlockWitnessMerkleRoot(completed)) {
+        return state.Invalid(BlockValidationResult::BLOCK_MUTATED, "unknown-witnesses",
+                             "the block came without witnesses, and those of the mempool are not the ones it commits to");
+    }
+    block = std::move(completed);
+    return true;
+}
+
+//! Removes the witnesses from the transactions of `block` and returns them
+static std::vector<TxWitnessEntry> TakeWitnesses(CBlock& block)
+{
+    std::vector<TxWitnessEntry> entries(block.vtx.size());
+    for (size_t i{0}; i < block.vtx.size(); ++i) {
+        if (!block.vtx[i]->HasWitness()) continue;
+        entries[i].witnesses.reserve(block.vtx[i]->vin.size());
+        for (const CTxIn& in : block.vtx[i]->vin) entries[i].witnesses.push_back(in.scriptWitness);
+    }
+    Assume(AttachWitnesses(block, std::vector<TxWitnessEntry>(block.vtx.size())));
+    return entries;
+}
+
 class MinerImpl : public Mining
 {
 public:
@@ -1856,9 +1895,22 @@ public:
         return tip->GetBlockHash();
     }
 
-    bool processNewBlock(const std::shared_ptr<const CBlock>& block, bool* new_block) override
+    bool processNewBlock(const std::shared_ptr<const CBlock>& block, bool* new_block, BlockValidationState& state) override
     {
-        return chainman().ProcessNewBlock(block, /*force_processing=*/true, /*new_block=*/new_block);
+        auto base{std::make_shared<CBlock>(*block)};
+        if (!CheckBlock(*base, state, chainman().GetConsensus())) return false;
+        BlockValidationState witness_state;
+        const bool complete{CompleteWitnesses(*base, *Assert(context()->mempool), witness_state)};
+        if (!complete && HasWitness(*block)) {
+            state = witness_state;
+            return false;
+        }
+        // Validation takes a block without its witnesses, and then these: wrong ones never count against the block
+        const std::vector<TxWitnessEntry> entries{TakeWitnesses(*base)};
+        if (!chainman().ProcessNewBlock(base, /*force_processing=*/true, /*new_block=*/new_block)) return false;
+        chainman().ProcessBlockWitnesses(base->GetHash(), entries, state);
+        if (!complete && state.IsInvalid()) state = witness_state;
+        return true;
     }
 
     unsigned int getTransactionsUpdated() override
@@ -1876,15 +1928,18 @@ public:
             return false;
         }
 
-        return TestBlockValidity(state, *Assert(m_node.chainlocks), *chainman().ActiveChainstate().Evo().evodb, chainman().GetParams(), chainman().ActiveChainstate(), block, tip, /*fCheckPOW=*/false, check_merkle_root);
+        CBlock completed{block};
+        if (!CheckBlock(completed, state, chainman().GetConsensus(), /*fCheckPOW=*/false, check_merkle_root)) return false;
+        const bool witnesses_apply{HasWitness(block) || DeploymentActiveAfter(tip, chainman(), Consensus::DEPLOYMENT_PQAI)};
+        if (witnesses_apply && !CompleteWitnesses(completed, *Assert(context()->mempool), state)) return false;
+        return TestBlockValidity(state, *Assert(m_node.chainlocks), *chainman().ActiveChainstate().Evo().evodb, chainman().GetParams(), chainman().ActiveChainstate(), completed, tip, /*fCheckPOW=*/false, check_merkle_root);
     }
 
-    std::unique_ptr<CBlockTemplate> createNewBlock(const CScript& script_pub_key, bool use_mempool) override
+    std::unique_ptr<CBlockTemplate> createNewBlock(const CScript& script_pub_key, const BlockCreateOptions& options) override
     {
-        BlockAssembler::Options options;
-        ApplyArgsManOptions(gArgs, options);
-
-        return BlockAssembler{chainman().ActiveChainstate(), m_node, use_mempool ? context()->mempool.get() : nullptr, options}.CreateNewBlock(script_pub_key);
+        BlockAssembler::Options assemble_options{options};
+        ApplyArgsManOptions(*Assert(m_node.args), assemble_options);
+        return BlockAssembler{chainman().ActiveChainstate(), m_node, context()->mempool.get(), assemble_options}.CreateNewBlock(script_pub_key);
     }
 
     NodeContext* context() override { return &m_node; }

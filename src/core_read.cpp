@@ -147,7 +147,7 @@ bool DecodeHexBlk(CBlock& block, const std::string& strHexBlk)
     std::vector<unsigned char> blockData(ParseHex(strHexBlk));
     DataStream ssBlock(blockData);
     try {
-        ssBlock >> TX_NO_WITNESS(block);
+        ssBlock >> TX_WITH_WITNESS(block);
     }
     catch (const std::exception&) {
         return false;

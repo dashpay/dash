@@ -6,6 +6,7 @@
 #ifndef BITCOIN_NODE_MINER_H
 #define BITCOIN_NODE_MINER_H
 
+#include <node/types.h>
 #include <policy/policy.h>
 #include <primitives/block.h>
 #include <txmempool.h>
@@ -177,7 +178,7 @@ private:
     const llmq::CQuorumBlockProcessor& m_quorum_block_processor;
 
 public:
-    struct Options {
+    struct Options : BlockCreateOptions {
         // Configuration parameters for the block size
         mutable size_t nBlockMaxSize{DEFAULT_BLOCK_MAX_SIZE};
         //! Whether nBlockMaxSize is the operator's own cap. Without one, block assembly follows

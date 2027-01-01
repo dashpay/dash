@@ -25,7 +25,7 @@ its input, and a block that has one is invalid.
   witness file only with its block file; -reindex on it removes the witness files.
 """
 
-from test_framework.blocksize import block_from_template
+from test_framework.blocksize import AdaptiveBlockSize, block_from_template
 from test_framework.blocktools import create_block, create_coinbase
 from test_framework.messages import (
     CBlock,
@@ -37,7 +37,7 @@ from test_framework.messages import (
 )
 from test_framework.p2p import P2PInterface, P2PWitnessServer
 from test_framework.test_framework import BitcoinTestFramework
-from test_framework.util import assert_equal, assert_greater_than, set_node_times
+from test_framework.util import assert_equal, assert_greater_than, assert_raises_rpc_error, set_node_times
 from test_framework.wallet import MiniWallet, MiniWalletMode
 
 IN_FORCE_HEIGHT = 150
@@ -82,7 +82,7 @@ class WitnessBlocksTest(BitcoinTestFramework):
     def store_heavy_record(self, node, peer, heavy):
         """Have node store the witnesses of a block with `heavy` beside the block it connects at that height"""
         withheld = block_from_template(node, heavy)
-        assert_equal(node.submitblock(withheld.serialize().hex()), "inconclusive")
+        assert_equal(node.submitblock(withheld.serialize().hex()), "unknown-witnesses")
         self.generateblock(node, "raw(51)", [], sync_fun=self.no_op)
         before = node.getblockchaininfo()["size_on_disk"]
         peer.serve(withheld)
@@ -102,7 +102,9 @@ class WitnessBlocksTest(BitcoinTestFramework):
             coinbase = create_coinbase(height)
             coinbase.nVersion = 3
             coinbase.nType = 5
-            coinbase.vExtraPayload = CCbTx(version=5, height=height, merkleRootMNList=0, merkleRootQuorums=0).serialize()
+            cbtx = CCbTx(version=5, height=height, merkleRootMNList=0, merkleRootQuorums=0)
+            cbtx.blockSizeControl, cbtx.blockSizeBuffer = AdaptiveBlockSize.initial()
+            coinbase.vExtraPayload = cbtx.serialize()
             coinbase.rehash()
             time += 1
             child = create_block(prev.sha256, coinbase, time, version=0x20000000)
@@ -129,7 +131,7 @@ class WitnessBlocksTest(BitcoinTestFramework):
 
         self.log.info("A proposed block is checked against its merkleRootWitnesses")
         wrong_root = block_from_template(node, [], change_cbtx=lambda cbtx: setattr(cbtx, "merkleRootWitnesses", 1))
-        assert_equal(node.getblocktemplate({"mode": "proposal", "data": wrong_root.serialize().hex()}), "bad-witness-merkle-match")
+        assert_equal(node.getblocktemplate({"mode": "proposal", "data": wrong_root.serialize().hex()}), "unknown-witnesses")
         assert_equal(node.getblocktemplate({"mode": "proposal", "data": competing.serialize().hex()}), None)
 
         self.log.info(f"A node that assumes the block valid connects it without its witnesses ({BURY} headers on it)")
@@ -149,6 +151,8 @@ class WitnessBlocksTest(BitcoinTestFramework):
         self.wait_until(lambda: assumes.getblockchaininfo()["headers"] == IN_FORCE_HEIGHT + 1 + BURY)
         assumes.submitblock(withheld.serialize().hex())
         assert_equal(assumes.getbestblockhash(), withheld.hash)
+        self.log.info("It gives no block template on a block whose scripts it did not check")
+        assert_raises_rpc_error(-10, "did not check the scripts of the newest block", assumes.getblocktemplate)
 
         self.log.info("Disconnected, the block's transactions return to the mempool with the witnesses that the node has")
         assumes.invalidateblock(withheld.hash)
@@ -159,7 +163,7 @@ class WitnessBlocksTest(BitcoinTestFramework):
         self.stop_node(1)
 
         self.log.info("A block that commits to a witness waits for it, and a block of the same height is connected")
-        assert_equal(node.submitblock(withheld.serialize().hex()), "inconclusive")
+        assert_equal(node.submitblock(withheld.serialize().hex()), "unknown-witnesses")
         assert_equal(node.getbestblockhash(), parent)
         assert_equal(self.tip_status(node, withheld), ["valid-headers"])
         assert_equal(node.submitblock(competing.serialize().hex()), None)

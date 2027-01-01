@@ -110,7 +110,7 @@ class WitnessBlocksP2PTest(BitcoinTestFramework):
         """A block on the tip with `txs`, which the node gets without their witnesses and keeps waiting, and the
         index of the first of them. The template's own transactions never have a witness."""
         block = block_from_template(self.nodes[0], txs)
-        assert_equal(self.nodes[0].submitblock(block.serialize().hex()), "inconclusive")
+        assert_equal(self.nodes[0].submitblock(block.serialize().hex()), "unknown-witnesses")
         assert_equal(self.tip_status(block), ["valid-headers"])
         return block, len(block.vtx) - len(txs)
 
@@ -213,7 +213,7 @@ class WitnessBlocksP2PTest(BitcoinTestFramework):
 
         self.log.info("A list that no peer has is asked for again after a while, and nobody is held to it")
         stuck = block_from_template(node, [], change_cbtx=lambda cbtx: setattr(cbtx, "merkleRootWitnesses", 1))
-        assert_equal(node.submitblock(stuck.serialize().hex()), "inconclusive")
+        assert_equal(node.submitblock(stuck.serialize().hex()), "unknown-witnesses")
         peer = self.serving(stuck)
         for times in (1, 2):
             peer.wait_until(lambda: len(peer.requests) == times)
@@ -629,7 +629,7 @@ class WitnessBlocksP2PTest(BitcoinTestFramework):
         for attacker in attackers:
             attacker.send_message(msg_cmpctblock(self.compact_of(block).to_p2p()))
             attacker.sync_with_ping()
-        assert_equal(node.submitblock(block.serialize().hex()), "inconclusive")
+        assert_equal(node.submitblock(block.serialize().hex()), "unknown-witnesses")
         honest = self.serving(block, outbound=True)
         self.pass_time(LATE - 1, honest)
         assert_equal(honest.requests, [])
@@ -655,7 +655,7 @@ class WitnessBlocksP2PTest(BitcoinTestFramework):
             forger.answer(request)
         forger.sync_with_ping()
         assert forger.is_connected
-        assert_equal(node.submitblock(block.serialize().hex()), "inconclusive")
+        assert_equal(node.submitblock(block.serialize().hex()), "unknown-witnesses")
         honest.answers = True
         honest.serve(block)
         # the forger announced the block and may have been asked again

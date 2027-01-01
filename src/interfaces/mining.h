@@ -5,9 +5,11 @@
 #ifndef BITCOIN_INTERFACES_MINING_H
 #define BITCOIN_INTERFACES_MINING_H
 
+#include <node/types.h>
+#include <uint256.h>
+
 #include <memory>
 #include <optional>
-#include <uint256.h>
 
 namespace node {
 struct CBlockTemplate;
@@ -41,19 +43,22 @@ public:
      * Construct a new block template
      *
      * @param[in] script_pub_key the coinbase output
-     * @param[in] use_mempool set false to omit mempool transactions
+     * @param[in] options options for creating the block
      * @returns a block template
      */
-    virtual std::unique_ptr<node::CBlockTemplate> createNewBlock(const CScript& script_pub_key, bool use_mempool = true) = 0;
+    virtual std::unique_ptr<node::CBlockTemplate> createNewBlock(const CScript& script_pub_key, const node::BlockCreateOptions& options={}) = 0;
 
     /**
      * Processes new block. A valid new block is automatically relayed to peers.
      *
-     * @param[in]   block The block we want to process.
+     * @param[in]   block The block we want to process, with its witnesses or without any. A block without the
+     *                    witnesses that it commits to gets those of the mempool.
      * @param[out]  new_block A boolean which is set to indicate if the block was first received via this call
+     * @param[out]  state Why the block was refused before validation took it, or waits for its witnesses. The
+     *                    result of validation itself is signalled through BlockChecked().
      * @returns     If the block was processed, independently of block validity
      */
-    virtual bool processNewBlock(const std::shared_ptr<const CBlock>& block, bool* new_block) = 0;
+    virtual bool processNewBlock(const std::shared_ptr<const CBlock>& block, bool* new_block, BlockValidationState& state) = 0;
 
     //! Return the number of transaction updates in the mempool,
     //! used to decide whether to make a new block template.
@@ -64,7 +69,7 @@ public:
      * Only works on top of our current best block.
      * Does not check proof-of-work.
      *
-     * @param[in] block the block to validate
+     * @param[in] block the block to validate, with its witnesses or without any, as for processNewBlock()
      * @param[in] check_merkle_root call CheckMerkleRoot()
      * @param[out] state details of why a block failed to validate
      * @returns false if it does not build on the current tip, or any of the checks fail

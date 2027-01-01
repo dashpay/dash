@@ -78,7 +78,7 @@ BlockAssembler::BlockAssembler(Chainstate& chainstate, const NodeContext& node, 
       m_chainlocks(*Assert(node.chainlocks)),
       m_clhandler(*Assert(node.clhandler)),
       chainparams(chainstate.m_chainman.GetParams()),
-      m_mempool{mempool},
+      m_mempool{options.use_mempool ? mempool : nullptr},
       m_quorum_block_processor(*chainstate.Evo().quorum_block_processor),
       m_options{ClampOptions(options)}
 {
@@ -501,8 +501,7 @@ bool BlockAssembler::TestPackageTransactions(const CTxMemPool::setEntries& packa
         if (!IsFinalTx(it->GetTx(), nHeight, m_lock_time_cutoff)) {
             return false;
         }
-        // Blocks are not assembled with witnesses yet
-        if (it->GetTx().HasWitness()) {
+        if (it->GetTx().HasWitness() && !m_options.include_witnesses) {
             return false;
         }
 

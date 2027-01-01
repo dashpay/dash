@@ -161,8 +161,12 @@ static bool GenerateBlock(ChainstateManager& chainman, Mining& miner, CBlock& bl
 
     if (!process_new_block) return true;
 
-    if (!miner.processNewBlock(block_out, nullptr)) {
+    BlockValidationState state;
+    if (!miner.processNewBlock(block_out, /*new_block=*/nullptr, state)) {
         throw JSONRPCError(RPC_INTERNAL_ERROR, "ProcessNewBlock, block not accepted");
+    }
+    if (!state.IsValid()) {
+        throw JSONRPCError(RPC_INTERNAL_ERROR, "ProcessNewBlock, " + state.ToString());
     }
 
     return true;
@@ -378,7 +382,7 @@ static RPCHelpMan generateblock()
     ChainstateManager& chainman = EnsureChainman(node);
 
     {
-        std::unique_ptr<CBlockTemplate> blocktemplate{miner.createNewBlock(coinbase_script, /*use_mempool=*/false)};
+        std::unique_ptr<CBlockTemplate> blocktemplate{miner.createNewBlock(coinbase_script, {.use_mempool = false})};
         if (!blocktemplate) {
             throw JSONRPCError(RPC_INTERNAL_ERROR, "Couldn't create new block");
         }
@@ -416,7 +420,7 @@ static RPCHelpMan generateblock()
     obj.pushKV("hash", block_out->GetHash().GetHex());
     if (!process_new_block) {
         DataStream block_ser;
-        block_ser << TX_NO_WITNESS(*block_out);
+        block_ser << TX_WITH_WITNESS(*block_out);
         obj.pushKV("hex", HexStr(block_ser));
     }
     return obj;
@@ -660,13 +664,15 @@ static RPCHelpMan getblocktemplate()
                     {RPCResult::Type::OBJ, "", "",
                     {
                         {RPCResult::Type::STR_HEX, "data", "transaction data encoded in hexadecimal (byte-for-byte)"},
-                        {RPCResult::Type::STR_HEX, "hash", "transaction id, shown in byte-reversed hex"},
+                        {RPCResult::Type::STR_HEX, "txid", "transaction hash excluding witness data, shown in byte-reversed hex"},
+                        {RPCResult::Type::STR_HEX, "hash", "transaction hash including witness data for a client that names the rule 'pqai', otherwise the same as txid, shown in byte-reversed hex"},
                         {RPCResult::Type::ARR, "depends", "array of numbers",
                         {
                             {RPCResult::Type::NUM, "", "transactions before this one (by 1-based index in 'transactions' list) that must be present in the final block if this one is"},
                         }},
                         {RPCResult::Type::NUM, "fee", "difference in value between transaction inputs and outputs (in duffs); for coinbase transactions, this is a negative Number of the total collected block fees (ie, not including the block subsidy); if key is not present, fee is unknown and clients MUST NOT assume there isn't one"},
                         {RPCResult::Type::NUM, "sigops", "total number of SigOps, as counted for purposes of block limits; if key is not present, sigop count is unknown and clients MUST NOT assume there aren't any"},
+                        {RPCResult::Type::NUM, "weight", "total transaction weight, as counted for purposes of block limits"},
                     }},
                 }},
                 {RPCResult::Type::OBJ_DYN, "coinbaseaux", "data that should be included in the coinbase's scriptSig content",
@@ -683,7 +689,8 @@ static RPCHelpMan getblocktemplate()
                 }},
                 {RPCResult::Type::STR_HEX, "noncerange", "A range of valid nonces"},
                 {RPCResult::Type::NUM, "sigoplimit", "limit of sigops in blocks"},
-                {RPCResult::Type::NUM, "sizelimit", "limit of block size"},
+                {RPCResult::Type::NUM, "sizelimit", "limit of block size, in virtual size"},
+                {RPCResult::Type::NUM, "weightlimit", /*optional=*/true, "limit of block weight, only present where 'pqai' is active for the block"},
                 {RPCResult::Type::NUM_TIME, "curtime", "current timestamp in " + UNIX_EPOCH_TIME},
                 {RPCResult::Type::STR, "bits", "compressed target of next block"},
                 {RPCResult::Type::STR, "previousbits", "compressed target of current highest block"},
@@ -845,9 +852,7 @@ static RPCHelpMan getblocktemplate()
         }
         ENTER_CRITICAL_SECTION(cs_main);
 
-        std::optional<uint256> maybe_tip{miner.getTipHash()};
-        CHECK_NONFATAL(maybe_tip);
-        tip = maybe_tip.value();
+        tip = CHECK_NONFATAL(miner.getTipHash()).value();
 
         if (!IsRPCRunning())
             throw JSONRPCError(RPC_CLIENT_NOT_CONNECTED, "Shutting down");
@@ -857,6 +862,9 @@ static RPCHelpMan getblocktemplate()
     if (!CHECK_NONFATAL(node.chainlocks)->CanBuildOn(*active_chain.Tip())) {
         throw JSONRPCError(RPC_CLIENT_IN_INITIAL_DOWNLOAD, PACKAGE_NAME " is waiting for the ChainLocked block...");
     }
+    if (DeploymentActiveAfter(active_chain.Tip()->pprev, chainman, Consensus::DEPLOYMENT_PQAI) && !chainman.ChecksScriptsOf(*active_chain.Tip())) {
+        throw JSONRPCError(RPC_CLIENT_IN_INITIAL_DOWNLOAD, PACKAGE_NAME " did not check the scripts of the newest block (-assumevalid)...");
+    }
 
     const Consensus::Params& consensusParams = chainman.GetParams().GetConsensus();
 
@@ -864,7 +872,10 @@ static RPCHelpMan getblocktemplate()
     static CBlockIndex* pindexPrev;
     static int64_t time_start;
     static std::unique_ptr<CBlockTemplate> pblocktemplate;
-    if (!pindexPrev || pindexPrev->GetBlockHash() != tip ||
+    // Only a client that names the rule can commit to witnesses
+    const bool include_witnesses{setClientRules.contains(VersionBitsDeploymentInfo[Consensus::DEPLOYMENT_PQAI].name)};
+    static bool last_include_witnesses;
+    if (!pindexPrev || pindexPrev->GetBlockHash() != tip || last_include_witnesses != include_witnesses ||
         (miner.getTransactionsUpdated() != nTransactionsUpdatedLast && GetTime() - time_start > 5))
     {
         // Clear pindexPrev so future calls make a new block, despite any failures from here on
@@ -878,13 +889,14 @@ static RPCHelpMan getblocktemplate()
         // Create new block
         CScript scriptDummy = CScript() << OP_TRUE;
         EnsureActiveEvo(node);
-        pblocktemplate = miner.createNewBlock(scriptDummy);
+        pblocktemplate = miner.createNewBlock(scriptDummy, {.include_witnesses = include_witnesses});
         if (!pblocktemplate) {
             throw JSONRPCError(RPC_OUT_OF_MEMORY, "Out of memory");
         }
 
         // Need to update only after we know createNewBlock succeeded
         pindexPrev = pindexPrevNew;
+        last_include_witnesses = include_witnesses;
     }
     CHECK_NONFATAL(pindexPrev);
     CBlock* pblock = &pblocktemplate->block; // pointer for convenience
@@ -897,9 +909,11 @@ static RPCHelpMan getblocktemplate()
 
     UniValue transactions(UniValue::VARR);
     std::map<uint256, int64_t> setTxIndex;
+    bool has_witnesses{false};
     int i = 0;
     for (const auto& it : pblock->vtx) {
         const CTransaction& tx = *it;
+        has_witnesses |= tx.HasWitness();
         uint256 txHash = tx.GetHash();
         setTxIndex[txHash] = i++;
 
@@ -908,9 +922,10 @@ static RPCHelpMan getblocktemplate()
 
         UniValue entry(UniValue::VOBJ);
 
-        entry.pushKV("data", EncodeHexTx(tx));
-
-        entry.pushKV("hash", txHash.GetHex());
+        entry.pushKV("data", HexStr(DataStream{} << TX_WITH_WITNESS(tx)));
+        entry.pushKV("txid", txHash.GetHex());
+        // Clients that do not name the rule build the merkle root from hash
+        entry.pushKV("hash", (include_witnesses ? tx.GetWitnessHash().ToUint256() : txHash).GetHex());
 
         UniValue deps(UniValue::VARR);
         for (const CTxIn &in : tx.vin)
@@ -923,6 +938,7 @@ static RPCHelpMan getblocktemplate()
         int index_in_template = i - 1;
         entry.pushKV("fee", pblocktemplate->vTxFees[index_in_template]);
         entry.pushKV("sigops", pblocktemplate->vTxSigOps[index_in_template]);
+        entry.pushKV("weight", GetTransactionWeight(tx));
 
         transactions.push_back(std::move(entry));
     }
@@ -970,7 +986,7 @@ static RPCHelpMan getblocktemplate()
             {
                 // Add to rules only
                 const struct VBDeploymentInfo& vbinfo = VersionBitsDeploymentInfo[pos];
-                aRules.push_back(gbt_vb_name(pos));
+                aRules.push_back((pos == Consensus::DEPLOYMENT_PQAI && has_witnesses ? "!" : "") + gbt_vb_name(pos));
                 if (setClientRules.find(vbinfo.name) == setClientRules.end()) {
                     // Not supported by the client; make sure it's safe to proceed
                     if (!vbinfo.gbt_force) {
@@ -998,6 +1014,9 @@ static RPCHelpMan getblocktemplate()
     const uint64_t block_size_limit{GetBlockSizeLimit(pindexPrev, chainman.ActiveChainstate())};
     result.pushKV("sigoplimit", int64_t(Consensus::BlockSigOpsLimit(block_size_limit)));
     result.pushKV("sizelimit", int64_t(block_size_limit));
+    if (DeploymentActiveAfter(pindexPrev, chainman, Consensus::DEPLOYMENT_PQAI)) {
+        result.pushKV("weightlimit", int64_t(block_size_limit) * WITNESS_SCALE_FACTOR);
+    }
     result.pushKV("curtime", pblock->GetBlockTime());
     result.pushKV("bits", strprintf("%08x", pblock->nBits));
     result.pushKV("previousbits", strprintf("%08x", pblocktemplate->nPrevBits));
@@ -1072,7 +1091,7 @@ static RPCHelpMan submitblock()
         },
         {
             RPCResult{"If the block was accepted", RPCResult::Type::NONE, "", ""},
-            RPCResult{"Otherwise", RPCResult::Type::STR, "", "According to BIP22"},
+            RPCResult{"Otherwise", RPCResult::Type::STR, "", "According to BIP22; \"unknown-witnesses\" if the block commits to witnesses that it came without and the node does not have"},
         },
         RPCExamples{
                     HelpExampleCli("submitblock", "\"mydata\"")
@@ -1108,18 +1127,23 @@ static RPCHelpMan submitblock()
     const NodeContext& node = EnsureAnyNodeContext(request.context);
     Mining& miner = EnsureMining(node);
 
-    bool new_block;
+    bool new_block{false};
+    BlockValidationState state;
     auto sc = std::make_shared<submitblock_StateCatcher>(block.GetHash());
     CHECK_NONFATAL(chainman.m_options.signals)->RegisterSharedValidationInterface(sc);
-    bool accepted = miner.processNewBlock(blockptr, /*new_block=*/&new_block);
+    bool accepted = miner.processNewBlock(blockptr, /*new_block=*/&new_block, state);
     CHECK_NONFATAL(chainman.m_options.signals)->UnregisterSharedValidationInterface(sc);
+    // A block that was stored without its witnesses can be validated when it is submitted again
+    if (sc->found) {
+        return BIP22ValidationResult(sc->state);
+    }
+    if (!state.IsValid()) {
+        return BIP22ValidationResult(state);
+    }
     if (!new_block && accepted) {
         return "duplicate";
     }
-    if (!sc->found) {
-        return "inconclusive";
-    }
-    return BIP22ValidationResult(sc->state);
+    return "inconclusive";
 },
     };
 }
