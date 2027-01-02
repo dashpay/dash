@@ -706,6 +706,8 @@ public:
     bool PeerShouldBeDiscouraged(const NodeId node_id) override EXCLUSIVE_LOCKS_REQUIRED(!m_peer_mutex);
     void PeerEraseObjectRequest(const NodeId nodeid, const CInv& inv) override
         EXCLUSIVE_LOCKS_REQUIRED(!m_object_request_mutex, ::cs_main);
+    bool PeerRetryObjectRequest(const CNode& node, const CInv& inv) override
+        EXCLUSIVE_LOCKS_REQUIRED(!m_object_request_mutex, ::cs_main);
     bool PeerConsumeObjectRequest(NodeId nodeid, const CInv& inv) override
         EXCLUSIVE_LOCKS_REQUIRED(!m_object_request_mutex, ::cs_main);
     GetDataResponse PeerConsumeGetDataResponse(NodeId nodeid, const CInv& inv) override
@@ -7893,6 +7895,11 @@ void PeerManagerImpl::PeerEraseObjectRequest(const NodeId nodeid, const CInv& in
     // not stop us from fetching it from honest peers. Cleanup across peers happens once the object
     // is accepted and AlreadyHave(inv) turns true.
     WITH_LOCK(m_object_request_mutex, m_object_request.ReceivedResponse(nodeid, inv));
+}
+
+bool PeerManagerImpl::PeerRetryObjectRequest(const CNode& node, const CInv& inv)
+{
+    return AddObjectAnnouncement(node, inv, GetTime<std::chrono::microseconds>() + OVERLOADED_PEER_OBJECT_DELAY);
 }
 
 bool PeerManagerImpl::PeerConsumeObjectRequest(NodeId nodeid, const CInv& inv)

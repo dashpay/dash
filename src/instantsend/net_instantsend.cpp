@@ -436,6 +436,9 @@ void NetInstantSend::ProcessMessage(CNode& pfrom, const std::string& msg_type, D
         if (m_is_manager.EnqueueInstantSendLock(from, hash, std::move(islock))) {
             // Enqueued locks count as AlreadyHave, no need to request them from anyone anymore.
             WITH_LOCK(::cs_main, m_peer_manager->PeerForgetObjectRequest(CInv{MSG_ISDLOCK, hash}));
+        } else {
+            // Capacity can return when the worker drains the queue. Keep a delayed, bounded retry.
+            WITH_LOCK(::cs_main, m_peer_manager->PeerRetryObjectRequest(pfrom, CInv{MSG_ISDLOCK, hash}));
         }
     }
 }
