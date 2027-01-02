@@ -1652,6 +1652,77 @@ void FuncTestMempoolDualProregtx(TestChainSetup& setup)
     testPool.addUnchecked(entry.FromTx(MakeTransactionRef(tx_same_value)));
     testPool.removeForBlock({MakeTransactionRef(tx_same_value)}, chainman.ActiveChain().Height() + 1, chainman.ActiveChain().Tip());
     BOOST_CHECK(testPool.exists(tx_pending.GetHash()));
+    testPool.removeRecursive(tx_pending, MemPoolRemovalReason::MANUAL);
+
+    const auto make_address_tx = [&](const NetInfoEntry& address) {
+        CMutableTransaction tx{
+            CreateExtAddrProRegTx(MnType::Evo, {{GenerateRandomAddress(), MasternodePayoutShare::MAX_REWARD}}, {})};
+        auto payload{*Assert(GetTxPayload<CProRegTx>(tx))};
+        const auto purpose = address.GetDomainPort() ? NetInfoPurpose::PLATFORM_HTTPS : NetInfoPurpose::CORE_P2P;
+        BOOST_REQUIRE_EQUAL(payload.netInfo->AddEntry(purpose, address), NetInfoStatus::Success);
+        SetTxPayload(tx, payload);
+        return CTransaction{tx};
+    };
+    const auto with_owner_id = [&](const uint160& id) {
+        CMutableTransaction tx{
+            CreateExtAddrProRegTx(MnType::Regular, {{GenerateRandomAddress(), MasternodePayoutShare::MAX_REWARD}}, {})};
+        auto payload{*Assert(GetTxPayload<CProRegTx>(tx))};
+        payload.keyIDOwner = CKeyID{id};
+        SetTxPayload(tx, payload);
+        return CTransaction{tx};
+    };
+    std::vector<std::pair<CTransaction, CTransaction>> property_pairs;
+    DomainPort domain20;
+    BOOST_REQUIRE_EQUAL(domain20.Set("alias.example.com", 1234), DomainPort::Status::Success);
+    DataStream domain_bytes;
+    domain_bytes << domain20;
+    BOOST_REQUIRE_EQUAL(domain_bytes.size(), uint160::size());
+    uint160 domain_id;
+    domain_bytes >> domain_id;
+    const auto domain_tx{make_address_tx(NetInfoEntry{domain20})};
+    property_pairs.emplace_back(domain_tx, with_platform_node_id(make_evo(), domain_id));
+    property_pairs.emplace_back(domain_tx, with_owner_id(domain_id));
+
+    DomainPort domain18;
+    BOOST_REQUIRE_EQUAL(domain18.Set("abcdefghijk.com", 1234), DomainPort::Status::Success);
+    DataStream service_bytes;
+    service_bytes << domain18;
+    CService service;
+    service_bytes >> CNetAddr::V1(service);
+    property_pairs.emplace_back(make_address_tx(NetInfoEntry{domain18}), make_address_tx(NetInfoEntry{service}));
+
+    auto cjdns_info{NetInfoInterface::MakeNetInfo(ProTxVersion::ExtAddr)};
+    BOOST_REQUIRE_EQUAL(cjdns_info->AddEntry(NetInfoPurpose::CORE_P2P,
+                                             "[fc00:3344:5566:7788:9900:aabb:ccdd:eeff]:9998"),
+                        NetInfoStatus::Success);
+    const auto cjdns_entry{cjdns_info->GetEntries().front()};
+    const auto cjdns_service{*Assert(cjdns_entry.GetAddrPort())};
+    BOOST_REQUIRE(cjdns_service.IsCJDNS());
+    DataStream cjdns_bytes;
+    cjdns_bytes << CNetAddr::V2(cjdns_service);
+    BOOST_REQUIRE_EQUAL(cjdns_bytes.size(), uint160::size());
+    uint160 cjdns_id;
+    cjdns_bytes >> cjdns_id;
+    const auto cjdns_tx{make_address_tx(cjdns_entry)};
+    property_pairs.emplace_back(cjdns_tx, with_platform_node_id(make_evo(), cjdns_id));
+    property_pairs.emplace_back(cjdns_tx, with_owner_id(cjdns_id));
+
+    for (const auto& [first, second] : property_pairs) {
+        testPool.addUnchecked(entry.FromTx(MakeTransactionRef(first)));
+        BOOST_CHECK(testPool.existsProviderTxConflict(second));
+        BOOST_CHECK(!testPool.existsProviderTxConflict(make_evo()));
+        testPool.removeForBlock({MakeTransactionRef(second)}, chainman.ActiveChain().Height() + 1,
+                                chainman.ActiveChain().Tip());
+        BOOST_CHECK(!testPool.exists(first.GetHash()));
+        BOOST_CHECK_EQUAL(testPool.size(), 0U);
+
+        testPool.addUnchecked(entry.FromTx(MakeTransactionRef(second)));
+        BOOST_CHECK(testPool.existsProviderTxConflict(first));
+        testPool.removeForBlock({MakeTransactionRef(first)}, chainman.ActiveChain().Height() + 1,
+                                chainman.ActiveChain().Tip());
+        BOOST_CHECK(!testPool.exists(second.GetHash()));
+        BOOST_CHECK_EQUAL(testPool.size(), 0U);
+    }
 }
 
 // A ProRegTx that reuses a confirmed external collateral replaces the live MN at block
