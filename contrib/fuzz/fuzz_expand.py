@@ -23,7 +23,8 @@ import subprocess
 import sys
 import tempfile
 import time
-from typing import Dict, List, Optional, Sequence, Tuple
+from collections.abc import Sequence
+from typing import Optional
 
 
 COV_FT_RE = re.compile(r"\bcov:\s*(\d+)\s+ft:\s*(\d+)\b")
@@ -51,12 +52,12 @@ class TargetResult:
         return max(0, self.final_ft - self.base_ft)
 
 
-def parse_cov_ft(line: str) -> Optional[Tuple[int, int]]:
+def parse_cov_ft(line: str) -> Optional[tuple[int, int]]:
     m = COV_FT_RE.search(line)
     return (int(m.group(1)), int(m.group(2))) if m else None
 
 
-def crash_artifacts(directory: pathlib.Path) -> List[pathlib.Path]:
+def crash_artifacts(directory: pathlib.Path) -> list[pathlib.Path]:
     if not directory.is_dir():
         return []
     return sorted(
@@ -72,13 +73,13 @@ def is_normal_exit(rc: int, stopped_early: bool) -> bool:
     return stopped_early and rc in (72, -signal.SIGTERM)
 
 
-def select_shard(targets: Sequence[str], shard_index: int, shard_count: int) -> List[str]:
+def select_shard(targets: Sequence[str], shard_index: int, shard_count: int) -> list[str]:
     if shard_count < 1 or not (0 <= shard_index < shard_count):
         raise ValueError(f"invalid shard {shard_index}/{shard_count}")
     return [t for i, t in enumerate(sorted(targets)) if i % shard_count == shard_index]
 
 
-def build_env(target: str, src_dir: pathlib.Path) -> Dict[str, str]:
+def build_env(target: str, src_dir: pathlib.Path) -> dict[str, str]:
     env = os.environ.copy()
     env["FUZZ"] = target
     symbolizer = env.get("LLVM_SYMBOLIZER_PATH") or shutil.which("llvm-symbolizer") or "/usr/bin/llvm-symbolizer"
@@ -93,7 +94,7 @@ def build_env(target: str, src_dir: pathlib.Path) -> Dict[str, str]:
     return env
 
 
-def list_targets(fuzz_bin: pathlib.Path, src_dir: pathlib.Path) -> List[str]:
+def list_targets(fuzz_bin: pathlib.Path, src_dir: pathlib.Path) -> list[str]:
     env = build_env("", src_dir)
     env["PRINT_ALL_FUZZ_TARGETS_AND_ABORT"] = "1"
     proc = subprocess.run([str(fuzz_bin)], env=env, capture_output=True, text=True, check=True)
@@ -198,7 +199,7 @@ def expand_target(
         last_ft_mark = 0
         stopped_early = False
         stop_reason = "TIME_CAP"
-        tail: List[str] = []
+        tail: list[str] = []
 
         proc = subprocess.Popen(
             cmd,
@@ -411,7 +412,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return 0
 
     deadline = (t_start + args.total_budget_sec) if args.total_budget_sec > 0 else None
-    results: List[TargetResult] = []
+    results: list[TargetResult] = []
     with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
         futs = [
             pool.submit(

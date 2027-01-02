@@ -8,7 +8,6 @@
 #
 
 from decimal import Decimal
-from typing import List
 
 from test_framework.blocktools import create_block_with_mnpayments
 from test_framework.messages import tx_from_hex
@@ -86,7 +85,7 @@ class DIP3Test(BitcoinTestFramework):
             expected_assert_msg=dip3_inactive_error(),
         )
 
-        mns: List[MasternodeInfo] = []
+        mns: list[MasternodeInfo] = []
 
         # prepare mn which should still be accepted later when dip3 activates
         self.log.info("creating collateral for mn-before-dip3")
