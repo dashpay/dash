@@ -1,95 +1,6 @@
-# assumeutxo
+# Assumeutxo Design
 
-Assumeutxo is a feature that allows fast bootstrapping of a validating dashd
-instance.
-
-## Loading a snapshot
-
-There is currently no canonical source for snapshots, but any downloaded snapshot
-will be checked against a hash that's been hardcoded in source code.
-
-Dash Core accepts one snapshot per network:
-
-| network | base height | base block hash | snapshot file size | snapshot file sha256 |
-| ------- | ----------- | --------------- | ------------------ | -------------------- |
-| mainnet | 2588700 | `000000000000001a4276985a037421a4fc7f3a279e90938f42fd28dbbba5a130` | 801542497 bytes | `5c430458d36f94deba12bb12bdcfa7d2fcf5a8ad0e5c21f2efe6f995af173541` |
-| testnet | 1599687 | `0000006e4b85a1f38f3224ead2865de8e7f29d98229b58b00a1b1bedab624872` | 53789664 bytes | `44bec37e5533eedc5e2940c87984ca50d5e6576e62a075b4994cff3d3c14c75e` |
-
-The snapshot file is deterministic: `dumptxoutset` writes the same bytes at the same
-base block on every node, so a file can be checked with `sha256sum` before loading it.
-Loading checks the file again, independently of where it came from: the coins against
-the pinned UTXO set hash and the Dash evo section (masternode list, quorums, credit
-pool and hard-fork signals) against the pinned evo hash.
-
-Once you've obtained the snapshot, start the node and wait until its headers have
-passed the base block (`getblockchaininfo` reports `headers` at or above the base
-height), then load it with the RPC command `loadtxoutset`, for example
-
-```
-dash-cli loadtxoutset /path/to/utxo-2588700.dat
-```
-
-The node then syncs to the network tip from the base block, and validates the chain
-up to the base block in the background. `getchainstates` shows both chainstates and
-whether the snapshot has been validated yet. Once background validation has reached
-the base block and a restart has promoted the snapshot chainstate, the node is
-indistinguishable from one that synced from genesis.
-
-A masternode does not load snapshots, and a node does not start with
-`-masternodeblsprivkey` while it has a snapshot chainstate, validated or not,
-until a restart has promoted it.
-
-### Pruning
-
-A pruned node cannot load a snapshot, and a node does not start with `-prune`
-while it has a snapshot chainstate, validated or not, until a restart has
-promoted it: the promotion checks the snapshot's Evo section against the
-validated chainstate, which reads the base block. A `-reindex` discards the
-snapshot chainstate, so a node starts with it whatever its other options.
-`-reindex-chainstate` discards it as well, but cannot be combined with
-`-prune`, which needs a full `-reindex`. It's possible to delete the snapshot
-file as soon as `loadtxoutset` finishes.
-
-As the background sync continues there will be temporarily two chainstate
-directories, each multiple gigabytes in size (likely growing larger than the
-downloaded snapshot).
-
-### Indexes
-
-Indexes work but don't take advantage of this feature. They always start building
-from the genesis block. Once the background validation reaches the snapshot block,
-indexes will continue to build all the way to the tip.
-
-Until then, the RPCs of Dash's address, spent and timestamp indexes refuse to
-answer, as these indexes do not cover the active chain yet.
-
-For indexes that support pruning, note that no pruning will take place between
-the snapshot and the tip, until the background sync has completed - after which
-everything is pruned. Depending on how old the snapshot is, this may temporarily
-use a significant amount of disk space.
-
-Governance waits until the governance collateral index covers the active chain,
-after background validation has completed: until then the node holds back
-governance objects instead of looking up their collateral.
-
-## Generating a snapshot
-
-The RPC command `dumptxoutset` can be used to generate a snapshot. This can be used
-to create a snapshot on one node that you wish to load on another node.
-It can also be used to verify the hardcoded snapshot hash in the source code.
-
-`dumptxoutset` writes the snapshot at the node's current tip, and only a snapshot whose
-base is pinned can be loaded. To produce the pinned mainnet or testnet file, use a copy
-of a synced datadir and start the node on it without peers (`-connect=0 -listen=0`, and
-no `addnode` or `connect` entries in its configuration). A node that has received a ChainLock above
-the base since it started reconnects the blocks within seconds, so disconnecting a
-running node (`setnetworkactive false`) is not enough. Call
-`invalidateblock` on the block after the base, check that `getblockcount` reports the
-base height, and run `dumptxoutset` there. Its `txoutset_hash`, `evo.hash` and
-`nchaintx` fields are the values pinned in `src/kernel/chainparams.cpp`.
-
-The utility script `./contrib/devtools/utxo_snapshot.sh` automates these steps. Run it
-only against a node started without peers as above, and check the reported base height.
+For notes on the usage of Assumeutxo, please refer to [the usage doc](/doc/assumeutxo.md).
 
 ## General background
 
@@ -127,7 +38,7 @@ data.
 ### "Normal" operation via initial block download
 
 `ChainstateManager` manages a single Chainstate object, for which
-`m_snapshot_blockhash` is null. This chainstate is (maybe obviously)
+`m_from_snapshot_blockhash` is `std::nullopt`. This chainstate is (maybe obviously)
 considered active. This is the "traditional" mode of operation for dashd.
 
 |    |    |

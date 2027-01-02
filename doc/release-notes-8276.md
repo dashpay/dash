@@ -10,4 +10,4 @@ Updated RPCs
   refuse to load a snapshot. Indexes do not prevent loading one: with `-addressindex`,
   `-spentindex` or `-timestampindex`, the RPCs of these indexes refuse to answer until
   background validation completes. See
-  `doc/design/assumeutxo.md`. (#8276)
+  `doc/assumeutxo.md`. (#8276)
