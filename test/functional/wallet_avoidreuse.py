@@ -209,6 +209,12 @@ class AvoidReuseTest(BitcoinTestFramework):
         # getbalances should show 10 used, 5 btc trusted
         assert_balances(self.nodes[1], mine={"used": 10, "trusted": 5})
 
+        # sendall should leave the reused output alone, unless it is told to spend it
+        reused, unused = [[{"txid": utxo["txid"], "vout": utxo["vout"]}] for utxo in sorted(self.nodes[1].listunspent(), key=lambda utxo: not utxo["reused"])]
+        for options, expected_inputs in [({}, unused), ({"inputs": reused}, reused)]:
+            tx = self.nodes[1].decoderawtransaction(self.nodes[1].sendall(recipients=[retaddr], add_to_wallet=False, **options)["hex"])
+            assert_equal([{"txid": txin["txid"], "vout": txin["vout"]} for txin in tx["vin"]], expected_inputs)
+
         self.nodes[1].sendtoaddress(address=retaddr, amount=10, avoid_reuse=False)
 
         # listunspent should show 1 total outputs (5 btc), unused

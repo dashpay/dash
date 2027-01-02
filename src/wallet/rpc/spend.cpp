@@ -1187,6 +1187,7 @@ RPCHelpMan sendall()
             SetFeeEstimateMode(*pwallet, coin_control, options["conf_target"], options["estimate_mode"], options["fee_rate"], /*override_min_fee=*/false);
 
             coin_control.fAllowWatchOnly = ParseIncludeWatchonly(options["include_watching"], *pwallet);
+            coin_control.m_avoid_address_reuse = pwallet->IsWalletFlagSet(WALLET_FLAG_AVOID_REUSE);
 
             if (options.exists("use_cj")) {
                 coin_control.UseCoinJoin(options["use_cj"].get_bool());
