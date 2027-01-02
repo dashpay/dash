@@ -78,6 +78,18 @@ class WalletCoinJoinMixingTest(DashTestFramework):
         self.wait_until(survivor_reports_error, timeout=120)
         self.stop_and_reset(self.w1)
 
+        self.log.info("A wallet loaded after the last block does not wait for the next one")
+        self.w2.coinjoin('start')
+
+        def reloaded_wallet_has_session():
+            if self.w2.getcoinjoininfo()['sessions']:
+                return True
+            self.bump_mocktime(1)
+            return False
+
+        self.wait_until(reloaded_wallet_has_session, timeout=60)
+        self.stop_and_reset(self.w2)
+
     def stop_and_reset(self, wallet):
         wallet.coinjoin('stop')
         assert_equal(wallet.getcoinjoininfo()['running'], False)
