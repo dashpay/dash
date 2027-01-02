@@ -296,6 +296,7 @@ int CWallet::CountInputsWithAmount(CAmount nInputAmount) const
 }
 
 // Recursively determine the rounds of a given input (How deep is the CoinJoin chain for a given input)
+// NOLINTNEXTLINE(misc-no-recursion)
 int CWallet::GetRealOutpointCoinJoinRounds(const COutPoint& outpoint, int nRounds) const
 {
     LOCK(cs_wallet);

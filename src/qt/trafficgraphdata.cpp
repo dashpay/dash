@@ -35,6 +35,7 @@ void TrafficGraphData::tryAddingSampleToStash(GraphRange range)
     }
 }
 
+// NOLINTNEXTLINE(misc-no-recursion)
 void TrafficGraphData::tryUpdateNextWithLast2Samples(GraphRange range, GraphRange nextRange)
 {
     SampleQueue& queue = sampleMap[range];
@@ -43,6 +44,7 @@ void TrafficGraphData::tryUpdateNextWithLast2Samples(GraphRange range, GraphRang
     }
 }
 
+// NOLINTNEXTLINE(misc-no-recursion)
 void TrafficGraphData::tryUpdateNextWithLast3Samples(GraphRange range, GraphRange nextRange)
 {
     SampleQueue& stashQueue = sampleStash[range];
@@ -79,6 +81,7 @@ bool TrafficGraphData::update(const TrafficSample& trafficSample)
     return false;
 }
 
+// NOLINTNEXTLINE(misc-no-recursion)
 void TrafficGraphData::update(GraphRange range, const TrafficSample& trafficSample)
 {
     SampleQueue& queue = sampleMap[range];
@@ -173,6 +176,7 @@ TrafficGraphData::SampleQueue TrafficGraphData::sumEach3Samples(const SampleQueu
     return result;
 }
 
+// NOLINTNEXTLINE(misc-no-recursion)
 TrafficGraphData::SampleQueue TrafficGraphData::getRangeQueue(GraphRange range)
 {
     switch(range) {

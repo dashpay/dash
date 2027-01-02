@@ -21,6 +21,7 @@ add_library(bitcoin_wallet STATIC EXCLUDE_FROM_ALL
   hdchain.cpp
   interfaces.cpp
   load.cpp
+  migrate.cpp
   platformkeys.cpp
   receive.cpp
   rpc/addresses.cpp

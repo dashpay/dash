@@ -224,6 +224,7 @@ bool BlockAssembler::ReserveSkeleton(const CMutableTransaction& coinbase)
     return true;
 }
 
+// NOLINTNEXTLINE(misc-no-recursion)
 std::unique_ptr<CBlockTemplate> BlockAssembler::CreateNewBlock(const CScript& scriptPubKeyIn)
 {
     const auto time_start{SteadyClock::now()};
