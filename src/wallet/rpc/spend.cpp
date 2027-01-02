@@ -23,14 +23,27 @@
 
 #include <algorithm>
 #include <map>
+#include <set>
+#include <string>
 
 namespace wallet {
+/** A Bech32m address may be in upper or lower case: two that pay to the same destination compare equal in this form. */
+static std::string NormalizeAddress(const std::string& address)
+{
+    const CTxDestination dest{DecodeDestination(address)};
+    return IsValidDestination(dest) ? EncodeDestination(dest) : address;
+}
+
 std::vector<CRecipient> CreateRecipients(const UniValue& address_amounts, const UniValue& subtract_fee_outputs)
 {
     std::vector<CRecipient> recipients;
     // A Platform address and a base58 address can encode the same hash, so recipients
     // are deduplicated by the script they pay rather than by the decoded destination.
     std::set<CScript> scripts;
+    std::set<std::string> subtract_fee_addresses;
+    for (const UniValue& addr : subtract_fee_outputs.getValues()) {
+        subtract_fee_addresses.insert(NormalizeAddress(addr.get_str()));
+    }
     int i = 0;
     for (const std::string& address: address_amounts.getKeys()) {
         std::string error_msg;
@@ -55,14 +68,7 @@ std::vector<CRecipient> CreateRecipients(const UniValue& address_amounts, const 
 
         CAmount amount = AmountFromValue(address_amounts[i++]);
 
-        bool subtract_fee = false;
-        for (unsigned int idx = 0; idx < subtract_fee_outputs.size(); idx++) {
-            const UniValue& addr = subtract_fee_outputs[idx];
-            if (addr.get_str() == address) {
-                subtract_fee = true;
-            }
-        }
-
+        const bool subtract_fee{subtract_fee_addresses.contains(NormalizeAddress(address))};
         if (is_platform && subtract_fee) {
             throw JSONRPCError(RPC_INVALID_PARAMETER, "subtractfeefromamount is not supported for Platform addresses");
         }
@@ -1172,7 +1178,7 @@ RPCHelpMan sendall()
                     UniValue rkvp(UniValue::VOBJ);
                     rkvp.pushKV(recipient.get_str(), 0);
                     recipient_key_value_pairs.push_back(std::move(rkvp));
-                    addresses_without_amount.insert(recipient.get_str());
+                    addresses_without_amount.insert(NormalizeAddress(recipient.get_str()));
                 } else {
                     recipient_key_value_pairs.push_back(recipient);
                 }
@@ -1222,7 +1228,8 @@ RPCHelpMan sendall()
 
             CMutableTransaction rawTx{ConstructTransaction(options["inputs"], recipient_key_value_pairs, options["locktime"])};
             if (std::any_of(rawTx.vout.cbegin(), rawTx.vout.cend(),
-                            [](const CTxOut& out) { return out.scriptPubKey.IsPayToMerkleRoot(); })) {
+                            [](const CTxOut& out) { return out.scriptPubKey.IsPayToMerkleRoot(); }) &&
+                !pwallet->chain().arePQOutputsActive()) {
                 throw JSONRPCError(RPC_INVALID_PARAMETER, "Post-quantum outputs are not active on this chain");
             }
             LOCK(pwallet->cs_wallet);

@@ -9,4 +9,4 @@ Post-quantum outputs: relay
 - A spend through a leaf version other than `0xd0` or a leaf script with an `OP_SUCCESSx` is not
   relayed, nor is a leaf script that verifies more than one ECDSA signature per 168 bytes of 300 plus
   the size of its witness. A block may have them.
-- The wallet neither pays to these outputs nor spends them yet.
+- The wallet does not spend these outputs yet.
