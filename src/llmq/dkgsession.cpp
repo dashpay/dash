@@ -601,15 +601,6 @@ std::optional<CInv> DKGSession<Curve>::ReceiveMessage(const PrematureCommitment&
     auto* member = GetMember(qc.proTxHash);
     const uint256 hash = ::SerializeHash(qc);
 
-    {
-        LOCK(invCs);
-
-        // keep track of ALL commitments but only relay valid ones (or if we couldn't build the vvec)
-        // relaying is done further down
-        prematureCommitments.emplace(hash, qc);
-        member->prematureCommitments.emplace(hash);
-    }
-
     std::vector<uint16_t> memberIndexes;
     std::vector<VerificationVectorPtr> vvecs;
     std::vector<SecretKey> skContributions;
@@ -651,7 +642,11 @@ std::optional<CInv> DKGSession<Curve>::ReceiveMessage(const PrematureCommitment&
         }
     }
 
-    WITH_LOCK(invCs, validCommitments.emplace(hash));
+    {
+        LOCK(invCs);
+        prematureCommitments.emplace(hash, qc);
+        member->prematureCommitments.emplace(hash);
+    }
 
     CInv inv(MSG_QUORUM_PREMATURE_COMMITMENT, hash);
 
@@ -732,7 +727,7 @@ bool DKGSession<Curve>::GetPrematureCommitment(const uint256& hash, PrematureCom
 {
     LOCK(invCs);
     auto it = prematureCommitments.find(hash);
-    if (it == prematureCommitments.end() || !validCommitments.count(hash)) return false;
+    if (it == prematureCommitments.end()) return false;
     ret = it->second;
     return true;
 }

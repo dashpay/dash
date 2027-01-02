@@ -190,9 +190,6 @@ protected:
     mutable Mutex cs_pending;
     std::vector<size_t> pendingContributionVerifications GUARDED_BY(cs_pending);
 
-    // filled by ReceivePrematureCommitment and used by FinalizeCommitments
-    Uint256HashSet validCommitments GUARDED_BY(invCs);
-
 public:
     DKGSession(CBLSWorker& _blsWorker, CDeterministicMNManager& dmnman, CDKGDebugManager& _dkgDebugManager,
                CDKGSessionManager& _dkgManager, CQuorumSnapshotManager& qsnapman, const ChainstateManager& chainman,

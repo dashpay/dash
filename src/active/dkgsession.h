@@ -108,7 +108,6 @@ class ActiveDKGSession final : public llmq::DKGSession<Curve>
     using Base::receivedSkContributions;
     using Base::receivedVvecs;
     using Base::ShouldSimulateError;
-    using Base::validCommitments;
     using Base::vecEncryptedContributions;
     using Base::vvecContribution;
     using typename Base::Complaint;
