@@ -87,6 +87,11 @@ MasternodeLeaves MasternodeLeavesAt(CDeterministicMNManager& dmnman, const node:
  *  stays available even if the block's data is later removed. */
 void ClearProofStateCacheForTesting();
 
+struct QuorumCommitmentSet {
+    std::vector<CFinalCommitment> commitments;
+    std::vector<uint256> leaves;
+};
+
 class QuorumProofBuilder
 {
     const CQuorumBlockProcessor& m_quorum_block_processor;
@@ -108,7 +113,7 @@ public:
         m_chainlocks(chainlocks)
     {
     }
-    std::vector<CFinalCommitment> ActiveCommitments(const CBlockIndex* index) const;
+    std::shared_ptr<const QuorumCommitmentSet> ActiveCommitments(const CBlockIndex* index) const;
     static ProofState StateAt(const node::BlockManager& blockman, const CBlockIndex* index);
     /** No value when the target requires a retired checkpoint quorum; other failures throw. */
     std::optional<QuorumProofChain> Build(const CBlockIndex* checkpoint, const chainlock::ChainLockSig& target) const;

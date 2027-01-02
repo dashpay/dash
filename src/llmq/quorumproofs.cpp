@@ -500,19 +500,25 @@ ProofState ProofState::FromJson(const UniValue& value)
     return state;
 }
 
-std::vector<CFinalCommitment> QuorumProofBuilder::ActiveCommitments(const CBlockIndex* index) const
+std::shared_ptr<const QuorumCommitmentSet> QuorumProofBuilder::ActiveCommitments(const CBlockIndex* index) const
 {
     Require(index != nullptr, "missing block index");
     // The active set at a block is a function of that block's history, and it is
     // checked against the block's own quorum root below before it is kept. Every
     // proof from one checkpoint needs the same set, as does every quorum record at
     // one target. Reading it decodes each commitment's BLS key and signatures.
-    static ProofCache<std::vector<CFinalCommitment>, 64> sets;
+    static ProofCache<std::shared_ptr<const QuorumCommitmentSet>, 64> sets;
+    std::shared_ptr<const QuorumCommitmentSet> cached;
+    if (sets.Get(index->GetBlockHash(), cached)) return cached;
     std::vector<CFinalCommitment> result;
-    if (sets.Get(index->GetBlockHash(), result)) return result;
     {
         LOCK(cs_main);
-        for (const auto& [type, indexes] : m_quorum_block_processor.GetMinedAndActiveCommitmentsUntilBlock(index)) {
+        const auto commitments = m_quorum_block_processor.GetMinedAndActiveCommitmentsUntilBlock(index);
+        size_t commitment_count{0};
+        for (const auto& [_, indexes] : commitments)
+            commitment_count += indexes.size();
+        result.reserve(commitment_count);
+        for (const auto& [type, indexes] : commitments) {
             for (const auto* base : indexes) {
                 auto [commitment, mined] = m_quorum_block_processor.GetMinedCommitment(type, base->GetBlockHash());
                 Require(!commitment.IsNull() && !mined.IsNull(), "missing active commitment");
@@ -525,16 +531,15 @@ std::vector<CFinalCommitment> QuorumProofBuilder::ActiveCommitments(const CBlock
     for (size_t i = 0; i < result.size(); ++i)
         order.emplace_back(SerializeHash(result[i]), i);
     std::sort(order.begin(), order.end());
-    std::vector<CFinalCommitment> sorted;
-    std::vector<uint256> hashes;
-    sorted.reserve(result.size());
-    hashes.reserve(result.size());
+    auto sorted = std::make_shared<QuorumCommitmentSet>();
+    sorted->commitments.reserve(result.size());
+    sorted->leaves.reserve(result.size());
     for (const auto& [hash, i] : order) {
-        sorted.push_back(std::move(result[i]));
-        hashes.push_back(hash);
+        sorted->commitments.push_back(std::move(result[i]));
+        sorted->leaves.push_back(hash);
     }
     bool mutated{false};
-    Require(ComputeMerkleRoot(hashes, &mutated) == StateAt(m_chainman.m_blockman, index).quorumRoot && !mutated,
+    Require(ComputeMerkleRoot(sorted->leaves, &mutated) == StateAt(m_chainman.m_blockman, index).quorumRoot && !mutated,
             "active quorum root mismatch");
     sets.Insert(index->GetBlockHash(), sorted);
     return sorted;
@@ -698,12 +703,11 @@ std::optional<QuorumProofChain> QuorumProofBuilder::Build(const CBlockIndex* che
     };
     QuorumProofChain proof;
     proof.anchor = StateAt(blocks, checkpoint);
-    auto seeds = ActiveCommitments(checkpoint);
+    const auto active = ActiveCommitments(checkpoint);
+    const auto& seeds = active->commitments;
     std::set<uint256> seedHashes;
-    std::vector<uint256> seedLeaves;
     const auto kind = Params().GetConsensus().llmqTypeChainLocks;
     for (const auto& seed : seeds) {
-        seedLeaves.push_back(SerializeHash(seed));
         if (seed.llmqType == kind && seed.nVersion >= 3) seedHashes.insert(seed.quorumHash);
     }
     proof.target = {static_cast<uint32_t>(target.getHeight()), targetIndex->GetBlockHeader(), target.getSig()};
@@ -757,7 +761,7 @@ std::optional<QuorumProofChain> QuorumProofBuilder::Build(const CBlockIndex* che
     for (size_t i = 0; i < seeds.size(); ++i) {
         if (seeds[i].llmqType == kind && seeds[i].quorumHash == needed->quorumHash) {
             proof.seed = ConsensusBytes(seeds[i]);
-            proof.seedPath = ProofMerklePath::Build(seedLeaves, i);
+            proof.seedPath = ProofMerklePath::Build(active->leaves, i);
             break;
         }
     }
