@@ -5505,6 +5505,9 @@ void PeerManagerImpl::ProcessMessage(CNode& pfrom, const std::string& msg_type, 
         const bool large{peer->m_wants_large_headers2};
         const auto send_headers = [this /* for m_connman */, &hashStop, &pindex, &nodestate, &pfrom, large](auto msg_type_internal, auto& v_headers, auto callback) EXCLUSIVE_LOCKS_REQUIRED(cs_main) {
             int nLimit = GetHeadersLimit(pfrom, msg_type_internal == NetMsgType::HEADERS2, large);
+            if (pindex && hashStop.IsNull()) {
+                v_headers.reserve(std::min(nLimit, m_chainman.ActiveChain().Height() - pindex->nHeight + 1));
+            }
             for (; pindex; pindex = m_chainman.ActiveChain().Next(pindex)) {
                 v_headers.emplace_back(callback(pindex));
 
@@ -6161,6 +6164,10 @@ void PeerManagerImpl::ProcessMessage(CNode& pfrom, const std::string& msg_type, 
                 ReadCompactSize(vRecv); // ignore tx count; assume it is 0.
             }
         } else if (msg_type == NetMsgType::HEADERS2) {
+            // Even a fully compressed header includes a merkle root.
+            const size_t count = std::min<size_t>(nCount, vRecv.size() / uint256::size());
+            headers.reserve(count);
+            hashes.reserve(count);
             std::list<int32_t> last_unique_versions;
             for (unsigned int n = 0; n < nCount; n++) {
                 CompressibleBlockHeader block_header_compressed;
