@@ -12,9 +12,15 @@ from test_framework.address import address_to_scriptpubkey
 from test_framework.descriptors import descsum_create
 from test_framework.messages import (
     COIN,
+    COutPoint,
     CTransaction,
+    CTxIn,
     CTxOut,
+    from_hex,
+    ser_string_vector,
+    WITNESS_SCALE_FACTOR,
 )
+from test_framework.script import CScript, OP_2
 from test_framework.test_framework import BitcoinTestFramework
 from test_framework.util import (
     assert_approx,
@@ -146,6 +152,52 @@ class RawTransactionsTest(BitcoinTestFramework):
         self.test_feerate_rounding()
         self.test_input_confs_control()
         self.test_duplicate_outputs()
+        self.test_preset_witness()
+
+    def test_preset_witness(self):
+        self.log.info("Test that a preset input keeps its witness, which counts in the size")
+        self.nodes[1].createwallet("fundtx_preset_witness")
+        w = self.nodes[1].get_wallet_rpc("fundtx_preset_witness")
+        self.nodes[0].sendmany("", {w.getnewaddress(): Decimal("0.1") for _ in range(40)})
+        self.generate(self.nodes[0], 1)
+        payment = self.nodes[0].createrawtransaction([], {self.nodes[0].getnewaddress(): 1})
+        payment = from_hex(CTransaction(), self.nodes[0].fundrawtransaction(payment, changePosition=1)["hex"])
+        # The wallet does not pay to post-quantum outputs before they are active
+        payment.vout[0].scriptPubKey = CScript([OP_2, b"\x07" * 32])
+        payment = self.nodes[0].signrawtransactionwithwallet(payment.serialize().hex())["hex"]
+        payment_txid = self.nodes[0].decoderawtransaction(payment)["txid"]
+        self.generateblock(self.nodes[0], self.nodes[0].getnewaddress(), [payment])
+
+        tx = CTransaction()
+        utxo = w.listunspent()[0]
+        tx.vin = [CTxIn(COutPoint(int(payment_txid, 16), 0)), CTxIn(COutPoint(int(utxo["txid"], 16), utxo["vout"]))]
+        tx.vout = [CTxOut(4 * COIN, address_to_scriptpubkey(self.nodes[0].getnewaddress()))]
+        # The second input is not spent through its witness, and still needs a signature
+        tx.wit = [[b"\x11" * 3310, b"\x22" * 1956, b"\xd1"], [b"\x01"]]
+        funded = w.fundrawtransaction(tx.serialize_with_witness().hex(), fee_rate=10)
+        witnesses = {vin["txid"]: vin["txinwitness"] for vin in w.decoderawtransaction(funded["hex"])["vin"] if "txinwitness" in vin}
+        assert_equal(witnesses, {payment_txid: [item.hex() for item in tx.wit[0]], utxo["txid"]: ["01"]})
+        self.check_preset_witness_fee(w, funded, payment_txid)
+
+        self.log.info("Test that an input that gets its witness later counts in the size too")
+        witness, tx.wit = tx.wit[0], []
+        assert_raises_rpc_error(-4, "Not solvable pre-selected input", w.fundrawtransaction, tx.serialize().hex(), fee_rate=10)
+        input_size = len(tx.vin[0].serialize()) + -(-len(ser_string_vector(witness)) // WITNESS_SCALE_FACTOR)
+        funded = w.fundrawtransaction(tx.serialize().hex(), fee_rate=10, input_sizes=[{"txid": payment_txid, "vout": 0, "size": input_size}])
+        tx = from_hex(CTransaction(), funded["hex"])
+        tx.wit = [witness if txin.prevout.hash == int(payment_txid, 16) else [] for txin in tx.vin]
+        funded["hex"] = tx.serialize_with_witness().hex()
+        self.check_preset_witness_fee(w, funded, payment_txid)
+        w.unloadwallet()
+
+    def check_preset_witness_fee(self, w, funded, payment_txid):
+        signed = w.signrawtransactionwithwallet(funded["hex"])
+        assert_equal([error["txid"] for error in signed["errors"]], [payment_txid])
+        decoded = w.decoderawtransaction(signed["hex"])
+        assert_greater_than(len(decoded["vin"]), 30)
+        # The signatures of the other inputs may be up to 2 bytes smaller than estimated
+        assert_greater_than_or_equal(funded["fee"] * COIN, 10 * decoded["vsize"])
+        assert_greater_than(10 * (decoded["vsize"] + 2 * len(decoded["vin"])), funded["fee"] * COIN)
 
     def test_duplicate_outputs(self):
         self.log.info("Test deserializing and funding a transaction with duplicate outputs")

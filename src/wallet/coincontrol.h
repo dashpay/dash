@@ -37,6 +37,8 @@ private:
     std::optional<uint32_t> m_sequence;
     //! The scriptSig for this input
     std::optional<CScript> m_script_sig;
+    //! The scriptWitness for this input
+    std::optional<CScriptWitness> m_script_witness;
     //! The position in the inputs vector for this input
     std::optional<unsigned int> m_pos;
 
@@ -63,10 +65,12 @@ public:
 
     /** Set the scriptSig for this input. */
     void SetScriptSig(const CScript& script);
-    /** Return whether the scriptSig is set for this input. */
+    /** Set the scriptWitness for this input. */
+    void SetScriptWitness(const CScriptWitness& script_wit);
+    /** Return whether either the scriptSig or scriptWitness are set for this input. */
     bool HasScripts() const;
-    /** Retrieve the scriptSig. */
-    std::optional<CScript> GetScripts() const;
+    /** Retrieve both the scriptSig and the scriptWitness. */
+    std::pair<std::optional<CScript>, std::optional<CScriptWitness>> GetScripts() const;
 
     /** Store the position of this input. */
     void SetPosition(unsigned int pos);
@@ -162,8 +166,8 @@ public:
     std::optional<int64_t> GetInputWeight(const COutPoint& outpoint) const;
     /** Retrieve the sequence for an input */
     std::optional<uint32_t> GetSequence(const COutPoint& outpoint) const;
-    /** Retrieves the scriptSig for an input. */
-    std::optional<CScript> GetScripts(const COutPoint& outpoint) const;
+    /** Retrieves the scriptSig and scriptWitness for an input. */
+    std::pair<std::optional<CScript>, std::optional<CScriptWitness>> GetScripts(const COutPoint& outpoint) const;
 
     bool HasSelectedOrder() const
     {

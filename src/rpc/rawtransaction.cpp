@@ -291,6 +291,11 @@ PartiallySignedTransaction ProcessPSBT(const std::string& psbt_string, const Cor
     if (g_txindex) g_txindex->BlockUntilSyncedToCurrentChain();
     const NodeContext& node = EnsureAnyNodeContext(context);
 
+    // If we can't find the corresponding full transaction for all of our inputs,
+    // this will be used to find just the utxos for the witness inputs for which
+    // the full transaction isn't found
+    std::map<COutPoint, Coin> coins;
+
     // Fetch previous transactions:
     // First, look in the txindex and the mempool
     for (unsigned int i = 0; i < psbtx.tx->vin.size(); ++i) {
@@ -313,12 +318,27 @@ PartiallySignedTransaction ProcessPSBT(const std::string& psbt_string, const Cor
         }
         if (tx) {
             psbt_input.non_witness_utxo = tx;
+        } else {
+            coins[tx_in.prevout]; // Create empty map entry keyed by prevout
         }
     }
 
-    // In Bitcoin, if we still haven't found all of the inputs, the utxo set
-    // is searched and segwit inputs are updated with just the utxo. Dash does
-    // not support segwit, so this fallback is not applicable.
+    // If we still haven't found all of the inputs, look for the missing ones in the utxo set
+    if (!coins.empty()) {
+        FindCoins(node, coins);
+        for (unsigned int i = 0; i < psbtx.tx->vin.size(); ++i) {
+            PSBTInput& input = psbtx.inputs.at(i);
+
+            // If there are still missing utxos, add them if they were found in the utxo set
+            if (!input.non_witness_utxo) {
+                const CTxIn& tx_in = psbtx.tx->vin.at(i);
+                const Coin& coin = coins.at(tx_in.prevout);
+                if (!coin.out.IsNull() && coin.out.scriptPubKey.IsPayToMerkleRoot()) {
+                    input.witness_utxo = coin.out;
+                }
+            }
+        }
+    }
 
     const PrecomputedTransactionData& txdata = PrecomputePSBTData(psbtx);
 
@@ -1092,6 +1112,10 @@ static RPCHelpMan combinerawtransaction()
         // ... and merge in other signatures:
         for (const CMutableTransaction& txv : txVariants) {
             if (txv.vin.size() > i) {
+                const CScriptWitness& witness{txv.vin[i].scriptWitness};
+                if (!witness.IsNull() && !sigdata.scriptWitness.IsNull() && witness.stack != sigdata.scriptWitness.stack) {
+                    throw JSONRPCError(RPC_VERIFY_ERROR, strprintf("Input %u has different witnesses", i));
+                }
                 sigdata.MergeSignatureData(DataFromTransaction(txv, i, coin.out));
             }
         }
@@ -1128,7 +1152,7 @@ static RPCHelpMan signrawtransactionwithkey()
                                     {"vout", RPCArg::Type::NUM, RPCArg::Optional::NO, "The output number"},
                                     {"scriptPubKey", RPCArg::Type::STR_HEX, RPCArg::Optional::NO, "output script"},
                                     {"redeemScript", RPCArg::Type::STR_HEX, RPCArg::Optional::OMITTED, "(required for P2SH or P2WSH) redeem script"},
-                                    {"amount", RPCArg::Type::AMOUNT, RPCArg::Optional::OMITTED, "The amount spent"},
+                                    {"amount", RPCArg::Type::AMOUNT, RPCArg::Optional::OMITTED, "(required if any input spends a post-quantum output) The amount spent"},
                                 },
                                 },
                         },
@@ -1153,6 +1177,10 @@ static RPCHelpMan signrawtransactionwithkey()
                             {
                                 {RPCResult::Type::STR_HEX, "txid", "The hash of the referenced, previous transaction"},
                                 {RPCResult::Type::NUM, "vout", "The index of the output to spent and used as input"},
+                                {RPCResult::Type::ARR, "witness", "",
+                                {
+                                    {RPCResult::Type::STR_HEX, "witness", ""},
+                                }},
                                 {RPCResult::Type::STR_HEX, "scriptSig", "The hex-encoded signature script"},
                                 {RPCResult::Type::NUM, "sequence", "Script sequence number"},
                                 {RPCResult::Type::STR, "error", "Verification or signing error related to the input"},
@@ -1209,6 +1237,11 @@ const RPCResult decodepsbt_inputs{
             {
                 {RPCResult::Type::ELISION, "",""},
             }},
+            {RPCResult::Type::OBJ, "witness_utxo", /*optional=*/true, "Transaction output for witness UTXOs",
+            {
+                {RPCResult::Type::NUM, "amount", "The value in " + CURRENCY_UNIT},
+                {RPCResult::Type::OBJ, "scriptPubKey", "", ScriptPubKeyDoc()},
+            }},
             {RPCResult::Type::OBJ_DYN, "partial_signatures", /*optional=*/true, "",
             {
                 {RPCResult::Type::STR, "pubkey", "The public key and signature that corresponds to it."},
@@ -1233,6 +1266,10 @@ const RPCResult decodepsbt_inputs{
             {
                 {RPCResult::Type::STR, "asm", "Disassembly of the final signature script"},
                 {RPCResult::Type::STR_HEX, "hex", "The raw final signature script bytes, hex-encoded"},
+            }},
+            {RPCResult::Type::ARR, "final_scriptwitness", /*optional=*/true, "",
+            {
+                {RPCResult::Type::STR_HEX, "", "hex-encoded witness data (if any)"},
             }},
             {RPCResult::Type::OBJ_DYN, "ripemd160_preimages", /*optional=*/true, "",
             {
@@ -1418,6 +1455,20 @@ static RPCHelpMan decodepsbt()
         // UTXOs
         bool have_a_utxo = false;
         CTxOut txout;
+        if (!input.witness_utxo.IsNull()) {
+            txout = input.witness_utxo;
+
+            UniValue o(UniValue::VOBJ);
+            ScriptToUniv(txout.scriptPubKey, /*out=*/o, /*include_hex=*/true, /*include_address=*/true);
+
+            UniValue out(UniValue::VOBJ);
+            out.pushKV("amount", ValueFromAmount(txout.nValue));
+            out.pushKV("scriptPubKey", std::move(o));
+
+            in.pushKV("witness_utxo", std::move(out));
+
+            have_a_utxo = true;
+        }
         if (input.non_witness_utxo) {
             txout = input.non_witness_utxo->vout[psbtx.tx->vin[i].prevout.n];
 
@@ -1479,6 +1530,13 @@ static RPCHelpMan decodepsbt()
             scriptsig.pushKV("asm", ScriptToAsmStr(input.final_script_sig, true));
             scriptsig.pushKV("hex", HexStr(input.final_script_sig));
             in.pushKV("final_scriptSig", std::move(scriptsig));
+        }
+        if (!input.final_script_witness.IsNull()) {
+            UniValue txinwitness(UniValue::VARR);
+            for (const auto& item : input.final_script_witness.stack) {
+                txinwitness.push_back(HexStr(item));
+            }
+            in.pushKV("final_scriptwitness", std::move(txinwitness));
         }
 
         // Ripemd160 hash preimages
@@ -1703,7 +1761,7 @@ static RPCHelpMan finalizepsbt()
     std::string result_str;
 
     if (complete && extract) {
-        ssTx << TX_NO_WITNESS(mtx);
+        ssTx << TX_WITH_WITNESS(mtx);
         result_str = HexStr(ssTx);
         result.pushKV("hex", result_str);
     } else {
@@ -2097,10 +2155,11 @@ RPCHelpMan descriptorprocesspsbt()
         sighash_type,
         finalize);
 
-    // Check whether or not all of the inputs are now signed
+    // Check whether or not all of the inputs are now correctly signed
     bool complete = true;
-    for (const auto& input : psbtx.inputs) {
-        complete &= PSBTInputSigned(input);
+    const PrecomputedTransactionData txdata{PrecomputePSBTData(psbtx)};
+    for (unsigned int i = 0; i < psbtx.inputs.size(); ++i) {
+        complete = complete && PSBTInputSignedAndVerified(psbtx, i, &txdata);
     }
 
     DataStream ssTx{};
@@ -2115,7 +2174,7 @@ RPCHelpMan descriptorprocesspsbt()
         PartiallySignedTransaction psbtx_copy = psbtx;
         CHECK_NONFATAL(FinalizeAndExtractPSBT(psbtx_copy, mtx));
         DataStream ssTx_final;
-        ssTx_final << TX_NO_WITNESS(mtx);
+        ssTx_final << TX_WITH_WITNESS(mtx);
         result.pushKV("hex", HexStr(ssTx_final));
     }
     return result;

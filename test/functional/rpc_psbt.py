@@ -6,6 +6,7 @@
 """
 
 from decimal import Decimal
+from io import BytesIO
 from itertools import product
 from random import randbytes
 
@@ -15,6 +16,8 @@ from test_framework.messages import (
     CTransaction,
     CTxIn,
     CTxOut,
+    from_hex,
+    ser_string_vector,
 )
 from test_framework.psbt import (
     PSBT,
@@ -25,8 +28,21 @@ from test_framework.psbt import (
     PSBT_IN_HASH160,
     PSBT_IN_HASH256,
     PSBT_IN_NON_WITNESS_UTXO,
+    PSBT_IN_WITNESS_UTXO,
+    PSBT_IN_FINAL_SCRIPTSIG,
+    PSBT_IN_FINAL_SCRIPTWITNESS,
 )
-from test_framework.script import CScript, OP_TRUE
+from test_framework.script import (
+    CScript,
+    KEY_VERSION_ECDSA,
+    LEAF_VERSION,
+    OP_CHECKSIG,
+    OP_TRUE,
+    SIGHASH_ALL,
+    leaf_hash,
+    leaf_signature_hash,
+    merkle_root_script,
+)
 from test_framework.test_framework import BitcoinTestFramework
 from test_framework.util import (
     assert_approx,
@@ -34,6 +50,7 @@ from test_framework.util import (
     assert_greater_than,
     assert_greater_than_or_equal,
     assert_raises_rpc_error,
+    random_bitflip,
 )
 from test_framework.wallet_util import (
     calculate_input_weight,
@@ -51,7 +68,7 @@ class PSBTTest(BitcoinTestFramework):
     def set_test_params(self):
         self.num_nodes = 3
         # whitelist peers to speed up tx relay / mempool sync
-        self.extra_args = [["-whitelist=noban@127.0.0.1"]] * self.num_nodes
+        self.extra_args = [["-whitelist=noban@127.0.0.1"]] * 2 + [["-whitelist=noban@127.0.0.1", "-txindex=0"]]
         self.supports_cli = False
 
     def skip_test_if_missing_module(self):
@@ -163,6 +180,142 @@ class PSBTTest(BitcoinTestFramework):
             assert_equal(bool(tx["vin"][1]["scriptSig"]["hex"]), sighash == "ALL")
 
         wallet.unloadwallet()
+
+    def test_psbt_with_invalid_signature(self):
+        self.log.info("Test descriptorprocesspsbt with invalid signature in signed PSBT")
+
+        key_info = get_generate_key()
+        descs = [descsum_create(f"pkh({key_info.privkey})")]
+        utxo = self.create_outpoints(self.nodes[0], outputs=[{key_info.p2pkh_addr: 1}])[0]
+        unsigned_psbt = self.nodes[0].createpsbt([utxo], {self.nodes[0].getnewaddress(): 0.5})
+
+        result = self.nodes[0].descriptorprocesspsbt(psbt=unsigned_psbt, descriptors=descs, finalize=True)
+        assert_equal(result["complete"], True)
+        assert_equal("hex" in result, True)
+
+        flawed_psbt = PSBT.from_base64(result["psbt"])
+        valid_script = flawed_psbt.i[0].map.get(PSBT_IN_FINAL_SCRIPTSIG)
+        # The scriptSig is the push of the signature, which ends in S and the hash type, and the push of the public key.
+        # Flip a bit in the last bytes of S only.
+        sig_end = valid_script[0]
+        flawed_psbt.i[0].map[PSBT_IN_FINAL_SCRIPTSIG] = valid_script[:sig_end - 16] + random_bitflip(valid_script[sig_end - 16:sig_end]) + valid_script[sig_end:]
+
+        result = self.nodes[0].descriptorprocesspsbt(psbt=flawed_psbt.to_base64(), descriptors=descs, finalize=True)
+        assert_equal(result["complete"], False)
+        assert_equal("hex" in result, False)
+
+    def test_witness_input(self):
+        node = self.nodes[0]
+        no_txindex = self.nodes[2]
+        key, public_key = generate_keypair()
+        leaf = CScript([public_key, OP_CHECKSIG])
+        control = bytes([LEAF_VERSION | 1])
+        utxo = max(node.listunspent(), key=lambda coin: coin["amount"])
+        value = int(utxo["amount"] * 100000000)
+        funding = CTransaction()
+        funding.vin = [CTxIn(COutPoint(int(utxo["txid"], 16), utxo["vout"]))]
+        funding.vout = [CTxOut(value // 2 - 10000, merkle_root_script(leaf_hash(leaf))), CTxOut(value // 2, bytes.fromhex(utxo["scriptPubKey"]))]
+        funding = from_hex(CTransaction(), node.signrawtransactionwithwallet(funding.serialize().hex())["hex"])
+        funding.rehash()
+        self.generateblock(node, node.getnewaddress(), [funding.serialize().hex()])
+
+        self.log.info("Test that an input spent through a witness gets its witness utxo from the utxo set, and no signature of the wallet")
+        created = node.createpsbt([{"txid": funding.hash, "vout": n} for n in range(2)], {node.getnewaddress(): utxo["amount"] - Decimal("0.001")})
+        updated = no_txindex.utxoupdatepsbt(created)
+        decoded = node.decodepsbt(updated)
+        assert_equal(list(decoded["inputs"][0]), ["witness_utxo"])
+        assert_equal(decoded["inputs"][0]["witness_utxo"]["amount"], Decimal(funding.vout[0].nValue) / 100000000)
+        assert_equal(decoded["inputs"][0]["witness_utxo"]["scriptPubKey"]["hex"], funding.vout[0].scriptPubKey.hex())
+        assert_equal(decoded["inputs"][1], {})
+        for filled in (node.utxoupdatepsbt(created), node.walletprocesspsbt(created)["psbt"]):
+            inputs = node.decodepsbt(filled)["inputs"]
+            assert_equal(list(inputs[0]), ["witness_utxo", "non_witness_utxo"])
+            assert_equal(inputs[0]["witness_utxo"], decoded["inputs"][0]["witness_utxo"])
+            assert "witness_utxo" not in inputs[1]
+        assert_equal(node.decodepsbt(node.combinepsbt([created, updated]))["inputs"], decoded["inputs"])
+        wallet_signed = node.walletprocesspsbt(updated)
+        assert_equal(wallet_signed["complete"], False)
+        analysis = node.analyzepsbt(wallet_signed["psbt"])
+        assert_equal([(i["has_utxo"], i["is_final"], i["next"]) for i in analysis["inputs"]], [(True, False, "updater"), (True, True, "extractor")])
+        assert "estimated_vsize" not in analysis
+
+        self.log.info("Test that its final witness is verified, combined and extracted")
+        tx = from_hex(CTransaction(), PSBT.from_base64(created).g.map[PSBT_GLOBAL_UNSIGNED_TX].hex())
+        message = leaf_signature_hash(tx, 0, funding.vout, SIGHASH_ALL, leaf, KEY_VERSION_ECDSA)
+
+        def with_witness(psbt, stack):
+            psbt = PSBT.from_base64(psbt)
+            psbt.i[0].map[PSBT_IN_FINAL_SCRIPTWITNESS] = ser_string_vector(stack)
+            return psbt.to_base64()
+        witness = [key.sign_ecdsa(message) + bytes([SIGHASH_ALL]), bytes(leaf), control]
+        witness_signed = with_witness(updated, witness)
+        assert_equal(node.decodepsbt(witness_signed)["inputs"][0]["final_scriptwitness"], [item.hex() for item in witness])
+        assert_equal(len(node.decodepsbt(with_witness(updated, [b""] * 100))["inputs"][0]["final_scriptwitness"]), 100)
+        assert_raises_rpc_error(-22, "Vector length limit exceeded", node.decodepsbt, with_witness(updated, [b""] * 101))
+        longer = PSBT.from_base64(witness_signed)
+        longer.i[0].map[PSBT_IN_FINAL_SCRIPTWITNESS] += b"\x00"
+        assert_raises_rpc_error(-22, "Size of value was not the stated size", node.decodepsbt, longer.to_base64())
+        # The signature in the witness commits to the output of the wallet, which this PSBT does not have yet
+        processed = node.walletprocesspsbt(witness_signed)
+        assert_equal(processed["complete"], True)
+        extracted = node.decoderawtransaction(processed["hex"])
+        assert_equal(extracted["vin"][0]["txinwitness"], [item.hex() for item in witness])
+        assert_equal(extracted["vin"][1]["scriptSig"]["hex"], node.decodepsbt(wallet_signed["psbt"])["inputs"][1]["final_scriptSig"]["hex"])
+        for psbts in ([wallet_signed["psbt"], witness_signed], [witness_signed, wallet_signed["psbt"]]):
+            assert_equal(node.finalizepsbt(node.combinepsbt(psbts)), {"hex": processed["hex"], "complete": True})
+        assert_equal(no_txindex.descriptorprocesspsbt(processed["psbt"], []), processed)
+        analysis = node.analyzepsbt(processed["psbt"])
+        assert_equal([(i["is_final"], i["next"]) for i in analysis["inputs"]], [(True, "extractor")] * 2)
+        assert_equal(analysis["estimated_vsize"], extracted["vsize"])
+
+        self.log.info("Test that a final witness that does not verify leaves the PSBT incomplete")
+        flawed_witness = [witness[0][:-17] + random_bitflip(witness[0][-17:-1]) + witness[0][-1:], *witness[1:]]
+        flawed = with_witness(processed["psbt"], flawed_witness)
+        assert_equal(node.analyzepsbt(flawed)["inputs"][0]["is_final"], False)
+        assert_equal(node.finalizepsbt(flawed), {"psbt": flawed, "complete": False})
+        assert_equal(node.walletprocesspsbt(flawed), {"psbt": flawed, "complete": False})
+        assert_equal(no_txindex.descriptorprocesspsbt(flawed, []), {"psbt": flawed, "complete": False})
+        # Nor does the output it spends, given in full, make it a signed input
+        full = PSBT.from_base64(flawed)
+        full.i[0].map.pop(PSBT_IN_WITNESS_UTXO)
+        full.i[0].map[PSBT_IN_NON_WITNESS_UTXO] = funding.serialize()
+        assert_equal(node.finalizepsbt(full.to_base64())["complete"], False)
+
+        # Nor do signatures for an input that is not spent through the witness it has
+        stray = PSBT.from_base64(with_witness(node.walletprocesspsbt(updated, finalize=False)["psbt"], witness))
+        assert_equal(node.finalizepsbt(stray.to_base64())["complete"], True)
+        stray.i[1].map[PSBT_IN_FINAL_SCRIPTWITNESS] = ser_string_vector([b"\x01"])
+        assert_equal(node.finalizepsbt(stray.to_base64())["complete"], False)
+
+        self.log.info("Test that the estimated size counts the signature checks of a witness")
+        assert_equal(node.analyzepsbt(with_witness(processed["psbt"], [bytes([OP_CHECKSIG] * 50), control]))["estimated_vsize"], 51 * 20)
+
+        self.log.info("Test that joined inputs are not signed")
+        joined = node.decodepsbt(node.joinpsbts([processed["psbt"], node.createpsbt([{"txid": "aa" * 32, "vout": 0}], {node.getnewaddress(): 1})]))
+        assert all("final_scriptwitness" not in psbt_input for psbt_input in joined["inputs"])
+        assert_equal(sum("witness_utxo" in psbt_input for psbt_input in joined["inputs"]), 1)
+
+        self.log.info("Test that a previous transaction is read with its witnesses, and written without")
+        spent = CTransaction()
+        spent.deserialize(BytesIO(bytes.fromhex(processed["hex"])), allow_witness=True)
+        spent.rehash()
+        spending = PSBT.from_base64(node.createpsbt([{"txid": spent.hash, "vout": 0}], {node.getnewaddress(): 1}))
+        written = []
+        for previous in (spent.serialize_with_witness(), spent.serialize()):
+            spending.i[0].map[PSBT_IN_NON_WITNESS_UTXO] = previous
+            written.append(node.combinepsbt([spending.to_base64()]))
+        assert_equal(written, [spending.to_base64()] * 2)
+
+        self.log.info("Test that an output that is not spent through a witness is not signed for from a witness utxo")
+        key_info = get_generate_key()
+        unverified = PSBT.from_base64(node.createpsbt([{"txid": "aa" * 32, "vout": 0}], {node.getnewaddress(): 1}))
+        unverified.i[0].map[PSBT_IN_WITNESS_UTXO] = CTxOut(200000000, bytes.fromhex(key_info.p2pkh_script)).serialize()
+        processed = node.descriptorprocesspsbt(unverified.to_base64(), [descsum_create(f"pkh({key_info.privkey})")])
+        assert_equal(processed, {"psbt": unverified.to_base64(), "complete": False})
+        unverified.i[0].map[PSBT_IN_WITNESS_UTXO] = CTxOut(200000000, bytes.fromhex(utxo["scriptPubKey"])).serialize()
+        processed = node.walletprocesspsbt(unverified.to_base64())
+        assert_equal(processed["complete"], False)
+        assert_equal(list(node.decodepsbt(processed["psbt"])["inputs"][0]), ["witness_utxo"])
 
     def run_test(self):
         # Create and fund a raw tx for sending 10 DASH
@@ -588,23 +741,21 @@ class PSBTTest(BitcoinTestFramework):
         assert analyzed['inputs'][0]['has_utxo'] and analyzed['inputs'][0]['is_final'] and analyzed['next'] == 'extractor'
 
         self.log.info("PSBT spending unspendable outputs should have error message and Creator as next")
-        analysis = self.nodes[0].analyzepsbt('cHNidP8BAHECAAAAAQLlOzD0IqyxBs+IP6PTQ4NpMkMfJwUtvZ2MEr9+u0PtAAAAAAD/////AgD5ApUAAAAAFgAUKNw0x8HRctAgmvoevm4u1SbN7XL87QKVAAAAABYAFPck4gF7iL4NL4wtfRAKgQbghiTUAAAAAAABABUCAAAAAAGghgEAAAAAAAJqAAAAAAABAR8AgIFq49AHABYAFJUDtxf2PHo641HEOBOAIvFMNTr2AAAA')
+        analysis = self.nodes[0].analyzepsbt('cHNidP8BAJoCAAAAAljoeiG1ba8MI76OcHBFbDNvfLqlyHV5JPVFiHuyq911AAAAAAD/////g40EJ9DsZQpoqka7CwmK6kQiwHGyyng1Kgd5WdB86h0BAAAAAP////8CcKrwCAAAAAAWAEHYXCtx0AYLCcmIauuBXlCZHdoSTQDh9QUAAAAAFv8/wADXYP/7//////8JxOh0LR2HAI8AAAAAAAEBIADC6wsAAAAAF2oUt/X69ELjeX2nTof+fZ10l+OyAokDAQcJAwEHEAABAACAAAEBIADC6wsAAAAAF2oUt/X69ELjeX2nTof+fZ10l+OyAokDAQcJAwEHENkMak8AAAAA')
         assert_equal(analysis['next'], 'creator')
         assert_equal(analysis['error'], 'PSBT is not valid. Input 0 spends unspendable output')
 
         self.log.info("PSBT with invalid values should have error message and Creator as next")
-        analysis = self.nodes[0].analyzepsbt('cHNidP8BAHECAAAAAQXbPuwX0yi0oRvSfIXqeruM5+ibuXvP92RCdIEsJR6jAAAAAAD/////AgD5ApUAAAAAFgAUKNw0x8HRctAgmvoevm4u1SbN7XL87QKVAAAAABYAFPck4gF7iL4NL4wtfRAKgQbghiTUAAAAAAABABMCAAAAAAEBQAda8HUHAAAAAAAAAQcCagABAR8AgIFq49AHABYAFJUDtxf2PHo641HEOBOAIvFMNTr2AAAA')
+        analysis = self.nodes[0].analyzepsbt('cHNidP8BAHECAAAAAfA00BFgAm6tp86RowwH6BMImQNL5zXUcTT97XoLGz0BAAAAAAD/////AgD5ApUAAAAAFgAUKNw0x8HRctAgmvoevm4u1SbN7XL87QKVAAAAABYAFPck4gF7iL4NL4wtfRAKgQbghiTUAAAAAAABAR8AgIFq49AHABYAFJUDtxf2PHo641HEOBOAIvFMNTr2AAAA')
         assert_equal(analysis['next'], 'creator')
         assert_equal(analysis['error'], 'PSBT is not valid. Input 0 has invalid value')
 
         self.log.info("PSBT with signed, but not finalized, inputs should have Finalizer as next")
-        analysis = self.nodes[0].analyzepsbt('cHNidP8BAHECAAAAAXfx5nfVEBDq0BbpUjqqfvNEWyX2dGCkx7RiW9E6DXPbAAAAAAD9////AlDDAAAAAAAAFgAUy/UxxZuzZswcmFnN/E9DGSiHLUsuGPUFAAAAABYAFLsH5o0R38wXx+X2cCosTMCZnQ4baAAAAAABACwCAAAAAAEA4fUFAAAAABl2qRTgSNoebYX9/i35W9ixgrFUmcLJbYisAAAAACICAv4uHbVQEQkVrUThtBx6BnGlZJcyVHMKOYaJoBpEjQJyRzBEAiBse8ynDCBq+3BBEvQUeCnbf6cz0yt3ylnBsgiV2+zFZwIgCzgYKpTB+BmwtRw4fx5spZjueH8hMuJSnXu/wU/z1scBAQMEAQAAACIGAv4uHbVQEQkVrUThtBx6BnGlZJcyVHMKOYaJoBpEjQJyGA8FaUNUAACAAQAAgAAAAIAAAAAAAAAAAAEBHwDh9QUAAAAAFgAU4EjaHm2F/f4t+VvYsYKxVJnCyW0AACICAv4IiIHn01IKyw4lEaIxhArVyFqGABpomkhcTjULKKv7GA8FaUNUAACAAQAAgAAAAIABAAAAAAAAAAA=')
-        # TODO update tx above.
-        # currently I can't figure out how to generate transaction, that would be valid and will show correct stage finalizer.
-        # currently it fails at `verify pubkey` for signer
-        # assert_equal(analysis['next'], 'finalizer')
+        created = self.nodes[0].walletcreatefundedpsbt([], {self.nodes[0].getnewaddress(): 1})["psbt"]
+        analysis = self.nodes[0].analyzepsbt(self.nodes[0].walletprocesspsbt(created, finalize=False)["psbt"])
+        assert_equal(analysis['next'], 'finalizer')
 
-        analysis = self.nodes[0].analyzepsbt('cHNidP8BAHECAAAAAbmNr2X0Nc+2AtaXYjPu3kIFc3Cmj1aYy5WQs5yaUfRvAAAAAAD/////AgCAgWrj0AcAFgAUKNw0x8HRctAgmvoevm4u1SbN7XL87QKVAAAAABYAFPck4gF7iL4NL4wtfRAKgQbghiTUAAAAAAABABQCAAAAAAGghgEAAAAAAAFRAAAAAAEBHwDyBSoBAAAAFgAUlQO3F/Y8ejrjUcQ4E4Ai8Uw1OvYAAAA=')
+        analysis = self.nodes[0].analyzepsbt('cHNidP8BAHECAAAAAfA00BFgAm6tp86RowwH6BMImQNL5zXUcTT97XoLGz0BAAAAAAD/////AgCAgWrj0AcAFgAUKNw0x8HRctAgmvoevm4u1SbN7XL87QKVAAAAABYAFPck4gF7iL4NL4wtfRAKgQbghiTUAAAAAAABAR8A8gUqAQAAABYAFJUDtxf2PHo641HEOBOAIvFMNTr2AAAA')
         assert_equal(analysis['next'], 'creator')
         assert_equal(analysis['error'], 'PSBT is not valid. Output amount invalid')
 
@@ -765,6 +916,8 @@ class PSBTTest(BitcoinTestFramework):
         assert_raises_rpc_error(-8, "PSBTs not compatible (different transactions)", self.nodes[0].combinepsbt, [psbt1, psbt2])
         assert_equal(self.nodes[0].combinepsbt([psbt1, psbt1]), psbt1)
 
+        self.test_witness_input()
+
         self.log.info("Test that PSBT inputs are being checked via script execution")
         acs_prev_tx = CTransaction()
         acs_prev_tx.vin = [CTxIn(outpoint=COutPoint(hash=int('dd' * 32, 16), n=0), scriptSig=b"")]
@@ -829,6 +982,8 @@ class PSBTTest(BitcoinTestFramework):
 
         self.log.info("Test descriptorprocesspsbt raises if an invalid sighashtype is passed")
         assert_raises_rpc_error(-8, "'all' is not a valid sighash parameter.", self.nodes[2].descriptorprocesspsbt, psbt, [descriptor], sighashtype="all")
+
+        self.test_psbt_with_invalid_signature()
 
 
 if __name__ == '__main__':

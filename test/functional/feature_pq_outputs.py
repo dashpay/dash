@@ -9,8 +9,12 @@
 - a spend that breaks a rule is refused with its reason and costs its sender the connection, and one that relay
   policy alone refuses does not;
 - an output below 1,242 duffs is dust;
+- signrawtransactionwithkey checks the witnesses a transaction has, and combinerawtransaction puts those of its copies
+  together;
 - a reorganisation to a tip after which pqai is not active takes payments and spends out of the mempool.
 """
+
+from decimal import Decimal
 
 from test_framework.crypto import mldsa, slhdsa
 from test_framework.key import ECKey
@@ -20,6 +24,7 @@ from test_framework.messages import (
     CTransaction,
     CTxIn,
     CTxOut,
+    from_hex,
     msg_witness_tx,
 )
 from test_framework.p2p import P2PInterface
@@ -42,9 +47,14 @@ from test_framework.script import (
     leaf_signature_hash,
     merkle_root_script,
 )
+from test_framework.script_util import key_to_p2pkh_script
 from test_framework.test_framework import BitcoinTestFramework
-from test_framework.util import assert_equal
+from test_framework.util import (
+    assert_equal,
+    assert_raises_rpc_error,
+)
 from test_framework.wallet import MiniWallet
+from test_framework.wallet_util import generate_keypair
 
 ACTIVATION_HEIGHT = 150
 MANDATORY = "mandatory-script-verify-flag-failed"
@@ -126,6 +136,59 @@ class PqOutputsTest(BitcoinTestFramework):
                 peer.wait_for_disconnect()
         assert tx.hash not in self.nodes[0].getrawmempool()
 
+    def sign_and_combine(self):
+        node = self.nodes[0]
+        key, public_key = generate_keypair(wif=True)
+        payment = self.pay([self.output] * 2 + [key_to_p2pkh_script(public_key)])
+        node.sendrawtransaction(payment.serialize().hex())
+        unsigned = CTransaction()
+        unsigned.vin = [CTxIn(COutPoint(payment.sha256, n)) for n in range(3)]
+        unsigned.vout = [CTxOut(COIN // 4, self.wallet.get_scriptPubKey())]
+        leaf = self.leaves[KEY_VERSION_MLDSA65]
+        first, second = [[
+            self.sign[KEY_VERSION_MLDSA65](leaf_signature_hash(unsigned, n, payment.vout[:3], SIGHASH_ALL, leaf, KEY_VERSION_MLDSA65)) + bytes([SIGHASH_ALL]),
+            bytes(leaf),
+            bytes([LEAF_VERSION | 1]) + self.paths[KEY_VERSION_MLDSA65],
+        ] for n in range(2)]
+
+        def copy(*witnesses):
+            tx = CTransaction(unsigned)
+            tx.wit = list(witnesses)
+            return tx.serialize_with_witness().hex()
+
+        self.log.info("combinerawtransaction takes the witness of an input from the copy that has it")
+        key_signed = node.signrawtransactionwithkey(copy([], [], []), [key])
+        assert_equal(key_signed["complete"], False)
+        assert_equal([(error["vout"], error["witness"], error["error"]) for error in key_signed["errors"]],
+                     [(n, [], "Post-quantum output spent without a witness") for n in range(2)])
+        copies = [key_signed["hex"], copy([], second, []), copy(first, [], [])]
+        combined = node.combinerawtransaction(copies)
+        assert_equal(combined, node.combinerawtransaction(copies[::-1]))
+        assert_equal(node.testmempoolaccept([combined])[0]["allowed"], True)
+
+        self.log.info("It refuses two different ones, and drops one of an input that is not spent through it")
+        assert_raises_rpc_error(-25, "Input 0 has different witnesses", node.combinerawtransaction, [copy(first, [], []), copy([b"\x01"], [], [])])
+        assert_equal(node.combinerawtransaction([copy(first, second, [b"\x01"]), key_signed["hex"]]), combined)
+
+        self.log.info("signrawtransactionwithkey checks the witnesses of the other inputs")
+        signed = node.signrawtransactionwithkey(copy(first, second, [b"\x01"]), [key])
+        assert_equal(signed, {"hex": combined, "complete": True})
+        stray = from_hex(CTransaction(), key_signed["hex"])
+        stray.wit = [first, second, [b"\x01"]]
+        assert_equal(node.signrawtransactionwithkey(stray.serialize_with_witness().hex(), []), signed)
+        swapped = node.signrawtransactionwithkey(copy(second, second, []), [key])
+        assert_equal(swapped["complete"], False)
+        error, = swapped["errors"]
+        assert_equal((error["vout"], error["error"]), (0, "Invalid signature in a leaf script"))
+        assert_equal(error["witness"], [item.hex() for item in second])
+        # The signatures in the witnesses commit to the amounts of all inputs
+        for n in range(3):
+            prevtx = {"txid": payment.hash, "vout": n, "scriptPubKey": payment.vout[n].scriptPubKey.hex()}
+            assert_raises_rpc_error(-3, f"Missing amount for CTxOut(nValue=21000000.00000000, scriptPubKey={prevtx['scriptPubKey'][:30]})", node.signrawtransactionwithkey, copy(first, second, []), [key], [prevtx])
+            prevtx["amount"] = Decimal(payment.vout[n].nValue) / COIN
+            assert_equal(node.signrawtransactionwithkey(copy(first, second, []), [key], [prevtx]), signed)
+        node.sendrawtransaction(combined)
+
     def run_test(self):
         node0, node1 = self.nodes
         self.setup_tree()
@@ -182,6 +245,8 @@ class PqOutputsTest(BitcoinTestFramework):
         self.log.info("An output below 1,242 duffs is dust")
         self.assert_refused(self.pay([self.output], value=1241), "dust")
         assert_equal(node0.testmempoolaccept([self.pay([self.output], value=1242).serialize().hex()])[0]["allowed"], True)
+
+        self.sign_and_combine()
 
         self.log.info("A reorganisation to a tip after which pqai is not active takes them out of the mempool")
         node0.invalidateblock(activating_tip)
