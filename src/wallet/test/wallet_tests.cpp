@@ -1406,6 +1406,15 @@ BOOST_FIXTURE_TEST_CASE(RemoveTxs, TestChain100Setup)
         BOOST_CHECK_EQUAL(wallet->mapWallet.count(block_hash), 1u);
 
         std::vector<uint256> vHashIn{ block_hash };
+        {
+            WalletBatch batch{wallet->GetDatabase()};
+            BOOST_REQUIRE(batch.TxnBegin());
+            BOOST_CHECK(wallet->RemoveTxs(batch, vHashIn));
+            BOOST_CHECK(batch.TxnAbort());
+        }
+        BOOST_CHECK(wallet->HasWalletSpend(prev_tx));
+        BOOST_CHECK_EQUAL(wallet->mapWallet.count(block_hash), 1u);
+
         BOOST_CHECK(wallet->RemoveTxs(vHashIn));
 
         BOOST_CHECK(!wallet->HasWalletSpend(prev_tx));
