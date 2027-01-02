@@ -121,7 +121,6 @@ struct Params {
     int nSuperblockCycle; // in blocks
     int nSuperblockMaturityWindow; // in blocks
     int nGovernanceMinQuorum; // Min absolute vote count to trigger an action
-    int nGovernanceFilterElements;
     int nMasternodeMinimumConfirmations;
     /** Block height and hash at which BIP34 becomes active */
     int BIP34Height;

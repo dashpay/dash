@@ -6,6 +6,7 @@
 #include <arith_uint256.h>
 #include <bls/bls.h>
 #include <chainparams.h>
+#include <common/bloom.h>
 #include <consensus/amount.h>
 #include <evo/deterministicmns.h>
 #include <evo/dmnstate.h>
@@ -17,6 +18,7 @@
 #include <governance/object.h>
 #include <governance/superblock.h>
 #include <governance/vote.h>
+#include <governance/votedb.h>
 #include <index/govcollateralindex.h>
 #include <interfaces/chain.h>
 #include <key.h>
@@ -56,12 +58,14 @@
 #include <sync.h>
 #include <test/util/index.h>
 #include <test/util/masternode.h>
+#include <test/util/random.h>
 #include <test/util/setup_common.h>
 #include <tinyformat.h>
 #include <util/check.h>
 
 #include <boost/test/unit_test.hpp>
 
+#include <algorithm>
 #include <initializer_list>
 #include <map>
 #include <memory>
@@ -277,6 +281,18 @@ struct GovernanceVoteSetup : public TestChainSetup {
         return vote;
     }
 };
+
+//! A copy of the object that already holds these votes, as if it was loaded from governance.dat
+CGovernanceObject WithVotes(const CGovernanceObject& object, const CGovernanceObjectVoteFile& votes)
+{
+    DataStream stream{};
+    stream << GOVERNANCE_NETWORK(object);
+    ParamsStream{stream, GOVERNANCE_DISK} << /*nDeletionTime=*/int64_t{0} << /*fExpired=*/false
+                                          << CGovernanceObject::vote_m_t{} << votes;
+    CGovernanceObject result;
+    stream >> GOVERNANCE_DISK(result);
+    return result;
+}
 
 //! How many orphan votes a store holds, read back from what it writes to governance.dat
 size_t StoredOrphanCount(const GovernanceStore& store)
@@ -818,6 +834,46 @@ BOOST_AUTO_TEST_CASE(invalid_signature_does_not_suppress_valid_vote)
     BOOST_CHECK(govman.ProcessVote(legitimate_bls, exception, hash_to_request));
     BOOST_CHECK(govman.HaveVoteForHash(legitimate_bls.GetHash()));
     BOOST_CHECK_EQUAL(stored->GetAbsoluteYesCount(tip_mn_list(), VOTE_SIGNAL_VALID), 1);
+}
+
+BOOST_AUTO_TEST_CASE(vote_sync_filter_is_sized_by_the_votes_it_holds)
+{
+    auto& govman = *m_node.govman;
+    std::vector<size_t> filter_sizes;
+
+    for (const int num_votes : {0, 50, 5000}) {
+        const CGovernanceObject proposal{MakeProposal(uint256::ONE)};
+        const uint256 parent_hash{proposal.GetHash()};
+        std::vector<CGovernanceVote> votes;
+        CGovernanceObjectVoteFile vote_file;
+        for (int i = 0; i < num_votes; ++i) {
+            votes.emplace_back(COutPoint{Txid::FromUint256(InsecureRand256()), 0}, parent_hash, VOTE_SIGNAL_FUNDING,
+                               VOTE_OUTCOME_YES);
+            vote_file.AddVote(votes.back());
+        }
+        govman.AddGovernanceObjectForTesting(WithVotes(proposal, vote_file));
+
+        const CBloomFilter filter{govman.GetVoteBloomFilter(parent_hash)};
+        filter_sizes.push_back(::GetSerializeSize(filter));
+        BOOST_CHECK(filter.IsWithinSizeConstraints());
+        // An empty filter requests the object instead of its votes
+        BOOST_CHECK_GT(filter_sizes.back(), ::GetSerializeSize(CBloomFilter{}));
+        BOOST_CHECK(std::ranges::all_of(votes, [&](const auto& vote) { return filter.contains(vote.GetHash()); }));
+
+        // A peer that holds one more vote announces it
+        CGovernanceVote missing_vote{MakeVote(parent_hash, VOTE_SIGNAL_FUNDING, VOTE_OUTCOME_YES)};
+        SignWithVotingKey(missing_vote, mn_voting_key);
+        CGovernanceException exception;
+        uint256 hash_to_request;
+        BOOST_REQUIRE(govman.ProcessVote(missing_vote, exception, hash_to_request));
+        const std::vector<CInv> invs{govman.GetSyncableVoteInvs(parent_hash, filter)};
+        BOOST_REQUIRE_EQUAL(invs.size(), 1U);
+        BOOST_CHECK(invs.front().hash == missing_vote.GetHash());
+        BOOST_CHECK(govman.GetSyncableVoteInvs(parent_hash, govman.GetVoteBloomFilter(parent_hash)).empty());
+
+        ++proposal_time;
+    }
+    BOOST_CHECK_GT(filter_sizes.back(), 10 * filter_sizes.front());
 }
 
 // Funding a proposal is the one decision reserved for the voting key; every other signal may be

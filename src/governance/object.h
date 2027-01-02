@@ -96,7 +96,8 @@ public:
     }
 };
 
-static constexpr double GOVERNANCE_FILTER_FP_RATE = 0.001;
+static constexpr double GOVERNANCE_FILTER_FP_RATE = 0.000001;
+static constexpr size_t GOVERNANCE_FILTER_MIN_ELEMENTS = 100;
 static constexpr int64_t GOVERNANCE_FEE_CONFIRMATIONS = 6;
 static constexpr int64_t GOVERNANCE_MIN_RELAY_FEE_CONFIRMATIONS = 1;
 static constexpr std::chrono::hours GOVERNANCE_UPDATE_MIN{1};

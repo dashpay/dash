@@ -1139,10 +1139,11 @@ CBloomFilter CGovernanceManager::GetVoteBloomFilter(const uint256& nHash) const
         return CBloomFilter{};
     }
 
-    CBloomFilter filter(Params().GetConsensus().nGovernanceFilterElements, GOVERNANCE_FILTER_FP_RATE,
-                        GetRand<int>(/*nMax=*/999999), BLOOM_UPDATE_ALL);
-
     std::vector<CGovernanceVote> vecVotes = WITH_LOCK(pObj->cs, return pObj->GetVoteFile().GetVotes());
+
+    // An empty filter would request the object itself instead of its votes.
+    CBloomFilter filter(std::max<size_t>(vecVotes.size(), GOVERNANCE_FILTER_MIN_ELEMENTS), GOVERNANCE_FILTER_FP_RATE,
+                        GetRand<int>(/*nMax=*/999999), BLOOM_UPDATE_ALL);
     for (const auto& vote : vecVotes) {
         filter.insert(vote.GetHash());
     }
