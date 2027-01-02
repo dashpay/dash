@@ -114,7 +114,8 @@ CSimplifiedMNListEntry CDeterministicMN::to_sml_entry() const
     return CSimplifiedMNListEntry(proTxHash, state.confirmedHash, state.netInfo, state.pubKeyOperator,
                                   state.keyIDVoting, !state.IsBanned(), state.platformHTTPPort, state.platformNodeID,
                                   state.scriptPayout, GetOwnerPayouts(state), state.shares,
-                                  state.scriptOperatorPayout, state.nVersion, nType);
+                                  state.scriptOperatorPayout, state.nVersion, nType, state.pq.votingKeyId,
+                                  state.pq.operatorKeyId);
 }
 
 bool CDeterministicMNList::IsMNValid(const uint256& proTxHash) const

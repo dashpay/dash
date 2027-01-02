@@ -35,7 +35,8 @@ CSimplifiedMNListEntry::CSimplifiedMNListEntry(const uint256& proreg_tx_hash, co
                                                bool is_valid, uint16_t platform_http_port,
                                                const uint160& platform_node_id, const CScript& script_payout,
                                                const MasternodePayoutShares& payouts_in, const CollateralShares& shares_in,
-                                               const CScript& script_operator_payout, uint16_t version, MnType type) :
+                                               const CScript& script_operator_payout, uint16_t version, MnType type,
+                                               const uint256& voting_key_id, const uint256& operator_key_id) :
     proRegTxHash(proreg_tx_hash),
     confirmedHash(confirmed_hash),
     netInfo(net_info),
@@ -49,7 +50,9 @@ CSimplifiedMNListEntry::CSimplifiedMNListEntry(const uint256& proreg_tx_hash, co
     shares(shares_in),
     scriptOperatorPayout(script_operator_payout),
     nVersion(version),
-    nType(type)
+    nType(type),
+    votingKeyId(voting_key_id),
+    operatorKeyId(operator_key_id)
 {
 }
 

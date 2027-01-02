@@ -6,6 +6,7 @@
 
 #include <addresstype.h>
 #include <bls/bls.h>
+#include <bls/scheme.h>
 #include <consensus/amount.h>
 #include <evo/deterministicmns.h>
 #include <evo/dmn_types.h>
@@ -15,7 +16,10 @@
 #include <evo/simplifiedmns.h>
 #include <evo/smldiff.h>
 #include <evo/types.h>
+#include <node/protocol_version.h>
+#include <pqmn/keys.h>
 #include <primitives/transaction.h>
+#include <protocol_ser_params.h>
 #include <pubkey.h>
 #include <script/script.h>
 #include <span.h>
@@ -23,13 +27,18 @@
 #include <tinyformat.h>
 #include <uint256.h>
 #include <univalue.h>
+#include <util/strencodings.h>
 
 #include <boost/test/unit_test.hpp>
 
+#include <functional>
+#include <ios>
 #include <memory>
+#include <numeric>
 #include <stddef.h>
 #include <stdint.h>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -167,5 +176,122 @@ BOOST_AUTO_TEST_CASE(simplifiedmns_json_operator_key)
             BOOST_CHECK_EQUAL(printed_key(), key.ToString(entry.OperatorKeyScheme()));
         }
     }
+}
+
+BOOST_AUTO_TEST_CASE(simplifiedmns_post_quantum_key_identifiers)
+{
+    const auto repeated = [](uint8_t byte) { return uint256{std::vector<uint8_t>(32, byte)}; };
+    const auto ascending = [](uint8_t first) {
+        uint256 ret;
+        std::iota(ret.begin(), ret.end(), first);
+        return ret;
+    };
+    CSimplifiedMNListEntry entry;
+    entry.nVersion = ProTxVersion::BasicBLS;
+    entry.proRegTxHash = ascending(0x01);
+    entry.confirmedHash = ascending(0x21);
+    entry.netInfo = NetInfoInterface::MakeNetInfo(entry.nVersion);
+    BOOST_REQUIRE_EQUAL(entry.netInfo->AddEntry(NetInfoPurpose::CORE_P2P, "1.2.3.4:9999"), NetInfoStatus::Success);
+    DataStream operator_key{std::vector<uint8_t>(CBLSPublicKey::SerSize, 0x44)};
+    entry.pubKeyOperator.Unserialize(operator_key, BLSScheme::Basic);
+    entry.keyIDVoting = CKeyID{uint160{std::vector<uint8_t>(20, 0x33)}};
+    entry.isValid = true;
+    const CSimplifiedMNListEntry plain{entry};
+
+    const auto encode = [](const CSimplifiedMNListEntry& e, int version) {
+        DataStream ds{};
+        ds << ProtocolSerParams::Network(version)(e);
+        return ds;
+    };
+    const auto decode = [](DataStream ds) {
+        CSimplifiedMNListEntry e;
+        ds >> ProtocolSerParams::Network(PROTOCOL_VERSION)(e);
+        BOOST_CHECK(ds.empty());
+        return e;
+    };
+    const auto plain_bytes{encode(plain, PROTOCOL_VERSION)};
+    CSimplifiedMNListEntry reused;
+
+    // The hashes are the vectors of dashpay/dips#200
+    for (const auto& [voting, oper, size, hash] : {
+             std::tuple{false, false, 0, "13d12fb61206e757579aea044638f1b5456202f0abb1634d54d144fcda69c18c"},
+             std::tuple{true, false, 33, "78c90056bdc1619edb14d70537d19de51ad93a7c2fa9b82b8bc4a95e8ab596ee"},
+             std::tuple{false, true, 33, "55f27654f85ebbc3ebae1946ec4888c09e19d8cd4adefa4d8ffe95b8aee6fb5c"},
+             std::tuple{true, true, 65, "4c23383d0a0e4b11f6dcf4983ca764a4c03fe7d7fd8d05123cd55524e401334f"},
+         }) {
+        entry.votingKeyId = voting ? repeated(0x55) : uint256{};
+        entry.operatorKeyId = oper ? repeated(0x66) : uint256{};
+        BOOST_CHECK_EQUAL(HexStr(entry.CalcHash()), hash);
+        BOOST_CHECK_EQUAL(entry == plain, !voting && !oper);
+
+        const auto bytes{encode(entry, PROTOCOL_VERSION)};
+        BOOST_CHECK_EQUAL(bytes.size(), plain_bytes.size() + size);
+        const auto decoded{decode(bytes)};
+        BOOST_CHECK(decoded == entry);
+        BOOST_CHECK_EQUAL(decoded.nVersion, ProTxVersion::BasicBLS);
+        BOOST_CHECK(decoded.CalcHash() == entry.CalcHash());
+        // Nothing stays of what was read before
+        for (const auto& next : {bytes, plain_bytes, bytes}) {
+            DataStream ds{next};
+            ds >> ProtocolSerParams::Network(PROTOCOL_VERSION)(reused);
+            BOOST_CHECK_EQUAL(HexStr(encode(reused, PROTOCOL_VERSION)), HexStr(next));
+        }
+        // An older peer gets the entry that it knows
+        BOOST_CHECK_EQUAL(HexStr(encode(entry, SMNLE_PQ_KEYS_PROTO_VERSION - 1)), HexStr(plain_bytes));
+
+        const UniValue json{entry.ToJson()};
+        BOOST_CHECK_EQUAL(json.exists("votingKeyId"), voting);
+        BOOST_CHECK_EQUAL(json.exists("operatorKeyId"), oper);
+    }
+
+    // No field, a field that is not known, and an identifier that says there is no key
+    for (const auto& [ext_flags, fields] : {std::pair{0x00, 0}, std::pair{0x01, 32}, std::pair{0x08, 32}, std::pair{0x02, 32}}) {
+        DataStream malformed{};
+        malformed << uint16_t{ProTxVersion::BasicBLS | CSimplifiedMNListEntry::EXTENDED_VERSION_FLAG};
+        malformed.write(MakeByteSpan(plain_bytes).subspan(2));
+        malformed << static_cast<uint8_t>(ext_flags);
+        malformed.write(MakeByteSpan(std::vector<uint8_t>(fields, 0)));
+        CSimplifiedMNListEntry e;
+        BOOST_CHECK_THROW(malformed >> ProtocolSerParams::Network(PROTOCOL_VERSION)(e), std::ios_base::failure);
+    }
+}
+
+BOOST_AUTO_TEST_CASE(simplifiedmns_change_with_a_post_quantum_key)
+{
+    auto state{std::make_shared<CDeterministicMNState>()};
+    state->nVersion = ProTxVersion::ExtAddr;
+    state->netInfo = NetInfoInterface::MakeNetInfo(state->nVersion);
+    BOOST_REQUIRE_EQUAL(state->netInfo->AddEntry(NetInfoPurpose::CORE_P2P, "1.1.1.1:9999"), NetInfoStatus::Success);
+    state->keyIDOwner = CKeyID{uint160{std::vector<uint8_t>(20, 0x11)}};
+    std::vector<unsigned char> secret{1};
+    secret.resize(CBLSSecretKey::SerSize);
+    state->pubKeyOperator.Set(CBLSSecretKey(secret).GetPublicKey());
+    auto dmn{std::make_shared<CDeterministicMN>(/*_internalId=*/1, MnType::Regular)};
+    dmn->proTxHash = uint256::ONE;
+    dmn->collateralOutpoint = COutPoint(Txid::FromUint256(uint256::ONE), 0);
+    dmn->pdmnState = state;
+    CDeterministicMNList before(uint256::ONE, /*_height=*/1, /*_totalRegisteredCount=*/1);
+    before.AddMN(dmn);
+    const auto list_before{before.to_sml()};
+
+    const auto after_change = [&](const std::function<void(pqmn::MnPqState&)>& change) {
+        auto new_state{std::make_shared<CDeterministicMNState>(*state)};
+        change(new_state->pq);
+        CDeterministicMNList after{before};
+        after.UpdateMN(dmn->proTxHash, new_state);
+        const auto diff{BuildSimplifiedDiff(before, after, /*extended=*/false)};
+        const bool is_changed{!(*after.to_sml() == *list_before)};
+        BOOST_CHECK_EQUAL(diff.mnList.size(), is_changed ? 1U : 0U);
+        BOOST_CHECK_EQUAL(after.to_sml()->CalcMerkleRoot() != list_before->CalcMerkleRoot(), is_changed);
+        if (is_changed) {
+            BOOST_CHECK(diff.mnList.at(0).votingKeyId == new_state->pq.votingKeyId);
+            BOOST_CHECK(diff.mnList.at(0).operatorKeyId == new_state->pq.operatorKeyId);
+        }
+        return is_changed;
+    };
+    BOOST_CHECK(after_change([](auto& pq) { pq.votingKeyId = uint256::ONE; }));
+    BOOST_CHECK(after_change([](auto& pq) { pq.operatorKeyId = uint256::ONE; }));
+    // The owner's key is not for light clients, like its ECDSA key
+    BOOST_CHECK(!after_change([](auto& pq) { pq.ownerKeyId = uint256::ONE; }));
 }
 BOOST_AUTO_TEST_SUITE_END()
