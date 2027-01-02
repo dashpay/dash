@@ -2457,6 +2457,12 @@ void CConnman::SocketHandler(CMasternodeSync& mn_sync)
 
     Sock::EventsPerSock events_per_sock;
 
+    // Must come before the check: PushMessage() writes to the pipe only if the flag is set, so a message
+    // queued after the check would otherwise wait for the timeout or an unrelated socket event.
+    if (m_wakeup_pipe) {
+        m_wakeup_pipe->m_need_wakeup = true;
+    }
+
     bool only_poll = [this]() {
         // Check if we have work to do and thus should avoid waiting for events
         READ_LOCK(m_nodes_mutex); // We acquire this to avoid the pointers stored in mapSendableNodes and mapReceivableNodes being invalidated by ThreadSocketHandler
@@ -2470,7 +2476,7 @@ void CConnman::SocketHandler(CMasternodeSync& mn_sync)
         }
         for (const auto& p : mapSendableNodes) {
             const auto& [to_send, more, _msg_type] = p.second->m_transport->GetBytesToSend(p.second->nSendMsgSize != 0);
-            if (!to_send.empty()) {
+            if (!to_send.empty() || more) {
                 return true;
             }
         }

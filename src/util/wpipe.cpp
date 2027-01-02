@@ -101,6 +101,9 @@ void WakeupPipe::Write()
 #ifdef USE_WAKEUP_PIPE
     assert(m_valid && m_pipe[1] != -1);
 
+    // Clear before writing: the byte may end the wait at once, and the flag set for the next wait must survive
+    m_need_wakeup = false;
+
     std::array<uint8_t, EXPECTED_PIPE_WRITTEN_BYTES> buf{};
     int ret = write(m_pipe[1], buf.data(), buf.size());
     if (ret == SOCKET_ERROR) {
@@ -110,8 +113,6 @@ void WakeupPipe::Write()
         LogPrintf("write() to m_pipe[1] = %d succeeded with unexpected result %d (expected %d)\n", m_pipe[1], ret,
                   EXPECTED_PIPE_WRITTEN_BYTES);
     }
-
-    m_need_wakeup = false;
 #else
     assert(false);
 #endif /* USE_WAKEUP_PIPE */
