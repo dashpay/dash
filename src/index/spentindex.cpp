@@ -116,7 +116,7 @@ bool SpentIndex::CustomAppend(const interfaces::BlockInfo& block)
             const CTxOut& prevout = coin.out;
 
             AddressType address_type{AddressType::UNKNOWN};
-            uint160 address_bytes;
+            uint256 address_bytes;
             AddressBytesFromScript(prevout.scriptPubKey, address_type, address_bytes);
 
             // Create spent index entry: spent output -> spending tx info

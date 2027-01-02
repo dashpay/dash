@@ -524,7 +524,7 @@ void CTxMemPool::addAddressIndex(const CTxMemPoolEntry& entry, const CCoinsViewC
         const CTxOut &prevout = coin.out;
 
         AddressType address_type{AddressType::UNKNOWN};
-        uint160 address_bytes;
+        uint256 address_bytes;
 
         if (!AddressBytesFromScript(prevout.scriptPubKey, address_type, address_bytes)) {
             continue;
@@ -540,7 +540,7 @@ void CTxMemPool::addAddressIndex(const CTxMemPoolEntry& entry, const CCoinsViewC
         const CTxOut &out = tx.vout[k];
 
         AddressType address_type{AddressType::UNKNOWN};
-        uint160 address_bytes;
+        uint256 address_bytes;
 
         if (!AddressBytesFromScript(out.scriptPubKey, address_type, address_bytes)) {
             continue;
@@ -595,7 +595,7 @@ void CTxMemPool::addSpentIndex(const CTxMemPoolEntry& entry, const CCoinsViewCac
         const CTxOut &prevout = coin.out;
 
         AddressType address_type{AddressType::UNKNOWN};
-        uint160 address_bytes;
+        uint256 address_bytes;
 
         if (!AddressBytesFromScript(prevout.scriptPubKey, address_type, address_bytes)) {
             continue;

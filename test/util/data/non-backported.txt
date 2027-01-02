@@ -170,3 +170,4 @@ src/hash_x11.h
 src/test/bls24_tests.cpp
 src/test/bls_bls24_tests.cpp
 src/test/fuzz/bls24.cpp
+src/test/addressindex_tests.cpp

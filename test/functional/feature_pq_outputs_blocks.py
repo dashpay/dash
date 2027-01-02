@@ -20,7 +20,9 @@ other than its own.
 - verifychain at level 4, a restart with -checklevel=4, -reindex-chainstate and -reindex give the same
   chain from the stored witnesses;
 - a witness that cannot be read from the store is not given; the wtxids and the compact block, which do not need
-  it, still are.
+  it, still are;
+- node1's address and spent indexes have the payments and spends under the address of the tree, also after a
+  block is taken back and connected again, and after every restart.
 """
 
 from test_framework.blocksize import block_from_template
@@ -73,7 +75,7 @@ class PqOutputsBlocksTest(BitcoinTestFramework):
         self.setup_clean_chain = True
         self.num_nodes = 2
         # node0 checks scripts one input at a time, so that the script failure is reported as it is
-        self.extra_args = [COMMON_ARGS + ["-par=1"], COMMON_ARGS]
+        self.extra_args = [COMMON_ARGS + ["-par=1"], COMMON_ARGS + ["-addressindex", "-spentindex"]]
         self.rpc_timeout = 240
 
     def setup_keys(self):
@@ -125,6 +127,13 @@ class PqOutputsBlocksTest(BitcoinTestFramework):
         tx.rehash()
         return tx
 
+    def address_deltas(self):
+        """The records of node1's address index for the address of the tree, once it has caught up with the tip"""
+        node1 = self.nodes[1]
+        self.wait_until(lambda: all(info == {"synced": True, "best_block_height": node1.getblockcount()}
+                                    for info in node1.getindexinfo().values()))
+        return [(delta["txid"], delta["index"], delta["satoshis"]) for delta in node1.getaddressdeltas(self.address)]
+
     def witnesses_received(self):
         return self.nodes[1].getpeerinfo()[0]["bytesrecv_per_msg"].get("witnesses", 0)
 
@@ -161,6 +170,7 @@ class PqOutputsBlocksTest(BitcoinTestFramework):
     def run_test(self):
         node0, node1 = self.nodes
         self.setup_keys()
+        self.address = node1.decodescript(self.output.hex())["address"]
         self.wallet = MiniWallet(node0)
         self.server = node0.add_p2p_connection(P2PWitnessServer())
         self.generate(self.wallet, ACTIVATION_HEIGHT - 4)
@@ -202,7 +212,19 @@ class PqOutputsBlocksTest(BitcoinTestFramework):
         for n, leaf in enumerate(["mldsa", "slhdsa", "ecdsa"]):
             self.mine([self.spend(payment, [n], [leaf])])
             assert_equal(node1.gettxout(payment.hash, n, include_mempool=False), None)
-        self.mine([self.spend(payment, [3, 4], ["slhdsa", "ecdsa"])])
+        both = self.spend(payment, [3, 4], ["slhdsa", "ecdsa"])
+        self.mine([both])
+
+        self.log.info("The indexes have the payments and the spends under the address of the tree")
+        value = COIN // 10
+        deltas = self.address_deltas()
+        assert_equal(len(deltas), 2 + 1 + 10 + 5)
+        assert_equal(deltas[:3], [(early.hash, 0, value), (early.hash, 1, value), (anyone.hash, 0, -value)])
+        assert_equal(deltas[-2:], [(both.hash, 0, -value), (both.hash, 1, -value)])
+        assert_equal(node1.getaddressbalance(self.address.upper())["balance"], 6 * value)
+        assert_equal({(utxo["address"], utxo["txid"], utxo["outputIndex"]) for utxo in node1.getaddressutxos(self.address)},
+                     {(self.address, early.hash, 1)} | {(self.address, payment.hash, n) for n in range(5, 10)})
+        assert_equal([txin["address"] for txin in node1.getrawtransaction(both.hash, True)["vin"]], [self.address] * 2)
 
         self.log.info("A block of many spends")
         many = self.pay(24, COIN // 100)
@@ -221,16 +243,20 @@ class PqOutputsBlocksTest(BitcoinTestFramework):
         self.wait_until(lambda: node1.getbestblockhash() == tip)
         assert_equal(self.tip_status(node1, block), [])
         assert_equal([t["status"] for t in node1.getchaintips() if t["hash"] == fork], ["valid-fork"])
+        deltas = self.address_deltas()
+        assert_equal(deltas[-1], (reorg.hash, 0, -value))
 
         self.log.info("invalidateblock and reconsiderblock connect it again from the stored witnesses")
         received = self.witnesses_received()
         node1.invalidateblock(block.hash)
         assert_equal(node1.getbestblockhash(), fork)
         assert node1.gettxout(payment.hash, 5, include_mempool=False) is not None
+        assert_equal(self.address_deltas(), deltas[:-1])
         node1.reconsiderblock(block.hash)
         assert_equal(node1.getbestblockhash(), tip)
         assert_equal(node1.gettxout(payment.hash, 5, include_mempool=False), None)
         assert_equal(self.witnesses_received(), received)
+        assert_equal(self.address_deltas(), deltas)
 
         self.log.info("verifychain at level 4, and restarts, from the stored witnesses")
         height = node1.getblockcount()
@@ -241,6 +267,7 @@ class PqOutputsBlocksTest(BitcoinTestFramework):
             self.wait_until(lambda: node1.getblockcount() == height)
             assert_equal(node1.getbestblockhash(), tip)
             assert_equal(node1.gettxoutsetinfo()["hash_serialized_3"], utxos["hash_serialized_3"])
+            assert_equal(self.address_deltas(), deltas)
 
         self.log.info("A witness that cannot be read is not given; the wtxids and the compact block still are")
         asker = node1.add_p2p_connection(P2PInterface())

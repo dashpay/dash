@@ -7,6 +7,7 @@
 add_executable(test_bitcoin
   main.cpp
   $<TARGET_OBJECTS:bitcoin_consensus>
+  addressindex_tests.cpp
   addrman_tests.cpp
   allocator_tests.cpp
   amount_tests.cpp

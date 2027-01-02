@@ -5,7 +5,8 @@
 """Test the relay of payments to post-quantum outputs and of their spends (dashpay/dips#202).
 
 - before pqai is active for the next block, neither a payment to such an output nor a spend of one is relayed;
-- once it is, a payment and a spend through each leaf of its tree are relayed between two nodes;
+- once it is, a payment and a spend through each leaf of its tree are relayed between two nodes, and the address and
+  spent indexes of a mempool have them under the address of the output;
 - a spend that breaks a rule is refused with its reason and costs its sender the connection, and one that relay
   policy alone refuses does not;
 - an output below 1,242 duffs is dust;
@@ -65,12 +66,13 @@ class PqOutputsTest(BitcoinTestFramework):
     def set_test_params(self):
         self.setup_clean_chain = True
         self.num_nodes = 2
-        self.extra_args = [[
+        common_args = [
             "-dip3params=2:2",
             "-testactivationheight=v20@2",
             "-testactivationheight=v24@1",
             f"-vbparams=pqai:0:999999999999:{ACTIVATION_HEIGHT}:10:8:6:5:0",
-        ]] * self.num_nodes
+        ]
+        self.extra_args = [common_args, common_args + ["-addressindex", "-spentindex"]]
 
     def setup_tree(self):
         """The output of the tree ((ML-DSA-65, SLH-DSA-SHA2-128s), ECDSA)"""
@@ -222,6 +224,16 @@ class PqOutputsTest(BitcoinTestFramework):
             assert_equal(node.getmempoolentry(spend.hash)["vsize"], spend.get_vsize())
         self.sync_mempools()
         assert_equal(set(node1.getrawmempool()), {tx.hash for tx in [payment] + spends})
+
+        self.log.info("The mempool lists them under the address of the output")
+        address = node1.decodescript(self.output.hex())["address"]
+        deltas = node1.getaddressmempool(address)
+        assert_equal({delta["address"] for delta in deltas}, {address})
+        assert_equal(sorted((delta["txid"], delta["index"], delta["satoshis"]) for delta in deltas),
+                     sorted([(payment.hash, n, COIN // 10) for n in range(4)] + [(spend.hash, 0, -COIN // 10) for spend in spends]))
+        for n, spend in enumerate(spends):
+            assert_equal(node1.getspentinfo({"txid": payment.hash, "index": n}), {"txid": spend.hash, "index": 0, "height": -1})
+            assert_equal(node1.getrawtransaction(spend.hash, True)["vin"][0]["address"], address)
 
         self.log.info("A spend that breaks a rule costs its sender the connection")
         wrong_signature = self.spend(payment, 3, KEY_VERSION_MLDSA65)
