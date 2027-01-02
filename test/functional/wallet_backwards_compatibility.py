@@ -17,6 +17,7 @@ needs an older patch version.
 import os
 import shutil
 
+from test_framework.address import key_to_p2pkh
 from test_framework.blocktools import COINBASE_MATURITY
 from test_framework.descriptors import descsum_create
 from test_framework.test_framework import BitcoinTestFramework
@@ -25,6 +26,7 @@ from test_framework.util import (
     assert_equal,
     assert_raises_rpc_error,
 )
+from test_framework.wallet_util import generate_keypair
 
 
 class BackwardsCompatibilityTest(BitcoinTestFramework):
@@ -286,6 +288,28 @@ class BackwardsCompatibilityTest(BitcoinTestFramework):
             node_v19.loadwallet("w1_v19")
             wallet = node_v19.get_wallet_rpc("w1_v19")
             assert wallet.getaddressinfo(address_18075)["solvable"]
+
+        if self.is_bdb_compiled() and self.is_sqlite_compiled():
+            self.log.info("Test migration of a wallet that was created blank and then given a key by v20")
+            # v20 does not unset the blank flag when it imports a key into an unencrypted wallet
+            node_v20.rpc.createwallet(wallet_name="blank_key_v20", blank=True)
+            wallet = node_v20.get_wallet_rpc("blank_key_v20")
+            privkey, pubkey = generate_keypair(wif=True)
+            wallet.importprivkey(privkey)
+            wallet.unloadwallet()
+            shutil.copytree(
+                os.path.join(node_v20.wallets_path, "blank_key_v20"),
+                os.path.join(node_master_wallets_dir, "blank_key_v20")
+            )
+            node_master.loadwallet("blank_key_v20")
+            wallet = node_master.get_wallet_rpc("blank_key_v20")
+            assert_equal(wallet.getwalletinfo()["blank"], True)
+            wallet.migratewallet()
+            info = wallet.getwalletinfo()
+            assert_equal(info["descriptors"], True)
+            assert_equal(info["blank"], False)
+            assert_equal(wallet.getaddressinfo(key_to_p2pkh(pubkey))["ismine"], True)
+            wallet.unloadwallet()
 
         # v0.17 warns on every start of a non-encrypted HD wallet
         hd_warnings = 3 if self.is_bdb_compiled() else 2
