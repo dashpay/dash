@@ -401,6 +401,8 @@ protected:
      * fAllowRebalanceShapes tells us whether promotion/demotion shapes are permitted here: the
      * masternode passes the session's own capability, which stays fixed for the lifetime of the
      * session, and the client always allows them.
+     * Entry admission rejects relative-lock sequences; final validation leaves another
+     * participant's sequence unchanged for compatibility with older coordinators.
      */
     static bool IsValidInOuts(Chainstate& active_chainstate, const llmq::CInstantSendManager& isman,
                               const CTxMemPool& mempool, const std::vector<CTxIn>& vin, const std::vector<CTxOut>& vout,

@@ -406,6 +406,17 @@ bool CCoinJoinBaseSession::IsValidInOuts(Chainstate& active_chainstate, const ll
         return false;
     }
 
+    // Only entry admission enforces this policy: old coordinators may include another
+    // participant's relative-lock input in a final transaction. The wallet still requires
+    // its own submitted inputs, including their sequences, to match before signing.
+    if (!fFinalTx && std::ranges::any_of(vin, [](const auto& txin) {
+            return (txin.nSequence & CTxIn::SEQUENCE_LOCKTIME_DISABLE_FLAG) == 0;
+        })) {
+        nMessageIDRet = ERR_INVALID_INPUT;
+        if (fConsumeCollateralRet) *fConsumeCollateralRet = true;
+        return false;
+    }
+
     if (entryType == EntryType::FINAL_TX &&
         !CoinJoin::ValidateFinalTxComposition(vin.size(), vout.size(), nLargerInputs, nLargerOutputs)) {
         LogPrint(BCLog::COINJOIN, "CCoinJoinBaseSession::%s -- ERROR: inconsistent final tx composition! %d/%d total, %d/%d larger denom inputs/outputs\n",
