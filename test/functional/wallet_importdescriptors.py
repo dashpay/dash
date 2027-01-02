@@ -17,6 +17,7 @@ variants.
 
 import concurrent.futures
 
+from test_framework.address import key_to_p2pkh
 from test_framework.authproxy import JSONRPCException
 from test_framework.blocktools import COINBASE_MATURITY
 from test_framework.test_framework import BitcoinTestFramework
@@ -26,6 +27,7 @@ from test_framework.util import (
     assert_raises_rpc_error,
 )
 from test_framework.wallet_util import (
+    generate_keypair,
     get_generate_key,
     test_address,
 )
@@ -591,6 +593,17 @@ class ImportDescriptorsTest(BitcoinTestFramework):
         assert_equal(tx['complete'], True)
         self.nodes[1].sendrawtransaction(tx['hex'])
 
+
+        self.log.info("Combo descriptors of uncompressed keys find coins sent to the P2PKH address")
+        privkey, pubkey = generate_keypair(compressed=False, wif=True)
+        address = key_to_p2pkh(pubkey)
+        w0.sendtoaddress(address, 1)
+        self.generate(self.nodes[0], 1)
+        self.nodes[1].createwallet(wallet_name="combo_uncompressed", blank=True, descriptors=True)
+        wcombo = self.nodes[1].get_wallet_rpc("combo_uncompressed")
+        self.test_importdesc({"desc": descsum_create(f"combo({privkey})"), "timestamp": 0}, success=True, wallet=wcombo)
+        assert_equal(wcombo.getaddressinfo(address)["ismine"], True)
+        assert_equal(wcombo.getbalance(), 1)
 
         self.log.info("Combo descriptors cannot be active")
         self.test_importdesc({"desc": descsum_create("combo(tpubDCJtdt5dgJpdhW4MtaVYDhG4T4tF6jcLR1PxL43q9pq1mxvXgMS9Mzw1HnXG15vxUGQJMMSqCQHMTy3F1eW5VkgVroWzchsPD5BUojrcWs8/*)"),
