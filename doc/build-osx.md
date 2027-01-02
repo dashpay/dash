@@ -94,9 +94,8 @@ brew install berkeley-db@4
 
 ###### Qt
 
-Dash Core includes a GUI built with the cross-platform Qt Framework.
-To compile the GUI, install `qt@5` and pass `-DBUILD_GUI=ON` to CMake.
-Skip if you don't intend to use the GUI.
+Dash Core includes a GUI built with the cross-platform Qt Framework. To compile the GUI, we need to install
+Qt, libqrencode and pass `-DBUILD_GUI=ON`. Skip if you don't intend to use the GUI.
 
 ``` bash
 brew install qt@5
@@ -108,11 +107,13 @@ See the notes in [#7714](https://github.com/bitcoin/bitcoin/issues/7714).
 ###### qrencode
 
 The GUI can encode addresses in a QR Code. To build in QR support for the GUI, install `qrencode`.
-If you do not want QR code functionality, pass `-DWITH_QRENCODE=OFF` to CMake.
 
 ``` bash
 brew install qrencode
 ```
+
+Otherwise, if you don't need QR encoding support, you can pass `-DWITH_QRENCODE=OFF` to disable this feature.
+
 ---
 
 #### ZMQ Dependencies

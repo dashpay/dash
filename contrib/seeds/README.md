@@ -8,7 +8,7 @@ data. Run the following commands from the `/contrib/seeds` directory:
 
 ```bash
 dash-cli protx list valid true 2589000 > protx_list.json
-curl https://raw.githubusercontent.com/fjahr/asmap-data/main/latest_asmap.dat > asmap-filled.dat
+curl https://raw.githubusercontent.com/asmap/asmap-data/main/latest_asmap.dat > asmap-filled.dat
 
 # Quick check that the onion seeds still accept connections (Tor's SOCKS proxy on 9050).
 # It does not prove a seed works; see the handshake rule below.
