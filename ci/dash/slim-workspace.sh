@@ -17,15 +17,7 @@ elif [ -z "${BUNDLE_KEY}" ]; then
   exit 1;
 fi
 
-TARGETS=(
-  # Bundle restored from artifact
-  "${BUNDLE_KEY}.tar.zst"
-)
-
-# Delete what we don't need
-for target in "${TARGETS[@]}"
-do
-  if [[ -d "${target}" ]] || [[ -f "${target}" ]]; then
-    rm -rf "${target}";
-  fi
-done
+archive="${BUNDLE_KEY}.tar.zst"
+if [[ -d "${archive}" ]] || [[ -f "${archive}" ]]; then
+  rm -rf "${archive}"
+fi

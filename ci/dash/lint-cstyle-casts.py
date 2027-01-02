@@ -16,7 +16,6 @@ from typing import TextIO
 from dash_files import get_dash_files
 
 
-CPP_SOURCE_EXTENSIONS = {".cc", ".cpp", ".cxx"}
 DIAGNOSTIC_RE = re.compile(r"^(.*?):\d+:\d+: (?:warning|error): .*")
 MACRO_EXPANSION_RE = re.compile(r"^(.*?):\d+:\d+: note: expanded from macro .*")
 OLD_STYLE_CAST_DIAGNOSTICS = {"clang-diagnostic-old-style-cast", "google-readability-casting"}

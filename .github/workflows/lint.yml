@@ -45,12 +45,9 @@ jobs:
           export BUILD_TARGET="linux64"
           export CHECK_DOC=1
 
-          # Determine if this is a PR and set commit range accordingly
-          if [ "${GITHUB_EVENT_NAME}" = "pull_request_target" ]; then
-            export COMMIT_RANGE="$(git merge-base origin/develop HEAD)..HEAD"
-            export PULL_REQUEST="true"
-          elif [ "${GITHUB_EVENT_NAME}" = "push" ] && [ "${GITHUB_REF}" != "refs/heads/develop" ] && [ "${GITHUB_REF}" != "refs/heads/master" ]; then
-            # For push events on feature branches, check against develop
+          if [[ "${GITHUB_EVENT_NAME}" == "pull_request_target" ||
+                ( "${GITHUB_EVENT_NAME}" == "push" &&
+                  "${GITHUB_REF}" != "refs/heads/develop" && "${GITHUB_REF}" != "refs/heads/master" ) ]]; then
             export COMMIT_RANGE="$(git merge-base origin/develop HEAD)..HEAD"
             export PULL_REQUEST="true"
           else

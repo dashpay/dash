@@ -12,24 +12,18 @@ SPEC.loader.exec_module(MODULE)
 
 REPO = "dashpay/dash"
 ALLOWED = "PastaPastaPasta,kwvg,UdjinM6,thepastaclaw,DCG-Claude,knst"
+RUNS_URL = f"https://api.github.com/repos/{REPO}/actions/runs"
+QUEUED_URL = f"{RUNS_URL}?status=queued&per_page=100"
+IN_PROGRESS_URL = f"{RUNS_URL}?status=in_progress&per_page=100"
+JOBS_URL = f"{RUNS_URL}/101/jobs?per_page=100"
 
 
 def backlog_responses(queued_jobs):
     """Canned API responses describing `queued_jobs` queued GitHub-hosted jobs."""
-    queued_url = (
-        "https://api.github.com/repos/{}/actions/runs?status=queued&per_page=100"
-    ).format(REPO)
-    in_progress_url = (
-        "https://api.github.com/repos/{}/actions/runs?status=in_progress&per_page=100"
-    ).format(REPO)
-    jobs_url = (
-        "https://api.github.com/repos/{}/actions/runs/101/jobs?per_page=100"
-    ).format(REPO)
-
     return {
-        queued_url: ({"workflow_runs": [{"id": 101}]}, {}),
-        in_progress_url: ({"workflow_runs": []}, {}),
-        jobs_url: (
+        QUEUED_URL: ({"workflow_runs": [{"id": 101}]}, {}),
+        IN_PROGRESS_URL: ({"workflow_runs": []}, {}),
+        JOBS_URL: (
             {"jobs": [{"status": "queued", "labels": ["ubuntu-24.04"]}] * queued_jobs},
             {},
         ),
@@ -38,8 +32,7 @@ def backlog_responses(queued_jobs):
 
 def add_queued_jobs(responses, label, count):
     """Add `count` queued jobs asking for `label` to backlog_responses() output."""
-    jobs_url = next(url for url in responses if "/jobs?" in url)
-    payload, headers = responses[jobs_url]
+    payload, headers = responses[JOBS_URL]
     payload["jobs"] = payload["jobs"] + [{"status": "queued", "labels": [label]}] * count
     return responses
 
@@ -64,21 +57,10 @@ def pull_request_event(author, head_owner=None, labels=()):
 
 class SelectDynamicRunnerTest(unittest.TestCase):
     def test_count_queued_jobs_deduplicates_runs_across_status_queries(self):
-        repo = "dashpay/dash"
-        queued_url = (
-            "https://api.github.com/repos/{}/actions/runs?status=queued&per_page=100"
-        ).format(repo)
-        in_progress_url = (
-            "https://api.github.com/repos/{}/actions/runs?status=in_progress&per_page=100"
-        ).format(repo)
-        jobs_url = (
-            "https://api.github.com/repos/{}/actions/runs/101/jobs?per_page=100"
-        ).format(repo)
-
         responses = {
-            queued_url: ({"workflow_runs": [{"id": 101}]}, {}),
-            in_progress_url: ({"workflow_runs": [{"id": 101}]}, {}),
-            jobs_url: (
+            QUEUED_URL: ({"workflow_runs": [{"id": 101}]}, {}),
+            IN_PROGRESS_URL: ({"workflow_runs": [{"id": 101}]}, {}),
+            JOBS_URL: (
                 {
                     "jobs": [
                         {"status": "queued", "labels": ["ubuntu-24.04"]},
@@ -90,27 +72,13 @@ class SelectDynamicRunnerTest(unittest.TestCase):
             ),
         }
 
-        def fetch_json(url):
-            return responses[url]
-
-        self.assertEqual(MODULE.count_queued_jobs(fetch_json, [repo])[0], 2)
+        self.assertEqual(MODULE.count_queued_jobs(responses.__getitem__, [REPO])[0], 2)
 
     def test_count_queued_jobs_excludes_blacksmith_jobs(self):
-        repo = "dashpay/dash"
-        queued_url = (
-            "https://api.github.com/repos/{}/actions/runs?status=queued&per_page=100"
-        ).format(repo)
-        in_progress_url = (
-            "https://api.github.com/repos/{}/actions/runs?status=in_progress&per_page=100"
-        ).format(repo)
-        jobs_url = (
-            "https://api.github.com/repos/{}/actions/runs/101/jobs?per_page=100"
-        ).format(repo)
-
         responses = {
-            queued_url: ({"workflow_runs": [{"id": 101}]}, {}),
-            in_progress_url: ({"workflow_runs": []}, {}),
-            jobs_url: (
+            QUEUED_URL: ({"workflow_runs": [{"id": 101}]}, {}),
+            IN_PROGRESS_URL: ({"workflow_runs": []}, {}),
+            JOBS_URL: (
                 {
                     "jobs": [
                         {"status": "queued", "labels": ["ubuntu-24.04"]},
@@ -123,10 +91,7 @@ class SelectDynamicRunnerTest(unittest.TestCase):
             ),
         }
 
-        def fetch_json(url):
-            return responses[url]
-
-        self.assertEqual(MODULE.count_queued_jobs(fetch_json, [repo])[0], 1)
+        self.assertEqual(MODULE.count_queued_jobs(responses.__getitem__, [REPO])[0], 1)
 
     def test_label_override_selects_blacksmith_even_with_low_backlog(self):
         outputs = MODULE.select_runners(
@@ -143,22 +108,7 @@ class SelectDynamicRunnerTest(unittest.TestCase):
         self.assertIn("label:blacksmith-ci", outputs["decision_reason"])
 
     def test_backlog_threshold_selects_blacksmith(self):
-        repo = "dashpay/dash"
-        queued_url = (
-            "https://api.github.com/repos/{}/actions/runs?status=queued&per_page=100"
-        ).format(repo)
-        in_progress_url = (
-            "https://api.github.com/repos/{}/actions/runs?status=in_progress&per_page=100"
-        ).format(repo)
-        jobs_url = (
-            "https://api.github.com/repos/{}/actions/runs/101/jobs?per_page=100"
-        ).format(repo)
-
-        responses = {
-            queued_url: ({"workflow_runs": [{"id": 101}]}, {}),
-            in_progress_url: ({"workflow_runs": []}, {}),
-            jobs_url: ({"jobs": [{"status": "queued", "labels": ["ubuntu-24.04"]}] * 11}, {}),
-        }
+        responses = backlog_responses(11)
 
         outputs = MODULE.select_runners(
             event_name="push",
@@ -166,7 +116,7 @@ class SelectDynamicRunnerTest(unittest.TestCase):
             threshold=10,
             runner_amd64_var="blacksmith-amd64",
             fetch_json=lambda url: responses[url],
-            repos=[repo],
+            repos=[REPO],
         )
 
         self.assertEqual(outputs["use_blacksmith"], "true")
